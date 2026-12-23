@@ -25,6 +25,7 @@ await build({
   outdir: 'dist',
   platform: 'browser',
   target: 'chrome128',
+  minify: !process.argv.includes('--e2e'),
   format: 'iife',
   logLevel: 'info',
 });

@@ -136,6 +136,28 @@ test('tracking: moved nearly identical to another file', async (t) => {
   assert.deepEqual(session.threadsOf(target).map((thread) => thread.comment), ['separă validarea']);
 });
 
+test('tracking: a comment does not move to another block with the same change', async (t) => {
+  const body = Array.from({ length: 8 }, (_, i) => `  const v${i} = ${i};\n`).join('');
+  const old = `function a() {\n${body}}\n\nfunction b() {\n${body}}\n`;
+  const project = new Project(t);
+  project.write('twins.ts', old);
+  project.commit('start');
+  project.write('twins.ts', old.replaceAll('v3 = 3', 'v3 = 33'));
+  const session = await project.open();
+  const [first, second] = blocks(session);
+  assert.equal(first!.fingerprint, second!.fingerprint);
+  session.saveDraft(first!.id, say('here'));
+
+  project.write('twins.ts', project.read('twins.ts').replace('v3 = 33', 'v3 = 34'));
+  await session.refresh();
+  assert.deepEqual(blocks(session).map((item) => session.threadsOf(item).length), [1, 0]);
+
+  project.write('twins.ts', project.read('twins.ts').replace('v3 = 34', 'v3 = 3'));
+  await session.refresh();
+  assert.deepEqual(blocks(session).map((item) => session.threadsOf(item).length), [0]);
+  assert.equal(session.looseThreads('twins.ts').length, 1);
+});
+
 test('tracking: a reverted block leaves the comment at file level', async (t) => {
   const { project, session } = await afterSending(t);
   project.edit('a.ts', 'x("two")', 'step3("two")');

@@ -19,6 +19,8 @@ export interface ThreadView {
   readonly comment: string;
   /** What the proposed code changes; no lines means the block is deleted. */
   readonly code: readonly LineView[] | null;
+  /** The proposed code itself. */
+  readonly text: string | null;
   readonly mode: 'exact' | 'sketch';
   /** Changes the proposed code needs elsewhere in the file. */
   readonly outside: number;
@@ -42,6 +44,14 @@ export interface BlockView {
   readonly added: number;
   readonly removed: number;
   readonly lines: readonly LineView[];
+  /** The block as it is in the file now. */
+  readonly code: string;
+  /** The first line of `code` in the file. */
+  readonly firstLine: number;
+  /** What putting the old code back is called for this block; null when it cannot be done. */
+  readonly revert: string | null;
+  /** The old code was put back: what happened, and what Undo is called. */
+  readonly reverted: { readonly done: string; readonly undo: string } | null;
   readonly canPropose: boolean;
   readonly canOpen: boolean;
   readonly threads: readonly ThreadView[];
@@ -74,14 +84,21 @@ export type ToPanel =
   /** Moves the focus to a block of the file shown last. */
   | { readonly type: 'focus'; readonly blockId: string }
   /** Opens the comment about the whole file. */
-  | { readonly type: 'commentFile' };
+  | { readonly type: 'commentFile' }
+  /** Opens the code of a block for writing. */
+  | { readonly type: 'write'; readonly blockId: string }
+  /** The answer to `colors`: for each line, its pieces with their styles. */
+  | { readonly type: 'colors'; readonly blockId: string; readonly code: string; readonly lines: readonly (readonly (readonly [string, string])[])[] };
 
 export type ToExtension =
   /** The block being read has changed. */
   | { type: 'active'; blockId: string }
-  | { readonly type: 'ready' | 'recap' | 'scope' | 'nextFile' | 'previousFile' }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
-  | { readonly type: 'approve' | 'withdraw' | 'open' | 'propose'; readonly blockId: string }
+  | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }
+  | { readonly type: 'colors'; readonly blockId: string; readonly code: string }
+  /** `code` keeps it as a draft; `writeCode` also writes it into the file. */
+  | { readonly type: 'code' | 'writeCode'; readonly blockId: string; readonly threadId: string | null; readonly code: string }
   | {
       readonly type: 'draft';
       readonly blockId: string;

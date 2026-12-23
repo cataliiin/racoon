@@ -389,7 +389,7 @@ export class CodeEdits {
     return [
       { title: 'Propose to Agent', command: 'racoon.write.propose', tooltip: `The agent gets your code; the file goes back to what it was (${mac ? '⌥⏎' : 'Alt+Enter'})` },
       { title: 'Write to File', command: 'racoon.write.file', tooltip: `Saves your code now, without the agent; you can still comment on it (${mac ? '⌘S' : 'Ctrl+S'})` },
-      { title: 'Cancel', command: 'racoon.write.cancel' },
+      { title: 'Cancel', command: 'racoon.write.cancel', tooltip: `Drops your version (${mac ? '⌃⌥Q' : 'Alt+Q'})` },
     ].map((command) => new vscode.CodeLens(new vscode.Range(start, start), command));
   }
 }

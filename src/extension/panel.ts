@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
-import { Highlighter, listedPaths, panelState } from '../session/viewModel.ts';
+import { colorsOf, Highlighter, listedPaths, panelState } from '../session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
 import { createPage } from './page.ts';
 
@@ -9,7 +9,9 @@ export interface PanelActions {
   reading(blockId: string): void;
   approve(blockId: string): Promise<void>;
   undo(blockId: string): Promise<void>;
+  undoLast(): Promise<void>;
   openFile(blockId: string): Promise<void>;
+  revert(blockId: string): Promise<void>;
   apply(threadId: string): Promise<void>;
   propose(blockId: string): Promise<void>;
   switchMode(threadId: string): void;
@@ -28,6 +30,7 @@ export class ReviewPanel {
   #path: string | null = null;
   #focus: string | null = null;
   #commentFile = false;
+  #write: string | null = null;
   #active: string | null = null;
   #ready = false;
   #version = 0;
@@ -57,6 +60,12 @@ export class ReviewPanel {
     await this.open(path);
   }
 
+  /** Opens the block with its code ready to be written. */
+  async writeCode(path: string, blockId: string): Promise<void> {
+    this.#write = blockId;
+    await this.open(path, blockId);
+  }
+
   async open(path: string, blockId?: string): Promise<void> {
     this.#path = path;
     this.#focus = blockId ?? null;
@@ -80,6 +89,8 @@ export class ReviewPanel {
     this.#focus = null;
     if (this.#commentFile) this.#post({ type: 'commentFile' });
     this.#commentFile = false;
+    if (this.#write) this.#post({ type: 'write', blockId: this.#write });
+    this.#write = null;
   }
 
   dispose(): void {
@@ -121,6 +132,26 @@ export class ReviewPanel {
         return this.#actions.reading(message.blockId);
       case 'approve': return this.#actions.approve(message.blockId);
       case 'withdraw': return this.#actions.undo(message.blockId);
+      case 'undoLast': return this.#actions.undoLast();
+      case 'revert': return this.#actions.revert(message.blockId);
+      case 'colors': {
+        const { blockId, code } = message;
+        const block = session.findBlock(blockId);
+        if (block) this.#post({ type: 'colors', blockId, code, lines: await colorsOf(session, block, code) });
+        return;
+      }
+      case 'code':
+        session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+        return;
+      case 'writeCode': {
+        session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+        const block = session.findBlock(message.blockId);
+        const draft = session.drafts.find((thread) => thread.id === message.threadId) ??
+          (block && session.threadsOf(block).find((thread) => thread.state === 'draft'));
+        if (draft?.code !== undefined) return this.#actions.apply(draft.id);
+        void vscode.window.showInformationMessage('Nothing to write: the code is the same as in the file.');
+        return;
+      }
       case 'open': return this.#actions.openFile(message.blockId);
       case 'draft':
         session.saveComment(message.blockId, message.comment, message.threadId ?? undefined);

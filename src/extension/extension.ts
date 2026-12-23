@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
-import type { Block, Thread } from '../core/types.ts';
+import { allBlocks, type Block, type Thread } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { listedPaths, titleOf } from '../session/viewModel.ts';
-import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node, OK_VIEW_ID, rowColors } from './changesView.ts';
+import { listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
+import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
 import { ReviewPanel } from './panel.ts';
@@ -34,19 +34,30 @@ const UNFINISHED = 'Finish your version first: propose it, write it to the file 
 
 let current: ReviewSession | null = null;
 
+/** Something Undo can take back after the user has moved on to another block. */
+interface Decision {
+  readonly path: string;
+  /** Of the block, or of the record when its old code was put back. */
+  readonly id: string;
+  /** Set when the user wrote the code. */
+  readonly own?: OwnBlock;
+}
+
 export function activate(context: vscode.ExtensionContext): RacoonApi {
   const layout = context.workspaceState.get<Layout>('layout', 'tree');
-  const provider = new ChangesProvider('open', layout);
-  const okProvider = new ChangesProvider('ok', layout);
-  const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider, canSelectMany: true });
-  const okView = vscode.window.createTreeView(OK_VIEW_ID, { treeDataProvider: okProvider, canSelectMany: true });
+  const provider = new ChangesProvider(layout);
+  const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider.list('open'), canSelectMany: true });
+  const okView = vscode.window.createTreeView(OK_VIEW_ID, { treeDataProvider: provider.list('ok'), canSelectMany: true });
+
+  const alt = process.platform === 'darwin' ? '⌃⌥' : 'Alt+';
+  const decisions: Decision[] = [];
 
   // The list follows the block being read, in either place.
-  let reading: Node | null = null;
+  let reading: Place | null = null;
   let revealed = '';
   let revealing = false;
-  function follow(node: Node | null = reading): void {
-    reading = node;
+  function follow(place: Place | null = reading): void {
+    reading = place;
     if (!revealing) void catchUp();
   }
 
@@ -55,14 +66,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     revealing = true;
     // It fails when the list changes meanwhile, so it gets a few more tries.
     for (let failures = 0; failures < 5; ) {
-      const list = !reading ? null : provider.has(reading) ? view : okProvider.has(reading) ? okView : null;
-      // Revealing in a hidden list would open it.
-      if (!reading || !list?.visible) break;
-      const key = `${list === okView}:${reading.kind === 'block' ? reading.block.id : reading.path}`;
+      const node = reading && provider.find(reading);
+      const list = node?.part === 'ok' ? okView : view;
+      // Revealing in a hidden or folded list would open it.
+      if (!reading || !node || !list.visible) break;
+      const key = `${node.part}:${reading.blockId ?? reading.path}`;
       if (key === revealed) break;
       revealed = key;
       try {
-        await list.reveal(reading, { select: true, focus: false });
+        await list.reveal(node, { select: true, focus: false });
       } catch {
         failures += 1;
         revealed = '';
@@ -74,7 +86,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   const editors = new EditorReview(
     () => current,
-    (block, file) => follow(block ? { kind: 'block', path: file.path, block } : { kind: 'file', path: file.path }),
+    (block, file) => follow({ path: file.path, ...(block && { blockId: block.id }) }),
   );
   const comments = new EditorComments(() => current, editors);
   const edits = new CodeEdits(() => current, editors, (result) => void afterWriting(result), (uri) => comments.redraw(uri));
@@ -100,6 +112,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   /** The user's code is in the file: say so and offer to tell the agent about it. */
   async function afterWriting({ complete, block, own }: Adopted): Promise<void> {
+    if (block) decisions.push({ path: block.path, id: block.id, own });
     const undo = 'Undo';
     const comment = 'Comment for the Agent';
     const answer = !complete
@@ -122,20 +135,19 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   async function setLayout(next: Layout): Promise<void> {
     void vscode.commands.executeCommand('setContext', 'racoon.layout', next);
     provider.setLayout(next);
-    okProvider.setLayout(next);
     revealed = '';
     follow();
     await context.workspaceState.update('layout', next);
   }
 
   /** The rows a list command is about: the selection, when the row is a part of it. */
-  function rowsOf(list: vscode.TreeView<Node>, node?: Node, selected?: readonly Node[]): readonly Node[] {
-    const selection = selected ?? list.selection;
+  function rowsOf(part: Part, node?: Node, selected?: readonly Node[]): readonly Node[] {
+    const selection = selected ?? (part === 'ok' ? okView : view).selection;
     return !node ? selection : selection.includes(node) ? selection : [node];
   }
 
-  function blocksOf(rows: readonly Node[], from: ChangesProvider): Block[] {
-    const blocks = rows.flatMap((row) => from.blocksOf(row));
+  function blocksOf(rows: readonly Node[]): Block[] {
+    const blocks = rows.flatMap((row) => provider.blocksOf(row));
     return [...new Map(blocks.map((block) => [block.id, block])).values()].filter((block) => !editors.isWriting(block));
   }
 
@@ -149,6 +161,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.showInformationMessage(kept ? `Nothing was marked OK.${kept}` : 'Everything here is OK already.');
       return;
     }
+    // Many at once have their own Undo; Alt+U must not skip them and take back something older.
+    decisions.length = 0;
     if (blocks.length === 1) return;
     const count = `${approved.length} ${approved.length === 1 ? 'block' : 'blocks'}`;
     void vscode.window
@@ -232,8 +246,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   const actions = {
     reading(blockId: string): void {
-      const block = current?.findBlock(blockId);
-      if (block) follow({ kind: 'block', path: block.path, block });
+      const path = current?.findBlock(blockId)?.path ?? current?.reverted().find(({ id }) => id === blockId)?.block.path;
+      if (path) follow({ path, blockId });
     },
 
     async propose(blockId: string): Promise<void> {
@@ -241,13 +255,102 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (block && current?.status(block) !== 'ok') await edits.start(block, vscode.ViewColumn.Beside);
     },
 
-    /** Takes back the OK, or the edit that led to it. */
+    /** Writes code where the user reads: in the panel or in the editor. */
+    async editCode(blockId: string): Promise<void> {
+      const block = current?.findBlock(blockId);
+      if (block && surface === 'panel') await panel.writeCode(block.path, block.id);
+      else await actions.propose(blockId);
+    },
+
+    /** Puts the old code of a block back into the file. */
+    async revert(blockId: string, where: Surface = 'panel'): Promise<void> {
+      const session = current;
+      const block = session?.findBlock(blockId);
+      if (!session || !block) return;
+      const { action, done } = revertWords(block, session.isOwn(block));
+      if (edits.active || isUnsaved(block.path)) {
+        void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then try again.');
+        return;
+      }
+      if (session.threadsOf(block).some((thread) => thread.state === 'draft')) {
+        const answer = await vscode.window.showWarningMessage(
+          'This block has an unsent draft.',
+          { modal: true, detail: `${action} takes the block out of the review, so the draft will not reach the agent. If you undo it, the draft comes back.` },
+          action,
+        );
+        if (answer !== action) return;
+      }
+      const position = allBlocks(session.snapshot).findIndex(({ id }) => id === blockId);
+      const wholeFile = session.findFile(block.path)?.status === 'deleted';
+      const result = await session.revert(blockId);
+      if (result !== 'reverted') {
+        void vscode.window.showWarningMessage(result === 'changed'
+          ? 'The code has changed in the meantime. Nothing was overwritten; read the new version.'
+          : 'Racoon can only write to regular UTF-8 text files. Nothing was changed.');
+        return;
+      }
+      const record = session.reverted(block.path).findLast((item) => item.block.id === blockId);
+      if (record) decisions.push({ path: block.path, id: record.id });
+      if (record && (wholeFile || record.kind === 'deleted')) {
+        // The file itself came or went, which may not be expected.
+        void vscode.window
+          .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted: nothing else was in it'}.`, 'Undo')
+          .then((answer) => (answer === 'Undo' ? actions.undoRevert(record.id) : undefined));
+      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${alt}U brings it back.`, 5000);
+      const next = session.nextToReview(Math.max(position, 0));
+      if (next) await show(next, where);
+    },
+
+    async undoRevert(id: string): Promise<void> {
+      const session = current;
+      const item = session?.reverted().find((other) => other.id === id);
+      if (!session || !item) return;
+      if (edits.active || isUnsaved(item.block.path)) {
+        void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then undo again.');
+        return;
+      }
+      if ((await session.undoRevert(id)) === 'changed') {
+        void vscode.window.showWarningMessage('The code around has changed since. Nothing was overwritten.');
+        return;
+      }
+      void vscode.window.setStatusBarMessage(`$(redo) ${titleOf(item.block)}: the change is back, to be reviewed.`, 5000);
+    },
+
+    /** Takes back the OK, or what led to it. */
     async undo(blockId: string): Promise<void> {
+      if (current?.reverted().some(({ id }) => id === blockId)) {
+        await actions.undoRevert(blockId);
+        return;
+      }
       const block = current?.findBlock(blockId);
       if (!current || !block) return;
       const own = current.ownOf(block);
       if (own?.edit) await undoEdit(own, block);
       else current.withdrawApproval(block.id);
+    },
+
+    /** Takes back the latest decision that still stands, and goes back to its block. */
+    async undoLast(where: Surface = 'panel'): Promise<void> {
+      const session = current;
+      if (!session) return;
+      for (let last = decisions.pop(); last; last = decisions.pop()) {
+        const { path: file, id, own } = last;
+        const blocks = () => session.findFile(file)?.blocks ?? [];
+        const gone = session.reverted(file).find((item) => item.id === id);
+        if (gone) {
+          await actions.undoRevert(id);
+          const back = blocks().find((block) => block.id === gone.block.id);
+          if (back) await show(back, where);
+          return;
+        }
+        const block = blocks().find((candidate) =>
+          own ? session.ownOf(candidate) === own : candidate.id === id && session.status(candidate) === 'ok');
+        if (!block) continue;
+        await show(block, where);
+        await actions.undo(block.id);
+        return;
+      }
+      void vscode.window.setStatusBarMessage('There is nothing to undo.', 3000);
     },
 
     switchMode: (threadId: string) => current?.switchMode(threadId),
@@ -269,6 +372,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         void vscode.window.showWarningMessage('The code has changed in the meantime. Read the new version.');
         return;
       }
+      if (block) decisions.push({ path: block.path, id: block.id });
       const next = current.nextToReview(blockId);
       if (next) await show(next, where);
       else if (where === 'editor') {
@@ -280,6 +384,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     },
 
     async openFile(blockId: string): Promise<void> {
+      const gone = current?.reverted().find(({ id }) => id === blockId);
+      if (current && gone && gone.kind !== 'deleted') {
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(current.repository.root, gone.block.path)), {
+          viewColumn: vscode.ViewColumn.Beside, preview: true, selection: new vscode.Range(gone.line, 0, gone.line, 0),
+        });
+        return;
+      }
       const block = current?.findBlock(blockId);
       if (!current || !block) return;
       if (block.kind === 'code' && fitsEditor(current.findFile(block.path))) {
@@ -412,7 +523,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   function render(): void {
     provider.show(current);
-    okProvider.show(current);
     const { done, total } = current?.progress() ?? { done: 0, total: 0 };
     const drafts = current?.drafts.length ?? 0;
     view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done}/${total}` : ''}` : '';
@@ -429,6 +539,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       hasDrafts: drafts > 0,
       hasGenerated: current?.snapshot.files.some((file) => file.generated && file.blocks.some((block) => current?.status(block) !== 'ok')) ?? false,
       empty: current !== null && current.loaded && total === 0,
+      since: current?.scope.kind === 'since',
     })) {
       void vscode.commands.executeCommand('setContext', `racoon.${key}`, value);
     }
@@ -557,15 +668,35 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.open', async (file: string, blockId?: string) => {
       const block = blockId === undefined ? undefined : current?.findBlock(blockId);
       if (block) await show(block);
-      else await panel.open(file);
+      else await panel.open(file, blockId);
     }),
     command('racoon.useEditor', () => setSurface('editor')),
     command('racoon.usePanel', () => setSurface('panel')),
+    command('racoon.nextFile', () => editors.stepFile(1)),
+    command('racoon.previousFile', () => editors.stepFile(-1)),
     command('racoon.nextBlock', (from?: unknown) => step(1, from)),
     command('racoon.previousBlock', (from?: unknown) => step(-1, from)),
     command('racoon.goToBlock', goToBlock),
     command('racoon.block.ok', onFinished((block) => actions.approve(block.id, 'editor'))),
-    command('racoon.block.undo', onFinished((block) => actions.undo(block.id))),
+    command('racoon.block.revert', onOpen((block) => actions.revert(block.id, 'editor'))),
+    command('racoon.undoRevert', (item: Node | string) =>
+      actions.undoRevert(typeof item === 'string' ? item : item.kind === 'reverted' ? item.item.id : '')),
+    ...(['modified', 'added', 'removed', 'own'] as const).map((change) =>
+      command(`racoon.revert.${change}`, async (node?: Node) => {
+        // From the list, or from the menu of the editor.
+        if (node?.kind === 'block') await actions.revert(node.block.id, surface);
+        else await vscode.commands.executeCommand('racoon.block.revert');
+      })),
+    command('racoon.block.undo', async (argument?: unknown) => {
+      if (argument === undefined) {
+        const here = editors.target(undefined);
+        const gone = here ? undefined : editors.revertedHere();
+        if (gone) return actions.undoRevert(gone.id);
+        const settled = here && (current?.status(here) === 'ok' || current?.ownOf(here)?.edit);
+        if (!settled && !(here && editors.isWriting(here))) return actions.undoLast('editor');
+      }
+      await onFinished((block) => actions.undo(block.id))(argument);
+    }),
     command('racoon.block.comment', onOpen(async (block) => {
       if (editors.isWriting(block)) {
         void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
@@ -627,11 +758,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (node.kind === 'block') await actions.undo(node.block.id);
     }),
     command('racoon.list.ok', (node?: Node, selected?: Node[]) => {
-      const rows = rowsOf(view, node, selected);
-      return approveAll(blocksOf(rows, provider), nameOf(rows));
+      const rows = rowsOf('open', node, selected);
+      if (rows.length > 0) approveAll(blocksOf(rows), nameOf(rows));
     }),
-    command('racoon.list.undo', (node?: Node, selected?: Node[]) => {
-      current?.withdrawAll(blocksOf(rowsOf(okView, node, selected), okProvider));
+    command('racoon.list.undo', async (node?: Node, selected?: Node[]) => {
+      const rows = rowsOf('ok', node, selected);
+      current?.withdrawAll(blocksOf(rows));
+      for (const row of rows) if (row.kind === 'reverted') await actions.undoRevert(row.item.id);
     }),
     command('racoon.list.okGenerated', () => {
       const files = current?.snapshot.files.filter((file) => file.generated) ?? [];

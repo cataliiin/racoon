@@ -60,12 +60,17 @@
       },
       {
         "view": "racoon.changes",
-        "when": "racoon.state == ready && racoon.empty",
+        "when": "racoon.state == ready && racoon.empty && !racoon.since",
         "contents": "Nothing to review. When the agent changes the project, the blocks show up here on their own.\nHas the agent already committed? Choose where the review starts from.\n[Review Recent Commits](command:racoon.pickScope)"
       },
       {
+        "view": "racoon.changes",
+        "when": "racoon.state == ready && racoon.empty && racoon.since",
+        "contents": "Nothing has changed since the commit you chose. New changes show up here on their own.\n[Review From…](command:racoon.pickScope)"
+      },
+      {
         "view": "racoon.ok",
-        "contents": "The blocks you mark OK move here."
+        "contents": "What you mark OK moves here."
       }
     ],
     "commands": [
@@ -85,7 +90,7 @@
         "command": "racoon.pickScope",
         "title": "Review From…",
         "category": "Racoon",
-        "icon": "$(git-commit)"
+        "icon": "$(git-compare)"
       },
       {
         "command": "racoon.refresh",
@@ -108,13 +113,13 @@
         "command": "racoon.useEditor",
         "title": "Review in the Editor",
         "category": "Racoon",
-        "icon": "$(go-to-file)"
+        "icon": "$(code)"
       },
       {
         "command": "racoon.usePanel",
         "title": "Review in the Racoon Panel",
         "category": "Racoon",
-        "icon": "$(open-preview)"
+        "icon": "$(preview)"
       },
       {
         "command": "racoon.nextBlock",
@@ -284,29 +289,65 @@
         "title": "View as List",
         "category": "Racoon",
         "icon": "$(list-flat)"
+      },
+      {
+        "command": "racoon.block.revert",
+        "title": "Remove the Agent’s Change From the File",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.revert.modified",
+        "title": "Remove Agent’s Change",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.revert.added",
+        "title": "Remove Agent’s Code",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.revert.removed",
+        "title": "Restore Deleted Code",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.undoRevert",
+        "title": "Undo: Bring the Change Back",
+        "category": "Racoon",
+        "icon": "$(redo)"
+      },
+      {
+        "command": "racoon.revert.own",
+        "title": "Remove All Changes, Mine Too",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.nextFile",
+        "title": "Go to Next File",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.previousFile",
+        "title": "Go to Previous File",
+        "category": "Racoon"
       }
     ],
     "menus": {
       "view/title": [
         {
           "command": "racoon.recap",
-          "when": "view == racoon.changes && racoon.hasDrafts",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.hasDrafts",
           "group": "navigation@1"
         },
         {
           "command": "racoon.pickScope",
           "when": "view == racoon.changes && racoon.state == ready",
           "group": "navigation@2"
-        },
-        {
-          "command": "racoon.refresh",
-          "when": "view == racoon.changes",
-          "group": "1_list"
-        },
-        {
-          "command": "racoon.recap",
-          "when": "view == racoon.changes && racoon.state == ready",
-          "group": "1_list"
         },
         {
           "command": "racoon.useEditor",
@@ -329,6 +370,16 @@
           "group": "navigation@4"
         },
         {
+          "command": "racoon.refresh",
+          "when": "view == racoon.changes",
+          "group": "navigation@5"
+        },
+        {
+          "command": "racoon.recap",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "1_message"
+        },
+        {
           "command": "racoon.list.okGenerated",
           "when": "view == racoon.changes && racoon.hasGenerated",
           "group": "2_bulk"
@@ -342,12 +393,17 @@
         },
         {
           "command": "racoon.list.ok",
-          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open)$/",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open.*)$/",
           "group": "inline@2"
         },
         {
           "command": "racoon.withdraw",
           "when": "view == racoon.ok && viewItem == block.ok",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.undoRevert",
+          "when": "view == racoon.ok && viewItem == reverted",
           "group": "inline@1"
         },
         {
@@ -357,13 +413,38 @@
         },
         {
           "command": "racoon.list.ok",
-          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open)$/",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open.*)$/",
           "group": "1_ok@1"
         },
         {
           "command": "racoon.list.undo",
-          "when": "view == racoon.ok && viewItem =~ /\\.ok$/",
+          "when": "view == racoon.ok && viewItem =~ /^(file|folder|block)\\.ok$/",
           "group": "1_ok@1"
+        },
+        {
+          "command": "racoon.undoRevert",
+          "when": "view == racoon.ok && viewItem == reverted",
+          "group": "1_ok@1"
+        },
+        {
+          "command": "racoon.revert.modified",
+          "when": "view == racoon.changes && viewItem == block.open.modified && !listMultiSelection",
+          "group": "1_ok@2"
+        },
+        {
+          "command": "racoon.revert.added",
+          "when": "view == racoon.changes && viewItem == block.open.added && !listMultiSelection",
+          "group": "1_ok@2"
+        },
+        {
+          "command": "racoon.revert.removed",
+          "when": "view == racoon.changes && viewItem == block.open.removed && !listMultiSelection",
+          "group": "1_ok@2"
+        },
+        {
+          "command": "racoon.revert.own",
+          "when": "view == racoon.changes && viewItem == block.open.own && !listMultiSelection",
+          "group": "1_ok@2"
         },
         {
           "command": "racoon.commentFile",
@@ -372,7 +453,7 @@
         },
         {
           "command": "racoon.list.openFile",
-          "when": "view =~ /^racoon\\.(changes|ok)$/ && viewItem =~ /^file(\\.done|\\.ok)?$/",
+          "when": "view =~ /^racoon\\.(changes|ok)$/ && viewItem =~ /^file(\\.done|\\.ok|\\.reverted)?$/",
           "group": "2_file@2"
         }
       ],
@@ -504,6 +585,38 @@
         {
           "command": "racoon.viewAsList",
           "when": "racoon.layout == tree"
+        },
+        {
+          "command": "racoon.block.revert",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.undoRevert",
+          "when": "false"
+        },
+        {
+          "command": "racoon.revert.modified",
+          "when": "false"
+        },
+        {
+          "command": "racoon.revert.added",
+          "when": "false"
+        },
+        {
+          "command": "racoon.revert.removed",
+          "when": "false"
+        },
+        {
+          "command": "racoon.revert.own",
+          "when": "false"
+        },
+        {
+          "command": "racoon.nextFile",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.previousFile",
+          "when": "racoon.inReview"
         }
       ],
       "editor/title": [
@@ -581,6 +694,26 @@
         {
           "command": "racoon.usePanel",
           "group": "3_file@2"
+        },
+        {
+          "command": "racoon.revert.modified",
+          "when": "racoon.blockChange == modified",
+          "group": "1_block@5"
+        },
+        {
+          "command": "racoon.revert.added",
+          "when": "racoon.blockChange == added",
+          "group": "1_block@5"
+        },
+        {
+          "command": "racoon.revert.removed",
+          "when": "racoon.blockChange == removed",
+          "group": "1_block@5"
+        },
+        {
+          "command": "racoon.revert.own",
+          "when": "racoon.blockChange == own",
+          "group": "1_block@5"
         }
       ],
       "comments/commentThread/context": [
@@ -716,6 +849,54 @@
         "key": "alt+a",
         "mac": "ctrl+alt+a",
         "when": "focusedView == racoon.changes"
+      },
+      {
+        "command": "racoon.block.revert",
+        "key": "alt+x",
+        "mac": "ctrl+alt+x",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.commentFile",
+        "key": "alt+w",
+        "mac": "ctrl+alt+w",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.block.undo",
+        "key": "alt+u",
+        "mac": "ctrl+alt+u",
+        "when": "editorTextFocus && (racoon.inReview || racoon.hasReverted)"
+      },
+      {
+        "command": "racoon.nextFile",
+        "key": "alt+shift+k",
+        "mac": "ctrl+alt+shift+k",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.previousFile",
+        "key": "alt+shift+j",
+        "mac": "ctrl+alt+shift+j",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.write.cancel",
+        "key": "alt+q",
+        "mac": "ctrl+alt+q",
+        "when": "editorTextFocus && racoon.writing"
+      },
+      {
+        "command": "racoon.recap",
+        "key": "alt+m",
+        "mac": "ctrl+alt+m",
+        "when": "racoon.hasDrafts && (editorTextFocus || focusedView == racoon.changes || focusedView == racoon.ok)"
+      },
+      {
+        "command": "racoon.list.undo",
+        "key": "alt+u",
+        "mac": "ctrl+alt+u",
+        "when": "focusedView == racoon.ok"
       }
     ],
     "submenus": [
@@ -738,11 +919,17 @@
     "ui": "node scripts/build.mjs && node test/ui/serve.ts"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
     "@types/node": "^22.20.8",
     "@types/vscode": "1.100.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "typescript": "^7.1.2",
-    "lowlight": "3.3.0"
+    "lowlight": "3.3.0",
+    "typescript": "^7.1.2"
   }
 }

@@ -80,6 +80,7 @@ kbd {
   opacity: 0.75;
 }
 .keys kbd { margin-right: 3px; }
+.keys .more { margin-left: 10px; }
 
 .block {
   margin-bottom: 14px;
@@ -172,6 +173,7 @@ summary { cursor: pointer; color: var(--quiet); }
 
 .composer { display: grid; gap: 8px; }
 .label { display: flex; gap: 8px; font-weight: 600; }
+.code-editor { border: 1px solid var(--vscode-focusBorder); border-radius: 4px; overflow: clip; }
 textarea {
   display: block;
   width: 100%;
@@ -197,7 +199,7 @@ main > .warning, .finished { margin-bottom: 14px; }
   .keys, header .quiet { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar { transition: none; }
+  .bar, .switch::after { transition: none; }
 }
 
 /* The page where the message is put together. */
@@ -208,26 +210,55 @@ button.ghost:hover { color: var(--vscode-foreground); background: var(--vscode-t
 .recap {
   --card: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
   display: grid;
-  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-  gap: 0 32px;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 0 24px;
   align-items: start;
   max-width: 1400px;
   padding-top: 20px;
 }
 .recap pre { max-height: none; margin: 0; padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .recap textarea { padding: 8px 10px; border-radius: 6px; }
-.recap aside { position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; }
-.part { margin-bottom: 26px; padding: 0 2px; }
-.part > * + * { margin-top: 8px; }
+.recap aside { position: sticky; top: 60px; max-height: calc(100vh - 130px); overflow-y: auto; }
+.part { margin-bottom: 14px; padding: 14px 14px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.part > * + * { margin-top: 10px; }
+.part .part-head { display: grid; gap: 2px; }
+.part textarea { min-height: 92px; background: var(--vscode-input-background); }
+.part .entry { background: var(--vscode-editor-background); }
 .part-head, .entry-head, .callout, .toolbar, .tools, .hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.options { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .tools { margin-left: -7px; }
 .entry { padding: 8px 10px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .entry > * + * { margin-top: 4px; }
 .place { font-size: 0.92em; overflow-wrap: anywhere; }
 .recap details pre { max-height: 300px; margin-top: 8px; overflow: auto; }
-.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.check input { margin: 0; accent-color: var(--vscode-button-background); }
+.toggle { display: flex; align-items: center; gap: 14px; padding: 8px 0; cursor: pointer; }
+.toggle + .toggle { border-top: 1px solid var(--line); }
+.toggle-text { display: grid; flex: 1; gap: 1px; }
+.toggle .quiet { font-size: 0.92em; }
+.switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 17px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--vscode-checkbox-border, var(--quiet));
+  border-radius: 9px;
+  background: var(--vscode-checkbox-background, transparent);
+  cursor: pointer;
+}
+.switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--quiet);
+  content: '';
+  transition: translate 0.12s;
+}
+.switch:checked { border-color: var(--vscode-button-background); background: var(--vscode-button-background); }
+.switch:checked::after { background: var(--vscode-button-foreground); translate: 13px 0; }
 
 .callout { margin-bottom: 12px; padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--card); }
 .nothing { padding: 48px 16px; border: 1px dashed var(--line); border-radius: 8px; text-align: center; }
@@ -278,7 +309,7 @@ figcaption { margin-bottom: 4px; color: var(--quiet); font-size: 0.92em; }
 .snippet code { padding: 0 12px; }
 
 @media (max-width: 760px) {
-  header kbd { display: none; }
+  footer kbd { display: none; }
   .recap { grid-template-columns: minmax(0, 1fr); }
   .recap aside { position: static; max-height: none; margin-top: 28px; order: 1; }
 }

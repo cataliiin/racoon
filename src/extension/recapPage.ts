@@ -13,7 +13,7 @@ export interface RecapActions {
   copyLast(): Promise<void>;
   /** Shows the code a draft is about. */
   openThread(thread: Thread): Promise<void>;
-  propose(blockId: string): Promise<void>;
+  editCode(blockId: string): Promise<void>;
   review(): Promise<void>;
 }
 
@@ -92,7 +92,7 @@ export class RecapPage {
       case 'open': return thread && this.#actions.openThread(thread);
       case 'editCode': {
         const block = thread && session.blockOf(thread);
-        return block && this.#actions.propose(block.id);
+        return block && this.#actions.editCode(block.id);
       }
       case 'takeBack': return session.takeBack();
       case 'copy': return this.#actions.copy();

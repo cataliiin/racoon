@@ -3,8 +3,8 @@ import * as vscode from 'vscode';
 import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
 import { readBlob } from '../git/snapshot.ts';
-import type { ReviewSession } from '../session/session.ts';
-import { listedPaths, titleOf } from '../session/viewModel.ts';
+import type { RevertedBlock, ReviewSession } from '../session/session.ts';
+import { listedPaths, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -125,10 +125,16 @@ export class EditorReview {
     return vscode.Uri.file(path.join(this.#session()!.repository.root, file));
   }
 
-  fileOf(uri: vscode.Uri): FileChange | undefined {
+  #nameOf(uri: vscode.Uri): string | undefined {
     const session = this.#session();
     if (!session || uri.scheme !== 'file') return undefined;
-    const name = path.relative(session.repository.root, uri.fsPath).split(path.sep).join('/');
+    return path.relative(session.repository.root, uri.fsPath).split(path.sep).join('/');
+  }
+
+  fileOf(uri: vscode.Uri): FileChange | undefined {
+    const session = this.#session();
+    const name = this.#nameOf(uri);
+    if (!session || name === undefined) return undefined;
     const exact = session.findFile(name);
     if (exact || process.platform !== 'win32') return exact;
     return session.snapshot.files.find((file) => file.path.toLowerCase() === name.toLowerCase());
@@ -178,6 +184,16 @@ export class EditorReview {
     return editor && this.blockAt(editor.document, editor.selection.active.line);
   }
 
+  /** The block whose old code was put back at the cursor. */
+  revertedHere(): RevertedBlock | undefined {
+    const editor = vscode.window.activeTextEditor;
+    const name = editor && this.#nameOf(editor.document.uri);
+    if (!editor || name === undefined || editor.document.isDirty) return undefined;
+    const { line } = editor.selection.active;
+    return this.#session()?.reverted(name)
+      .find((item) => line >= item.line && line < item.line + Math.max(item.block.oldCount, 1));
+  }
+
   // --- Moving around ---
 
   async open(block: Block, viewColumn = vscode.ViewColumn.Active): Promise<vscode.TextEditor> {
@@ -197,6 +213,25 @@ export class EditorReview {
     return editor;
   }
 
+  /** Goes to the first block of the file before or after this one. */
+  async stepFile(by: 1 | -1): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const target = editor && this.#fileNextTo(editor.document.uri, by)?.[0];
+    if (target) await this.open(target);
+    else void vscode.window.setStatusBarMessage(by === 1 ? 'This is the last file.' : 'This is the first file.', 3000);
+  }
+
+  #fileNextTo(uri: vscode.Uri, by: 1 | -1): Block[] | undefined {
+    const session = this.#session();
+    if (!session) return undefined;
+    const files = listedPaths(session)
+      .map((name) => session.findFile(name))
+      .filter((file) => file !== undefined)
+      .filter((file) => fitsEditor(file) && file.blocks.some((block) => block.kind === 'code'));
+    const index = files.findIndex((file) => file.path === this.fileOf(uri)?.path);
+    return files[index + by]?.blocks.filter((block) => block.kind === 'code');
+  }
+
   /** Goes to the block before or after the cursor, continuing in the next file. */
   async step(by: 1 | -1, from?: unknown): Promise<void> {
     const session = this.#session();
@@ -213,12 +248,7 @@ export class EditorReview {
       await this.open(next.block);
       return;
     }
-    const files = listedPaths(session)
-      .map((name) => session.findFile(name))
-      .filter((file) => file !== undefined)
-      .filter((file) => fitsEditor(file) && file.blocks.some((block) => block.kind === 'code'));
-    const index = files.findIndex((file) => file.path === this.fileOf(editor.document.uri)?.path);
-    const blocks = files[index + by]?.blocks.filter((block) => block.kind === 'code');
+    const blocks = this.#fileNextTo(editor.document.uri, by);
     const target = by === 1 ? blocks?.[0] : blocks?.at(-1);
     if (target) await this.open(target);
     else void vscode.window.setStatusBarMessage(by === 1 ? 'This is the last block.' : 'This is the first block.', 3000);
@@ -270,7 +300,10 @@ export class EditorReview {
   #updateContext(): void {
     const editor = vscode.window.activeTextEditor;
     const inReview = editor !== undefined && this.fileOf(editor.document.uri) !== undefined;
+    const name = editor && this.#nameOf(editor.document.uri);
     void vscode.commands.executeCommand('setContext', 'racoon.inReview', inReview);
+    void vscode.commands.executeCommand('setContext', 'racoon.hasReverted',
+      name !== undefined && (this.#session()?.reverted(name).length ?? 0) > 0);
     this.#updateStatus();
   }
 
@@ -283,6 +316,8 @@ export class EditorReview {
     const here = file && this.blockAt(editor.document, editor.selection.active.line);
     // For the context menu: what is OK offers only to take the OK back.
     void vscode.commands.executeCommand('setContext', 'racoon.blockOk', here !== undefined && session?.status(here) === 'ok');
+    void vscode.commands.executeCommand('setContext', 'racoon.blockChange',
+      here && session?.canRevert(here) && session.status(here) !== 'ok' ? (session.isOwn(here) ? 'own' : here.change) : '');
     void vscode.commands.executeCommand('setContext', 'racoon.fileOk', file !== undefined && session?.isFileOk(file.path));
     const drafts = session?.drafts.length ?? 0;
     // Always in sight: the buttons above the list only show up under the mouse.
@@ -359,10 +394,18 @@ export class EditorReview {
   #lenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const session = this.#session();
     const file = this.fileOf(document.uri);
-    if (!session || !file) return [];
+    if (!session) return [];
     const lens = (range: vscode.Range, title: string, command = '', ...args: unknown[]) =>
       new vscode.CodeLens(range, { title, command, arguments: args });
     const lenses: vscode.CodeLens[] = [];
+    const name = file?.path ?? this.#nameOf(document.uri);
+    // While there are unsaved edits, the line is not known.
+    for (const { id, block, line, own } of document.isDirty || name === undefined ? [] : session.reverted(name)) {
+      const { done, undo } = revertWords(block, own);
+      const range = new vscode.Range(Math.min(line, document.lineCount - 1), 0, Math.min(line, document.lineCount - 1), 0);
+      lenses.push(lens(range, done), lens(range, titleCase(undo), 'racoon.undoRevert', id));
+    }
+    if (!file) return lenses;
     const arrows = (range: vscode.Range, id: string) => [
       new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block', command: 'racoon.previousBlock', arguments: [id] }),
       new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block', command: 'racoon.nextBlock', arguments: [id] }),
@@ -397,6 +440,8 @@ export class EditorReview {
         lens(start, 'OK', 'racoon.block.ok', block.id),
         lens(start, commented ? 'Edit Comment' : 'Comment', 'racoon.block.comment', block.id),
         ...(file.editable ? [lens(start, proposed ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
+        ...(session.canRevert(block)
+          ? [lens(start, titleCase(revertWords(block, own !== undefined).action), 'racoon.block.revert', block.id)] : []),
         ...(own?.edit ? [lens(start, 'Undo Edit', 'racoon.block.undo', block.id)] : []),
       );
     }

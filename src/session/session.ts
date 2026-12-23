@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { applyChanges, applyProposal } from '../core/applyCode.ts';
 import { reconcile, setApproved } from '../core/approvals.ts';
 import { type OutsideChange, placesAfter } from '../core/proposal.ts';
+import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/revert.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
 import { locate } from '../core/tracking.ts';
 import {
@@ -13,8 +14,8 @@ import {
 import {
   countCommits, headCommit, isAncestor, objectExists, type Repository,
 } from '../git/history.ts';
-import { readSnapshot } from '../git/snapshot.ts';
-import type { OwnBlock, ReviewState, Scope, SentMessage, Store } from './store.ts';
+import { readOldFile, readSnapshot } from '../git/snapshot.ts';
+import type { OwnBlock, Reverted, ReviewState, Scope, SentMessage, Store } from './store.ts';
 
 export interface DraftInput {
   comment: string;
@@ -44,6 +45,21 @@ export interface Adopted {
   readonly own: OwnBlock;
 }
 
+export type RevertResult = 'reverted' | 'changed' | 'unsupported';
+
+/** A reverted block with the line where its old code is now, from 0. */
+export interface RevertedBlock {
+  readonly id: string;
+  readonly block: Block;
+  readonly kind: Reverted['kind'];
+  /** The block held code the user wrote. */
+  readonly own: boolean;
+  readonly line: number;
+}
+
+/** Reverts kept for Undo; the oldest ones go first. */
+const MAX_REVERTED = 200;
+
 /** `partly`: the changes made elsewhere in the file with it are still there. */
 export type UndoResult = 'restored' | 'partly' | 'changed';
 
@@ -62,6 +78,7 @@ export class ReviewSession {
   /** Blocks of the previous list, still on screen while a new one arrives. */
   #recent = new Map<string, Block>();
   #approved: ReadonlySet<string> = new Set();
+  #reverted: readonly RevertedBlock[] = [];
   /** Takes the last message back; only while the project stays open. */
   #takeBack: (() => void) | null = null;
   #running: Promise<void> | null = null;
@@ -146,6 +163,7 @@ export class ReviewSession {
       this.#state.approvals = approvals;
       const texts = new Set(allBlocks(snapshot).map((block) => `${block.path}\0${block.fingerprint}`));
       this.#state.own = this.#state.own?.filter((item) => texts.has(`${item.path}\0${item.fingerprint}`)) ?? [];
+      this.#reverted = await this.#findReverted();
       this.#locateThreads();
       this.error = null;
       this.loaded = true;
@@ -248,11 +266,19 @@ export class ReviewSession {
     return this.#state.own?.find((item) => item.path === block.path && item.fingerprint === block.fingerprint);
   }
 
-  progress(blocks = allBlocks(this.snapshot)): { done: number; total: number } {
+  /** Blocks taken out of the project count as done, as long as they can be brought back. */
+  progress(blocks?: readonly Block[]): { done: number; total: number } {
+    const all = blocks ?? allBlocks(this.snapshot);
+    const gone = blocks ? 0 : this.#reverted.length;
     return {
-      done: blocks.filter((block) => this.status(block) === 'ok').length,
-      total: blocks.length,
+      done: all.filter((block) => this.status(block) === 'ok').length + gone,
+      total: all.length + gone,
     };
+  }
+
+  /** Blocks whose old code the user put back, where it still is. */
+  reverted(path?: string): readonly RevertedBlock[] {
+    return path === undefined ? this.#reverted : this.#reverted.filter(({ block }) => block.path === path);
   }
 
   get drafts(): Thread[] {
@@ -275,10 +301,10 @@ export class ReviewSession {
     );
   }
 
-  /** The next block to read after the given one, starting over at the end. */
-  nextToReview(after?: string): Block | undefined {
+  /** The next block to read after the given one or from a position on, starting over at the end. */
+  nextToReview(after?: string | number): Block | undefined {
     const blocks = allBlocks(this.snapshot);
-    const start = blocks.findIndex((block) => block.id === after) + 1;
+    const start = typeof after === 'number' ? after : blocks.findIndex((block) => block.id === after) + 1;
     return [...blocks.slice(start), ...blocks.slice(0, start)].find(
       (block) => this.status(block) === 'needs_review',
     );
@@ -414,6 +440,17 @@ export class ReviewSession {
       this.drafts.find((thread) => thread.id === threadId) ??
       (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
     return this.saveDraft(blockId, { comment, code: draft?.code, mode: draft?.mode ?? 'exact' }, draft?.id ?? threadId);
+  }
+
+  /** Like `saveDraft`, for the code alone. Written over the current code, it proposes nothing. */
+  saveCode(blockId: string, code: string, threadId?: string): boolean {
+    const block = this.findBlock(blockId);
+    const draft =
+      this.drafts.find((thread) => thread.id === threadId) ??
+      (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
+    return this.saveDraft(
+      blockId, { comment: draft?.comment ?? '', code, mode: draft?.mode ?? 'exact' }, draft?.id ?? threadId,
+    );
   }
 
   /** Changes a proposal needs elsewhere, while their line numbers still hold. */
@@ -563,12 +600,16 @@ export class ReviewSession {
   }
 
   preview(): string {
-    return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form);
+    return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack);
   }
 
   /** What `preview` says, before it becomes text. */
   previewParts(): MessagePart[] {
-    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form);
+    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack);
+  }
+
+  get #takenBack(): Block[] {
+    return this.#reverted.map(({ block }) => block);
   }
 
   get lastSent(): SentMessage | undefined {
@@ -601,7 +642,7 @@ export class ReviewSession {
 
     const leaving = ignored === 'resend' ? [...drafts, ...unanswered] : drafts;
     const outgoing = this.#outgoing(leaving);
-    const message = composeMessage(outgoing, this.snapshot, this.#approved, form);
+    const message = composeMessage(outgoing, this.snapshot, this.#approved, form, this.#takenBack);
     const written = new Map(leaving.map((thread) => [thread, JSON.stringify([thread.comment, thread.code])]));
     await deliver(message);
 
@@ -761,6 +802,138 @@ export class ReviewSession {
       ...(this.#state.own ?? []).filter((item) => item.path !== own.path || item.fingerprint !== own.fingerprint),
       own,
     ];
+  }
+
+  // --- Putting old code back ---
+
+  canRevert(block: Block): boolean {
+    const file = this.findFile(block.path);
+    return file !== undefined && isRevertable(file, block);
+  }
+
+  /** Replaces the block in the file with its old code; `undoRevert` brings it back. */
+  async revert(blockId: string): Promise<RevertResult> {
+    await this.refresh();
+    const block = this.findBlock(blockId);
+    const file = block && this.findFile(block.path);
+    if (this.error || !block || !file) return 'changed';
+    if (!isRevertable(file, block)) return 'unsupported';
+    const { base } = this.snapshot;
+    const target = path.join(this.repository.root, block.path);
+    const old = file.status === 'added' ? null
+      : await readOldFile(this.repository.root, base, file.oldPath ?? file.path);
+    if (file.status !== 'added' && !old) return 'unsupported';
+
+    const threads = this.threadsOf(block);
+    const own = this.ownOf(block);
+    const record = { id: randomUUID(), base, block, threads, ...(own && { own }) };
+    const around = { before: [], after: [] };
+    let done: Reverted;
+    if (file.status === 'deleted') {
+      await mkdir(path.dirname(target), { recursive: true });
+      try {
+        await writeFile(target, old!.content, { flag: 'wx', mode: old!.mode });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return 'changed';
+        throw error;
+      }
+      done = {
+        ...record, kind: 'created', mode: old!.mode, file: hashOf(old!.content),
+        swap: { at: 0, now: '', undo: '', ...around },
+      };
+    } else {
+      const info = await lstat(target).catch(() => null);
+      if (!info?.isFile()) return 'changed';
+      const bytes = await readFile(target);
+      const result = revertBlock(bytes.toString('latin1'), block, old?.content.toString('latin1') ?? '');
+      if (!result) return 'changed';
+      const mode = info.mode & 0o777;
+      if (file.status === 'added' && result.content === '') {
+        await unlink(target);
+        done = {
+          ...record, kind: 'deleted', mode, file: '',
+          swap: { at: 0, now: '', undo: bytes.toString('latin1'), ...around },
+        };
+      } else {
+        const content = Buffer.from(result.content, 'latin1');
+        await writeFile(target, content);
+        done = { ...record, kind: 'lines', mode, file: hashOf(content), swap: result.swap };
+        this.#shiftReverted(block.path, hashOf(bytes), done.file, result.swap.at, -growth(result.swap));
+      }
+    }
+    this.#state.reverted = [...(this.#state.reverted ?? []), done].slice(-MAX_REVERTED);
+    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
+    await this.refresh();
+    return 'reverted';
+  }
+
+  /** Puts the reverted block back into the file, with its comments, to be read again. */
+  async undoRevert(id: string): Promise<'restored' | 'changed'> {
+    await this.refresh();
+    const record = this.#state.reverted?.find((item) => item.id === id);
+    if (this.error || !record || !this.#reverted.some((item) => item.id === id)) return 'changed';
+    const { block, swap, mode } = record;
+    const target = path.join(this.repository.root, block.path);
+    if (record.kind === 'deleted') {
+      await mkdir(path.dirname(target), { recursive: true });
+      try {
+        await writeFile(target, Buffer.from(swap.undo, 'latin1'), { flag: 'wx', mode });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return 'changed';
+        throw error;
+      }
+    } else {
+      const bytes = await readFile(target).catch(() => null);
+      if (!bytes || !(await lstat(target)).isFile()) return 'changed';
+      const unchanged = hashOf(bytes) === record.file;
+      if (record.kind === 'created') {
+        if (!unchanged) return 'changed';
+        await unlink(target);
+      } else {
+        const at = findSwap(bytes.toString('latin1'), swap, unchanged);
+        if (at === null) return 'changed';
+        const content = Buffer.from(undoSwap(bytes.toString('latin1'), swap, at), 'latin1');
+        await writeFile(target, content);
+        this.#shiftReverted(block.path, hashOf(bytes), hashOf(content), at, growth(swap));
+      }
+    }
+    this.#state.reverted = this.#state.reverted!.filter((item) => item !== record);
+    const known = new Set(this.#state.threads.map((thread) => thread.id));
+    this.#state.threads.push(...record.threads.filter((thread) => !known.has(thread.id)));
+    await this.refresh();
+    if (record.own && this.findFile(block.path)?.blocks.some(({ fingerprint }) => fingerprint === block.fingerprint)) {
+      this.#addOwn(record.own);
+      this.#changed();
+    }
+    return 'restored';
+  }
+
+  /** Keeps the places of the other reverted blocks right after Racoon itself changes their file. */
+  #shiftReverted(path: string, before: string, after: string, at: number, by: number): void {
+    for (const item of this.#state.reverted ?? []) {
+      if (item.kind !== 'lines' || item.block.path !== path || item.file !== before) continue;
+      item.file = after;
+      if (item.swap.at > at) item.swap = { ...item.swap, at: item.swap.at + by };
+    }
+  }
+
+  /** The reverted blocks that can still be brought back. */
+  async #findReverted(): Promise<RevertedBlock[]> {
+    const items = (this.#state.reverted ?? []).filter(({ base }) => base === this.snapshot.base);
+    const files = new Map<string, Promise<Buffer | null>>();
+    const found: RevertedBlock[] = [];
+    for (const { id, block, kind, swap, file, own } of items) {
+      const target = path.join(this.repository.root, block.path);
+      if (!files.has(target)) files.set(target, readFile(target).catch(() => null));
+      const bytes = await files.get(target)!;
+      const line =
+        kind === 'deleted' ? (bytes === null ? 0 : null)
+        : bytes === null ? null
+        : kind === 'created' ? (hashOf(bytes) === file ? 0 : null)
+        : findSwap(bytes.toString('latin1'), swap, hashOf(bytes) === file);
+      if (line !== null) found.push({ id, block, kind, line, own: own !== undefined });
+    }
+    return found.sort((a, b) => (a.block.path === b.block.path ? a.line - b.line : 0));
   }
 
   /** Puts back the code from before the user's edit, unless it was changed since. */

@@ -19,11 +19,14 @@ function quiet(label: string, onClick: () => void, key: string, title = ''): HTM
   return button(label, onClick, { key, class: 'ghost', title });
 }
 
-function checkbox(key: string, label: string, on: boolean, change: (on: boolean) => void, title = ''): HTMLElement {
-  const box = h('input', { key, attributes: { type: 'checkbox' } });
+/** A line with a switch at its end; the whole line can be clicked. */
+function toggle(key: string, label: string, detail: string, on: boolean, change: (on: boolean) => void): HTMLElement {
+  const id = `detail-${key}`;
+  const box = h('input', { key, class: 'switch', attributes: { type: 'checkbox', role: 'switch', 'aria-label': label, 'aria-describedby': id } });
   box.checked = on;
   box.addEventListener('change', () => change(box.checked));
-  return h('label', { class: 'check', title }, box, label);
+  return h('label', { class: 'toggle' },
+    h('span', { class: 'toggle-text' }, h('span', {}, label), h('span', { class: 'quiet', attributes: { id } }, detail)), box);
 }
 
 /** The text being typed is newer than the one that has just arrived. */
@@ -38,26 +41,26 @@ function aside(title: string, hint: string | false, ...children: (HTMLElement | 
   return h(
     'section',
     { class: 'part' },
-    h('div', { class: 'part-head' }, h('h2', {}, title), hint && h('span', { class: 'quiet' }, hint)),
+    h('div', { class: 'part-head' }, h('h2', {}, title), hint && h('p', { class: 'quiet' }, hint)),
     ...children,
   );
 }
 
 function instructions(current: RecapState): HTMLElement {
   const note = textarea('note', 'Instructions for all changes', typed('note', current.note), (value) => post({ type: 'note', note: value }));
-  note.placeholder = 'Optional. For example: Run the tests when you are done.';
-  return aside('Instructions for all changes', false, note,
-    checkbox('keep', 'Keep for next time', current.keepNote, (on) => post({ type: 'form', option: 'keepNote', on }),
-      'Adds the same instructions to your next messages too'));
+  note.placeholder = 'For example: Run the tests when you are done.';
+  return aside('General instructions', 'Optional. The agent reads them first, before your comments.', note,
+    toggle('keep', 'Reuse in the next messages', 'Otherwise they are cleared after sending.', current.keepNote,
+      (on) => post({ type: 'form', option: 'keepNote', on })));
 }
 
 function options(current: RecapState): HTMLElement {
-  const option = (name: 'code' | 'verified' | 'reply', label: string, title: string) =>
-    checkbox(`form:${name}`, label, current[name], (on) => post({ type: 'form', option: name, on }), title);
-  return aside('Include in the message', false, h('div', { class: 'options' },
-    option('code', 'Current code of each block', 'Without it, the agent only gets the file and the lines.'),
-    option('verified', 'What is already OK', 'Tells the agent not to touch the blocks you marked OK.'),
-    option('reply', 'A request for short replies', 'Asks for a brief answer to each comment.')));
+  const option = (name: 'code' | 'verified' | 'reply', label: string, detail: string) =>
+    toggle(`form:${name}`, label, detail, current[name], (on) => post({ type: 'form', option: name, on }));
+  return aside('Also tell the agent', false, h('div', { class: 'options' },
+    option('code', 'The current code', 'Quotes each block. Otherwise only the file and the lines.'),
+    option('verified', 'What not to change', 'Lists what is OK and the changes you took out.'),
+    option('reply', 'To reply briefly', 'Asks for a short answer to each comment.')));
 }
 
 function row(place: string, comment: string, ...actions: HTMLElement[]): HTMLElement {
@@ -251,24 +254,15 @@ function render(): void {
   const empty = current.message === '';
   const open = app.querySelector<HTMLDetailsElement>('[data-key="last-text"]')?.open ?? false;
   const withCode = leaving.filter((item) => item.code).length;
-  const summary = empty ? '' : [
+  const summary = empty ? 'Nothing to send yet' : [
     leaving.length > 0 ? plural(leaving.length, 'comment') : 'Instructions only',
     withCode > 0 && `${withCode} with your code`,
   ].filter(Boolean).join(', ');
   swap(
     app,
     h('header', {}, h('div', { class: 'row' },
-      button('‹', () => post({ type: 'review' }), { key: 'review', class: 'icon', title: 'Back to review' }),
       h('h1', {}, 'Review and send'),
-      h('span', { class: 'quiet' }, summary),
-      h('span', { class: 'space' }),
-      button('Copy only', () => post({ type: 'copy' }), {
-        key: 'copy', disabled: empty, title: 'Copies the message. Your comments stay here as drafts.',
-      }),
-      button('Copy and mark as sent', () => post({ type: 'send' }), {
-        key: 'send', class: 'primary', shortcut: 'Ctrl+Enter', disabled: empty,
-        title: 'Copies the message and starts a new round. You can undo it.',
-      }))),
+      h('span', { class: 'quiet' }, 'One message, to paste into the agent’s chat'))),
     h('main', { class: 'recap' },
       h('aside', { class: 'scroll', key: 'aside', attributes: { 'aria-label': 'About the message' } },
         instructions(current),
@@ -282,6 +276,16 @@ function render(): void {
           h('span', { class: 'space' }),
           quiet('Continue review', () => post({ type: 'review' }), 'next')),
         messagePanel(current))),
+    h('footer', { class: 'row' },
+      h('span', { class: empty ? 'quiet' : 'count' }, summary),
+      h('span', { class: 'space' }),
+      button('Copy only', () => post({ type: 'copy' }), {
+        key: 'copy', disabled: empty, title: 'Copies the message. Your comments stay here as drafts.',
+      }),
+      button('Copy and mark as sent', () => post({ type: 'send' }), {
+        key: 'send', class: 'primary', shortcut: 'Ctrl+Enter', disabled: empty,
+        title: 'Copies the message and starts a new round. You can undo it.',
+      })),
   );
   const details = app.querySelector<HTMLDetailsElement>('[data-key="last-text"]');
   if (details) details.open = open;

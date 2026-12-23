@@ -1,7 +1,7 @@
 import { proposalLines } from '../../src/session/viewModel.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { RacoonApi } from '../../src/extension/extension.ts';
@@ -71,8 +71,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     );
     const titles = lenses.map((lens) => lens.command!.title);
     assert.deepEqual(titles, [
-      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code',
-      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code',
+      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code', 'Remove Agent’s Change',
+      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code', 'Remove Agent’s Change',
     ]);
     // The arrows start from their block, not from the cursor.
     active()!.selection = new vscode.Selection(5, 0, 5, 0);
@@ -111,14 +111,17 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.window.showTextDocument(vscode.Uri.file(order));
     await until(() => selected() === 'calcTotal()', 'and the editor again');
 
-    // What is OK moves to its own list, and back.
-    await vscode.commands.executeCommand('racoon.ok.focus');
-    await until(() => api.okView.visible, 'the OK list is open');
-    session.approve(blockId('calcTotal()'));
-    await until(() => {
+    // What is OK moves to its own section, which is only opened by the user.
+    const inOk = () => {
       const [node] = api.okView.selection;
-      return node?.kind === 'block' && node.block.label === 'calcTotal()';
-    }, 'the block is shown in the OK list');
+      return node?.kind === 'block' && node.part === 'ok' && node.block.label === 'calcTotal()';
+    };
+    session.approve(blockId('calcTotal()'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(inOk(), false, 'the section stays folded');
+    await vscode.commands.executeCommand('racoon.ok.focus');
+    await until(() => api.okView.visible, 'the OK section is open');
+    await until(inOk, 'the block is shown in the OK section');
     session.withdrawApproval(blockId('calcTotal()'));
     await until(() => selected() === 'calcTotal()', 'the block is back in the first list');
     session.approve(blockId('calcTotal()'));
@@ -129,14 +132,61 @@ const tests: Record<string, () => Promise<string | void>> = {
   'a whole file is marked OK from the list, and back': async () => {
     const session = api.session()!;
     const before = statuses();
-    const row = { kind: 'file', path: 'order.ts' };
+    const row = { kind: 'file', part: 'open', path: 'order.ts' };
     await vscode.commands.executeCommand('racoon.list.ok', row);
     assert.deepEqual(statuses().slice(0, 2), ['calcTotal():ok', 'saveOrder():ok']);
     assert.equal(statuses()[2], before[2], 'other files are left alone');
-    await vscode.commands.executeCommand('racoon.list.undo', row);
+    await vscode.commands.executeCommand('racoon.list.undo', { ...row, part: 'ok' });
     assert.deepEqual(statuses().slice(0, 2), ['calcTotal():needs_review', 'saveOrder():needs_review']);
     if (before[0]!.endsWith(':ok')) session.approve(blockId('calcTotal()'));
     assert.deepEqual(statuses(), before);
+  },
+
+  'old code is put back from the editor, and Undo brings the change back': async () => {
+    const session = api.session()!;
+    const before = readFileSync(order, 'utf8');
+    await vscode.commands.executeCommand('racoon.useEditor');
+    await vscode.commands.executeCommand('racoon.block.revert', blockId('saveOrder()'));
+    assert.equal(statuses().length, 2, 'the block left the list');
+    assert.equal(readFileSync(order, 'utf8').split('  step();').length - 1, 19);
+    const document = await vscode.workspace.openTextDocument(order);
+    await until(() => document.getText() === readFileSync(order, 'utf8'), 'the editor shows the old code');
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
+    const undo = lenses.find((lens) => lens.command!.title === 'Bring Back Agent’s Change');
+    assert.ok(undo, lenses.map((lens) => lens.command!.title).join(' | '));
+    // With the cursor there, the same as Alt+U.
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(undo.range.start, undo.range.start);
+    await vscode.commands.executeCommand('racoon.block.undo');
+    assert.equal(readFileSync(order, 'utf8'), before);
+    assert.equal(statuses()[1], 'saveOrder():needs_review');
+    await until(() => document.getText() === before, 'the editor shows the change again');
+
+    // After a decision the cursor is in the next block; Undo still finds the last one, then the one before it.
+    await vscode.commands.executeCommand('racoon.block.revert', blockId('saveOrder()'));
+    await until(() => document.getText() === readFileSync(order, 'utf8'), 'the editor shows the old code again');
+    await vscode.commands.executeCommand('racoon.block.ok', blockId('validate()'));
+    const approved = session.status(session.findBlock(blockId('calcTotal()'))!) === 'ok';
+    session.withdrawApproval(blockId('calcTotal()'));
+    const first = await vscode.window.showTextDocument(document);
+    const calc = api.editors.rangeOf(session.findBlock(blockId('calcTotal()'))!)!;
+    first.selection = new vscode.Selection(calc.start, calc.start);
+    await vscode.commands.executeCommand('racoon.block.undo');
+    assert.equal(session.status(session.findBlock(blockId('validate()'))!), 'needs_review');
+    assert.equal(session.reverted().length, 1);
+    await vscode.commands.executeCommand('racoon.block.undo');
+    assert.equal(session.reverted().length, 0);
+    assert.equal(readFileSync(order, 'utf8'), before);
+    await until(() => document.getText() === before, 'the change is back');
+    if (approved) session.approve(blockId('calcTotal()'));
+
+    // A new file with nothing else in it goes away as a whole.
+    await vscode.commands.executeCommand('racoon.block.revert', blockId('validate()'));
+    const gone = path.join(root, 'validate.ts');
+    assert.equal(existsSync(gone), false);
+    await vscode.commands.executeCommand('racoon.undoRevert', session.reverted('validate.ts')[0]!.id);
+    assert.equal(existsSync(gone), true);
+    assert.equal(statuses()[2], 'validate():needs_review');
   },
 
   'comments written in the editor become drafts': async () => {

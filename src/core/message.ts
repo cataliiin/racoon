@@ -104,6 +104,12 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   return parts;
 }
 
+const REMOVED: Record<Block['change'], string> = {
+  modified: 'I restored the old code',
+  added: 'I removed the new code',
+  removed: 'I restored the code you deleted',
+};
+
 function verifiedList(
   snapshot: Snapshot,
   approved: ReadonlySet<string>,
@@ -127,6 +133,7 @@ export function messageParts(
   snapshot: Snapshot,
   approved: ReadonlySet<string>,
   form: MessageForm = DEFAULT_FORM,
+  removed: readonly Block[] = [],
 ): MessagePart[] {
   const parts: MessagePart[] = [];
   const heading = (title: string) => parts.push({ kind: 'heading', number: null, path: null, title, threadId: null });
@@ -144,6 +151,16 @@ export function messageParts(
   if (verified.length > 0) {
     heading('Do not modify, already verified');
     parts.push({ kind: 'list', items: verified });
+  }
+  if (form.verified && removed.length > 0) {
+    // Without this, the agent finds its change missing and makes it again.
+    heading('Changes I removed, do not make them again');
+    parts.push({
+      kind: 'list',
+      items: removed.map(({ path, label, change }) => ({
+        path, detail: `${label ? `: ${label}` : ''} (${REMOVED[change]})`,
+      })),
+    });
   }
   if (form.reply) {
     parts.push({ kind: 'closing', text: comments.length > 0 ? 'Reply briefly to each comment, by its number.' : 'Reply briefly.' });

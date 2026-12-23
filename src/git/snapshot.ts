@@ -78,6 +78,16 @@ export async function readSnapshot(repository: Repository, base: string): Promis
   }
 }
 
+/** The old version of a file with the bytes a checkout would write; null when it was not a regular file. */
+export async function readOldFile(
+  root: string, base: string, name: string,
+): Promise<{ content: Buffer; mode: number } | null> {
+  const entry = await gitText(root, ['--literal-pathspecs', 'ls-tree', '--full-tree', base, '--', name]);
+  const mode = /^100(644|755) blob /.exec(entry)?.[1];
+  if (!mode) return null;
+  return { content: await git(root, ['cat-file', '--filters', `${base}:${name}`]), mode: parseInt(mode, 8) };
+}
+
 /** The old version of a file, for syntax colors. */
 export async function readBlob(root: string, blob: string): Promise<string | null> {
   if (!blob || /^0+$/.test(blob)) return null;

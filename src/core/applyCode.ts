@@ -3,6 +3,11 @@ import { type Block, currentCode } from './types.ts';
 
 const BOM = '\u00ef\u00bb\u00bf';
 
+/** The text of a line read as latin1, without its line ending. */
+export function plainLine(line: string): string {
+  return Buffer.from(line, 'latin1').toString('utf8').replace(/\r?\n?$/, '').replace(/^\ufeff/, '');
+}
+
 /**
  * Replaces lines inside a file and leaves every other byte untouched.
  * @param content the file as latin1, one character per byte
@@ -21,9 +26,7 @@ function replaceLines(
   const current = pieces.slice(from, from + expected.length);
   if (current.length !== expected.length) return null;
 
-  const plain = (text: string) =>
-    Buffer.from(text, 'latin1').toString('utf8').replace(/\r?\n?$/, '').replace(/^\ufeff/, '');
-  if (current.some((piece, i) => plain(piece) !== expected[i]!.replace(/\r$/, '').replace(/^\ufeff/, ''))) return null;
+  if (current.some((piece, i) => plainLine(piece) !== expected[i]!.replace(/\r$/, '').replace(/^\ufeff/, ''))) return null;
 
   const sample = current.length > 0 ? current : pieces;
   const crlf = sample.filter((piece) => piece.endsWith('\r\n')).length;

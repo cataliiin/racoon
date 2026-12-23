@@ -2,14 +2,14 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { highlightLines, type Token } from '../core/highlight.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
-import { allBlocks, type Block, type DiffLine, type FileChange, type Thread } from '../core/types.ts';
+import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob } from '../git/snapshot.ts';
 import type {
   BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
-import type { ReviewSession } from './session.ts';
+import type { RevertedBlock, ReviewSession } from './session.ts';
 
 const CHANGE = { added: 'new', modified: 'modified', removed: 'deleted' } as const;
 
@@ -29,6 +29,28 @@ export function titleOf(block: Block): string {
 
 export function changeOf(block: Block): string {
   return CHANGE[block.change];
+}
+
+interface RevertWords { readonly action: string; readonly done: string; readonly undo: string }
+
+// Whose code it is has to be clear, also next to code the user has just written.
+const REVERT: Record<Block['change'], RevertWords> = {
+  modified: { action: 'Remove agent’s change', done: 'Agent’s change removed', undo: 'Bring back agent’s change' },
+  added: { action: 'Remove agent’s code', done: 'Agent’s code removed', undo: 'Bring back agent’s code' },
+  removed: { action: 'Restore deleted code', done: 'Deleted code restored', undo: 'Delete code again' },
+};
+const REVERT_OWN: RevertWords = {
+  action: 'Remove all changes, mine too', done: 'All changes removed', undo: 'Bring back all changes',
+};
+
+/** What putting the old code back is called for a block, before and after. */
+export function revertWords(block: Block, own: boolean): RevertWords {
+  return own ? REVERT_OWN : REVERT[block.change];
+}
+
+/** The way VS Code writes the names of commands. */
+export function titleCase(text: string): string {
+  return text.replace(/(^| )\p{L}/gu, (letter) => letter.toUpperCase());
 }
 
 type Colors = readonly (readonly Token[])[] | null;
@@ -141,6 +163,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     state: thread.state,
     comment: thread.comment,
     code: proposalLines(thread),
+    text: thread.code?.replaceAll('\r', '') ?? null,
     mode: thread.mode,
     outside: thread.outside?.length ?? 0,
     own: thread.own ?? false,
@@ -148,6 +171,29 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     oldCode: withoutCarriageReturns(origin.code.length > 0 ? origin.code : origin.removed),
     place: [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
   };
+}
+
+/** A block that left the project; it stays in sight, to be brought back. */
+function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
+  const { done, undo } = revertWords(block, own);
+  return {
+    id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
+    added: block.lines.filter((line) => line.kind === 'added').length,
+    removed: block.lines.filter((line) => line.kind === 'removed').length,
+    lines: linesOf(block.lines, null, null), code: '', firstLine: 0,
+    revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
+  };
+}
+
+/** Colors for code that is still being written, seen in its place in the file. */
+export async function colorsOf(session: ReviewSession, block: Block, code: string): Promise<[string, string][][]> {
+  const text = await readFile(path.join(session.repository.root, block.path), 'utf8').catch(() => '');
+  const lines = text.replaceAll('\r', '').split('\n');
+  const start = block.newCount === 0 ? block.newStart : block.newStart - 1;
+  const written = code.split('\n');
+  lines.splice(start, block.newCount, ...written);
+  const tokens = highlightLines(block.path, lines.join('\n'))?.slice(start, start + written.length) ?? [];
+  return tokens.map((line) => line.map(([part, style]) => [part, style]));
 }
 
 async function fileView(session: ReviewSession, highlighter: Highlighter, file: FileChange): Promise<FileView> {
@@ -163,10 +209,20 @@ async function fileView(session: ReviewSession, highlighter: Highlighter, file: 
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
     lines: linesOf(block.lines, before, after),
+    code: currentCode(block).join('\n').replaceAll('\r', ''),
+    firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
+    revert: session.canRevert(block) ? revertWords(block, session.isOwn(block)).action : null,
+    reverted: null,
     canPropose: file.editable && block.kind === 'code',
     canOpen: file.status !== 'deleted',
     threads: session.threadsOf(block).map((thread) => threadView(session, thread)),
   }));
+  // Where they were: before the first block that is further down.
+  for (const item of session.reverted(file.path)) {
+    const index = file.blocks.findIndex((block) => block.newStart > item.line);
+    const next = blocks.findIndex(({ id }) => id === file.blocks[index]?.id);
+    blocks.splice(next === -1 ? blocks.length : next, 0, revertedView(item));
+  }
   return {
     path: file.path,
     note:
@@ -181,11 +237,12 @@ async function fileView(session: ReviewSession, highlighter: Highlighter, file: 
   };
 }
 
-/** Paths shown in the list: changed files, then those with comments only. */
+/** Paths shown in the list: changed files, then those with comments or reverted blocks only. */
 export function listedPaths(session: ReviewSession): string[] {
   const changed = session.snapshot.files.map((file) => file.path);
   const commented = [...session.fileThreads(), ...session.looseThreads()].map((thread) => thread.track.path);
-  return [...new Set([...changed, ...commented])];
+  const reverted = session.reverted().map(({ block }) => block.path);
+  return [...new Set([...changed, ...commented, ...reverted])];
 }
 
 export async function panelState(
@@ -199,7 +256,7 @@ export async function panelState(
   const view =
     file ? await fileView(session, highlighter, file)
     : shown !== null ? {
-        path: shown, note: 'no changes now', blocks: [], canComment: false,
+        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
         loose: session.looseThreads(shown).map((thread) => threadView(session, thread)),
       }

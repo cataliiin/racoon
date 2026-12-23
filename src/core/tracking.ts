@@ -62,11 +62,17 @@ function overlapsOldRange(anchor: Anchor, block: Block): boolean {
   return anchor.oldStart < blockEnd && block.oldStart < anchorEnd;
 }
 
+/** The same change made to other old code: a twin, not the block that was commented on. */
+function isAnotherChange(anchor: Anchor, block: Block): boolean {
+  return !anchor.inNewFile && !block.inNewFile && block.oldBlob === anchor.oldBlob &&
+    block.oldCount > 0 && block.lines.some((line) => line.kind === 'removed') && !overlapsOldRange(anchor, block);
+}
+
 function findInFile(anchor: Anchor, file: FileChange): Block | null {
   if (anchor.kind === 'meta') return file.blocks.find((block) => block.kind === 'meta') ?? null;
   const blocks = file.blocks.filter((block) => block.kind === 'code');
 
-  const identical = blocks.filter((block) => block.fingerprint === anchor.fingerprint);
+  const identical = blocks.filter((block) => block.fingerprint === anchor.fingerprint && !isAnotherChange(anchor, block));
   const samePlace = identical.find(
     (block) =>
       (!block.inNewFile &&
@@ -99,7 +105,7 @@ export function locate(anchor: Anchor, snapshot: Snapshot): Block | null {
 
   // Moved: only when nearly identical and unmistakable.
   const elsewhere = snapshot.files.flatMap((candidate) =>
-    candidate.blocks.filter((block) => block.kind === 'code' && block.change !== 'removed'),
+    candidate.blocks.filter((block) => block.kind === 'code' && block.change !== 'removed' && !isAnotherChange(anchor, block)),
   );
   return clearWinner(anchor, elsewhere, 0.85, movedSimilarity) ?? inFile;
 }

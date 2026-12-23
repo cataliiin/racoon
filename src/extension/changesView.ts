@@ -2,21 +2,27 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../core/fileTree.ts';
 import type { Block, BlockStatus } from '../core/types.ts';
-import type { ReviewSession } from '../session/session.ts';
-import { changeOf, listedPaths, placeOf, titleOf } from '../session/viewModel.ts';
+import type { RevertedBlock, ReviewSession } from '../session/session.ts';
+import { changeOf, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
 
-/** What is still to do and what is OK are listed apart. */
+/** What is still to do and what is done are listed apart. */
 export type Part = 'open' | 'ok';
 
 export type Layout = 'tree' | 'list';
 
-export type Node =
-  | { readonly kind: 'folder'; readonly path: string; readonly folder: Folder }
-  | { readonly kind: 'file'; readonly path: string }
-  | { readonly kind: 'block'; readonly path: string; readonly block: Block };
+export type Node = { readonly part: Part; readonly path: string } & (
+  | { readonly kind: 'folder'; readonly folder: Folder }
+  | { readonly kind: 'file' }
+  | { readonly kind: 'block'; readonly block: Block }
+  /** A block whose old code the user put back. */
+  | { readonly kind: 'reverted'; readonly item: RevertedBlock }
+);
+
+/** A file or a block, in whichever list it is. */
+export type Place = { readonly path: string; readonly blockId?: string };
 
 const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }> = {
   needs_review: { text: 'to review', icon: 'diff-modified', color: 'charts.yellow' },
@@ -51,20 +57,33 @@ export const rowColors: vscode.FileDecorationProvider = {
   },
 };
 
-/** Lists the changed files with their blocks, either the ones to review or the ones that are OK. */
-export class ChangesProvider implements vscode.TreeDataProvider<Node> {
+interface List {
+  paths: ReadonlySet<string>;
+  roots: readonly Node[];
+}
+
+/** The changed files with their blocks, in two lists: the ones to review and the ones that are done. */
+export class ChangesProvider {
   readonly #changed = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.#changed.event;
   #session: ReviewSession | null = null;
-  readonly #part: Part;
   #layout: Layout;
-  #paths: ReadonlySet<string> = new Set();
-  #roots: Node[] = [];
+  readonly #lists: Record<Part, List> = {
+    open: { paths: new Set(), roots: [] }, ok: { paths: new Set(), roots: [] },
+  };
   readonly #parents = new Map<string, Node>();
 
-  constructor(part: Part, layout: Layout) {
-    this.#part = part;
+  constructor(layout: Layout) {
     this.#layout = layout;
+  }
+
+  /** One of the lists, for its own section of the side bar. */
+  list(part: Part): vscode.TreeDataProvider<Node> {
+    return {
+      onDidChangeTreeData: this.#changed.event,
+      getChildren: (node) => (node ? this.#childrenOf(node) : [...this.#lists[part].roots]),
+      getParent: (node) => this.#parentOf(node),
+      getTreeItem: (node) => this.#itemOf(node),
+    };
   }
 
   setLayout(layout: Layout): void {
@@ -75,114 +94,139 @@ export class ChangesProvider implements vscode.TreeDataProvider<Node> {
   show(session: ReviewSession | null): void {
     this.#session = session;
     this.#parents.clear();
-    const paths = session ? listedPaths(session).filter((file) => this.#lists(session, file)) : [];
-    this.#paths = new Set(paths);
-    this.#roots = this.#nodes(this.#layout === 'tree' ? fileTree(paths) : paths);
+    for (const part of ['open', 'ok'] as const) {
+      const paths = session ? listedPaths(session).filter((file) => this.#isListed(session, part, file)) : [];
+      this.#lists[part] = {
+        paths: new Set(paths),
+        roots: this.#nodes(part, this.#layout === 'tree' ? fileTree(paths) : paths),
+      };
+    }
     this.#changed.fire();
   }
 
-  #lists(session: ReviewSession, file: string): boolean {
+  #isListed(session: ReviewSession, part: Part, file: string): boolean {
     const blocks = session.findFile(file)?.blocks ?? [];
-    if (blocks.some((block) => this.#holds(session, block))) return true;
-    if (this.#part === 'ok') return false;
+    const reverted = session.reverted(file).length > 0;
+    if (blocks.some((block) => this.#holds(session, part, block))) return true;
+    if (part === 'ok') return reverted;
     // Without a block to read there may still be a comment to send or to look at.
-    return blocks.length === 0 || session.looseThreads(file).length > 0 ||
+    return (blocks.length === 0 && !reverted) || session.looseThreads(file).length > 0 ||
       session.fileThreads(file).some((thread) => thread.state === 'draft');
   }
 
-  #holds(session: ReviewSession, block: Block): boolean {
-    return (session.status(block) === 'ok') === (this.#part === 'ok');
+  #holds(session: ReviewSession, part: Part, block: Block): boolean {
+    return (session.status(block) === 'ok') === (part === 'ok');
   }
 
-  /** Whether the row is in this list; a file can be in both. */
-  has(node: Node): boolean {
+  /** The row of a file or block; a file can be in both lists, and then the first one counts. */
+  find({ path: file, blockId }: Place): Node | null {
     const session = this.#session;
-    if (!session || node.kind === 'folder') return false;
-    if (node.kind === 'file') return this.#paths.has(node.path);
-    const block = session.findBlock(node.block.id);
-    return block !== undefined && this.#holds(session, block);
+    if (!session) return null;
+    if (blockId === undefined) {
+      const part = (['open', 'ok'] as const).find((each) => this.#lists[each].paths.has(file));
+      return part ? { kind: 'file', part, path: file } : null;
+    }
+    const block = session.findBlock(blockId);
+    if (block) return { kind: 'block', part: session.status(block) === 'ok' ? 'ok' : 'open', path: block.path, block };
+    const item = session.reverted(file).find(({ id }) => id === blockId);
+    return item ? { kind: 'reverted', part: 'ok', path: file, item } : null;
   }
 
-  #nodes(items: readonly (Folder | string)[], parent?: Node): Node[] {
+  #nodes(part: Part, items: readonly (Folder | string)[], parent?: Node): Node[] {
     return items.map((item) => {
       const node: Node = typeof item === 'string'
-        ? { kind: 'file', path: item }
-        : { kind: 'folder', path: item.path, folder: item };
-      if (parent) this.#parents.set(`${node.kind}:${node.path}`, parent);
+        ? { kind: 'file', part, path: item }
+        : { kind: 'folder', part, path: item.path, folder: item };
+      if (parent) this.#parents.set(`${part}:${node.kind}:${node.path}`, parent);
       // Known from the start: a block deep inside can be shown before its folder is opened.
-      if (typeof item !== 'string') this.#nodes(item.children, node);
+      if (typeof item !== 'string') this.#nodes(part, item.children, node);
       return node;
     });
   }
 
-  getChildren(node?: Node): Node[] {
-    if (!this.#session) return [];
-    if (!node) return this.#roots;
-    if (node.kind === 'folder') return this.#nodes(node.folder.children, node);
-    return node.kind === 'file' ? this.blocksOf(node).map((block) => ({ kind: 'block', path: node.path, block })) : [];
-  }
-
-  getParent(node: Node): Node | undefined {
-    if (node.kind === 'block') return { kind: 'file', path: node.path };
-    return this.#parents.get(`${node.kind}:${node.path}`);
-  }
-
-  /** The blocks of this list under a row. */
-  blocksOf(node: Node): readonly Block[] {
-    if (node.kind === 'block') return [node.block];
-    const files = node.kind === 'file' ? [node.path] : filesIn(node.folder);
+  #childrenOf(node: Node): Node[] {
     const session = this.#session;
     if (!session) return [];
-    return files.flatMap((file) => session.findFile(file)?.blocks ?? []).filter((block) => this.#holds(session, block));
+    const { part, path: file } = node;
+    if (node.kind === 'folder') return this.#nodes(part, node.folder.children, node);
+    if (node.kind !== 'file') return [];
+    return [
+      ...this.blocksOf(node).map((block): Node => ({ kind: 'block', part, path: file, block })),
+      ...(part === 'ok' ? session.reverted(file) : []).map((item): Node => ({ kind: 'reverted', part, path: file, item })),
+    ];
   }
 
-  getTreeItem(node: Node): vscode.TreeItem {
-    if (node.kind === 'folder') return this.#folderItem(node);
-    return node.kind === 'file' ? this.#fileItem(node.path) : this.#blockItem(node);
+  #parentOf(node: Node): Node | undefined {
+    const { part } = node;
+    if (node.kind === 'block' || node.kind === 'reverted') return { kind: 'file', part, path: node.path };
+    return this.#parents.get(`${part}:${node.kind}:${node.path}`);
   }
 
-  /** "OK", or how much of it is. */
-  #okText(files: readonly string[]): { text: string; all: boolean } {
+  /** The blocks under a row, only those of its list. */
+  blocksOf(node: Node): readonly Block[] {
+    const session = this.#session;
+    if (!session || node.kind === 'reverted') return [];
+    if (node.kind === 'block') return [node.block];
+    const files = node.kind === 'file' ? [node.path] : filesIn(node.folder);
+    return files.flatMap((file) => session.findFile(file)?.blocks ?? [])
+      .filter((block) => this.#holds(session, node.part, block));
+  }
+
+  #itemOf(node: Node): vscode.TreeItem {
+    switch (node.kind) {
+      case 'folder': return this.#folderItem(node);
+      case 'file': return this.#fileItem(node);
+      case 'block': return this.#blockItem(node);
+      case 'reverted': return this.#revertedItem(node);
+    }
+  }
+
+  /** What is missing, when a part of it is still in the other list. */
+  #partly(files: readonly string[]): string {
     const session = this.#session!;
-    const { done, total } = session.progress(files.flatMap((file) => [...(session.findFile(file)?.blocks ?? [])]));
-    return { text: done === total ? 'OK' : `${done} of ${total} OK`, all: done === total };
+    const { done, total } = session.progress(files.flatMap((file) => session.findFile(file)?.blocks ?? []));
+    const reverted = files.reduce((sum, file) => sum + session.reverted(file).length, 0);
+    return done === total ? '' : `${done + reverted} of ${total + reverted}`;
   }
 
   #folderItem(node: Node & { kind: 'folder' }): vscode.TreeItem {
-    const isOk = this.#part === 'ok';
+    const isOk = node.part === 'ok';
     const count = this.blocksOf(node).length;
-    const ok = this.#okText(filesIn(node.folder));
+    const partly = isOk ? this.#partly(filesIn(node.folder)) : '';
     const item = new vscode.TreeItem(node.folder.name, vscode.TreeItemCollapsibleState.Expanded);
-    item.id = `folder:${node.path}`;
-    item.description = isOk ? ok.text : count > 0 ? `${count} left` : '';
+    item.id = `${node.part}:folder:${node.path}`;
+    item.description = isOk ? partly : count > 0 ? `${count} left` : '';
     item.tooltip = node.path;
     // With an address, the usual folder icon disappears in icon themes that have none.
     item.iconPath = new vscode.ThemeIcon('symbol-folder');
-    item.resourceUri = rowUri(node.path, isOk && ok.all);
+    item.resourceUri = rowUri(node.path, isOk && partly === '');
     item.contextValue = isOk ? 'folder.ok' : 'folder';
     return item;
   }
 
-  #fileItem(file: string): vscode.TreeItem {
+  #fileItem(node: Node & { kind: 'file' }): vscode.TreeItem {
+    const { path: file, part } = node;
     const session = this.#session!;
-    const isOk = this.#part === 'ok';
+    const isOk = part === 'ok';
     const change = session.findFile(file);
-    const count = this.blocksOf({ kind: 'file', path: file }).length;
-    const ok = this.#okText([file]);
+    const count = this.blocksOf(node).length;
+    const reverted = isOk ? session.reverted(file).length : 0;
+    const partly = isOk ? this.#partly([file]) : '';
     const loose = isOk ? 0 : session.looseThreads(file).length;
     // Said once, where the file still needs something.
-    const comments = isOk && !ok.all ? [] : session.fileThreads(file);
+    const comments = isOk && partly ? [] : session.fileThreads(file);
     const drafted = !isOk && comments.some((thread) => thread.state === 'draft');
+    const rows = count + reverted;
     const item = new vscode.TreeItem(
       path.posix.basename(file),
-      count === 0 ? vscode.TreeItemCollapsibleState.None
+      rows === 0 ? vscode.TreeItemCollapsibleState.None
       : isOk || change?.generated ? vscode.TreeItemCollapsibleState.Collapsed
       : vscode.TreeItemCollapsibleState.Expanded,
     );
-    item.id = `file:${count > 0}:${file}`;
+    item.id = `${part}:file:${rows > 0}:${file}`;
     const folder = path.posix.dirname(file);
     item.description = [
-      isOk ? ok.text : count > 0 ? `${count} left` : '',
+      isOk ? partly : count > 0 ? `${count} left` : '',
       drafted ? 'file comment to send' : comments.some((thread) => thread.state === 'sent') ? 'file comment sent' : '',
       loose > 0 ? `${loose} ${loose === 1 ? 'comment' : 'comments'} without a block` : '',
       change?.generated ? 'generated' : '',
@@ -190,17 +234,19 @@ export class ChangesProvider implements vscode.TreeDataProvider<Node> {
     ].filter(Boolean).join(' · ');
     item.tooltip = file;
     item.iconPath = vscode.ThemeIcon.File;
-    item.resourceUri = rowUri(file, isOk && ok.all);
-    if (count === 0) item.command = this.#open(file);
-    item.contextValue = isOk ? 'file.ok' : !change ? 'file.unlisted' : session.isFileOk(file) ? 'file.done' : 'file';
+    item.resourceUri = rowUri(file, isOk && partly === '');
+    if (rows === 0) item.command = this.#open(file);
+    item.contextValue = isOk ? (count > 0 ? 'file.ok' : session.reverted(file).some(({ kind }) => kind === 'deleted') ? 'file.gone' : 'file.reverted')
+      : !change ? 'file.unlisted' : session.isFileOk(file) ? 'file.done' : 'file';
     return item;
   }
 
   #blockItem({ path: file, block }: Node & { kind: 'block' }): vscode.TreeItem {
-    const status = this.#session!.status(block);
+    const session = this.#session!;
+    const status = session.status(block);
     const { text } = STATUS[status];
     const change = changeOf(block);
-    const edited = this.#session!.isOwn(block) ? 'edited by you' : '';
+    const edited = session.isOwn(block) ? 'edited by you' : '';
     const item = new vscode.TreeItem(titleOf(block));
     item.id = `block:${block.id}`;
     // The icon tells the status, and most blocks are modified ones.
@@ -208,8 +254,20 @@ export class ChangesProvider implements vscode.TreeDataProvider<Node> {
     item.tooltip = [block.label ?? block.note, placeOf(block), change, text, edited].filter(Boolean).join('\n');
     item.accessibilityInformation = { label: `${titleOf(block)}, ${[change, text, edited].filter(Boolean).join(', ')}` };
     item.iconPath = icon(status, change);
-    item.contextValue = status === 'ok' ? 'block.ok' : 'block.open';
+    item.contextValue = status === 'ok' ? 'block.ok' : `block.open${session.canRevert(block) ? `.${session.isOwn(block) ? 'own' : block.change}` : ''}`;
     item.command = this.#open(file, block.id);
+    return item;
+  }
+
+  #revertedItem({ path: file, item: { id, block, own } }: Node & { kind: 'reverted' }): vscode.TreeItem {
+    const done = revertWords(block, own).done.toLowerCase();
+    const item = new vscode.TreeItem(titleOf(block));
+    item.id = `reverted:${id}`;
+    item.description = done;
+    item.tooltip = `${titleOf(block)}\n${done}`;
+    item.iconPath = new vscode.ThemeIcon('discard', new vscode.ThemeColor('charts.green'));
+    item.contextValue = 'reverted';
+    item.command = this.#open(file, id);
     return item;
   }
 

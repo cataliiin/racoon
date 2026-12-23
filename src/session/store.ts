@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { Approvals, FileApprovals } from '../core/approvals.ts';
 import type { MessageForm } from '../core/message.ts';
 import type { OutsideChange } from '../core/proposal.ts';
-import type { Thread } from '../core/types.ts';
+import type { Swap } from '../core/revert.ts';
+import type { Block, Thread } from '../core/types.ts';
 
 /** A block whose current text was written by the user. */
 export interface OwnBlock {
@@ -27,6 +28,24 @@ export interface OwnEdit {
   readonly own?: OwnBlock;
 }
 
+/** A block the user took out of the project by putting its old code back. */
+export interface Reverted {
+  readonly id: string;
+  /** The version the block was compared with; compared with another one it means nothing. */
+  readonly base: string;
+  readonly block: Block;
+  /** `created`: the deleted file is back. `deleted`: the new file had nothing else in it. */
+  readonly kind: 'lines' | 'created' | 'deleted';
+  /** For `created`, `now` is the whole file; for `deleted`, `undo` is. */
+  swap: Swap;
+  /** Hash of the file as it was when the lines in `swap` were right. */
+  file: string;
+  readonly mode: number;
+  /** The comments the block had. */
+  readonly threads: readonly Thread[];
+  readonly own?: OwnBlock;
+}
+
 export type Scope =
   | { kind: 'uncommitted' }
   /** Everything after `base`, which is a commit or the empty tree. */
@@ -44,6 +63,7 @@ export interface ReviewState {
   approvals: Approvals;
   threads: Thread[];
   own?: OwnBlock[];
+  reverted?: Reverted[];
   form?: MessageForm;
   /** The note of the message stays for the next ones too. */
   keepNote?: boolean;

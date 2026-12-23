@@ -10,8 +10,7 @@ import path from 'node:path';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
-import { Highlighter, listedPaths, panelState } from '../../src/session/viewModel.ts';
-import { currentCode } from '../../src/core/types.ts';
+import { colorsOf, Highlighter, listedPaths, panelState } from '../../src/session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 
 const PORT = 4173;
@@ -117,15 +116,28 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       session.approve(message.blockId);
       go(session.nextToReview(message.blockId)?.id);
       break;
-    case 'withdraw': session.withdrawApproval(message.blockId); break;
+    case 'withdraw':
+      if (session.reverted().some(({ id }) => id === message.blockId)) console.log(await session.undoRevert(message.blockId));
+      else session.withdrawApproval(message.blockId);
+      break;
     case 'draft': session.saveComment(message.blockId, message.comment, message.threadId ?? undefined); break;
     case 'propose': {
-      // There is no editor here: a small change stands for what the user would write.
-      const target = session.findBlock(message.blockId);
-      const code = target && currentCode(target).join('\n').replace('return', '// mine\n  return');
-      if (code) session.saveDraft(message.blockId, { comment: '', code, mode: 'exact' });
+      console.log('opens the editor');
       break;
     }
+    case 'code': session.saveCode(message.blockId, message.code, message.threadId ?? undefined); break;
+    case 'writeCode': {
+      session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+      const target = session.findBlock(message.blockId);
+      const draft = target && session.threadsOf(target).find((thread) => thread.code !== undefined);
+      if (draft) console.log('apply:', await session.apply(draft.id));
+      break;
+    }
+    case 'colors': {
+      const target = session.findBlock(message.blockId);
+      return target ? [{ ...message, lines: await colorsOf(session, target, message.code) }] : [];
+    }
+    case 'revert': console.log('revert:', await session.revert(message.blockId)); break;
     case 'removeCode': session.removeCode(message.threadId); break;
     case 'switchMode': session.switchMode(message.threadId); break;
     case 'fileDraft': session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined); break;

@@ -2,7 +2,9 @@ import type {
   BlockView, FileView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../shared/protocol.ts';
 import { codeLine, plainCode, proposedCode } from './code.ts';
+import { CodeEditor } from './codeEditor.ts';
 import { button, focusKey, h, swap, textarea } from './dom.ts';
+import { altKey, altLetter, FINISH_KEY, WRITE_KEY } from './keys.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
 
@@ -15,6 +17,11 @@ interface Entry {
   comment: string;
   /** The draft as last received, to notice when it is edited elsewhere. */
   received?: string;
+  /** Open while the user writes their version of the code. */
+  editor?: CodeEditor;
+  receivedCode?: string | null;
+  /** The code when the editor was opened. */
+  opened?: string;
 }
 
 const STATUS: Record<Status, string> = {
@@ -25,6 +32,8 @@ const app = document.getElementById('app')!;
 const entries = new Map<string, Entry>();
 /** The comment being written about the whole file. */
 let fileEntry: { path: string; threadId: string | null; comment: string } | null = null;
+/** Versions dropped with Cancel, until something else is written. */
+const cancelled = new Map<string, { readonly code: string; readonly title: string }>();
 const unfolded = new Set<string>();
 const knownThreads = new Set<string>();
 let state: PanelState | null = null;
@@ -46,6 +55,24 @@ function entryFor(block: BlockView): Entry | undefined {
   const entry = { threadId: draft.id, comment: draft.comment };
   entries.set(block.id, entry);
   return entry;
+}
+
+function closeEditor(entry: Entry): void {
+  entry.editor?.destroy();
+  delete entry.editor;
+  delete entry.receivedCode;
+  delete entry.opened;
+}
+
+function forget(blockId: string): void {
+  const entry = entries.get(blockId);
+  if (entry) closeEditor(entry);
+  entries.delete(blockId);
+}
+
+/** Sends what was typed in the last moments, before anything else happens. */
+function flush(): void {
+  for (const { editor } of entries.values()) editor?.flush();
 }
 
 function fileDraft(file: FileView): ThreadView | undefined {
@@ -77,10 +104,19 @@ function carryEntries(next: PanelState): void {
     const thread = draftOf(block);
     return thread ? [{ block, thread }] : [];
   });
-  if (next.file?.path !== state?.file?.path) entries.clear();
+  if (next.file?.path !== state?.file?.path) {
+    for (const id of [...entries.keys()]) forget(id);
+    cancelled.clear();
+  }
+  // Another block with the same change must not get what belongs to this one.
+  for (const [id, { title }] of cancelled) {
+    if (!blocks.some((block) => block.id === id && block.title === title)) cancelled.delete(id);
+  }
   for (const [blockId, entry] of [...entries]) {
-    const here = drafts.find(({ block }) => block.id === blockId);
-    if (here) {
+    // Blocks with the same change take over each other's id, so the draft decides whose entry this is.
+    const owner = entry.threadId ? drafts.find(({ thread }) => thread.id === entry.threadId) : undefined;
+    const here = owner ?? drafts.find(({ block }) => block.id === blockId);
+    if (here?.block.id === blockId) {
       const { id, comment: received } = here.thread;
       entry.threadId = id;
       const typing = (document.activeElement as HTMLElement | null)?.dataset?.['key']?.endsWith(`:${blockId}`);
@@ -88,19 +124,32 @@ function carryEntries(next: PanelState): void {
         entry.comment = received;
       }
       entry.received = received;
+      const { text } = here.thread;
+      // Removed or rewritten in another place.
+      if (entry.receivedCode !== undefined && entry.receivedCode !== text && entry.editor && !entry.editor.focused &&
+        (text ?? here.block.code) !== entry.editor.code) closeEditor(entry);
+      entry.receivedCode = text;
       continue;
     }
-    const block = blocks.find((candidate) => candidate.id === blockId);
+    const block = owner ? undefined : blocks.find((candidate) => candidate.id === blockId);
     if (block) {
       // Sent or discarded meanwhile; an editor opened just now has no draft yet.
-      if (entry.threadId || (block.status === 'ok' && entry.comment.trim() === '')) entries.delete(blockId);
+      const writing = entry.editor && block.status !== 'ok' && (entry.editor.focused || entry.editor.code === block.code);
+      if (writing) {
+        // Back to the code in the file: there is nothing to keep, but the editor stays.
+        entry.threadId = null;
+        delete entry.receivedCode;
+      } else if (entry.threadId || (block.status === 'ok' && entry.comment.trim() === '')) forget(blockId);
       continue;
     }
-    entries.delete(blockId);
-    const moved = drafts.find(({ thread }) =>
+    if (entries.get(blockId) === entry) entries.delete(blockId);
+    const moved = owner ?? drafts.find(({ thread }) =>
       entry.threadId ? thread.id === entry.threadId : !knownThreads.has(thread.id),
     );
-    if (!moved) continue;
+    if (!moved) {
+      closeEditor(entry);
+      continue;
+    }
     entry.threadId = moved.thread.id;
     entries.set(moved.block.id, entry);
     if (activeId === blockId) activeId = moved.block.id;
@@ -213,10 +262,30 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
     entry.comment = value;
     save(block.id, entry);
   });
-  comment.placeholder = 'What should the agent change?';
+  const { editor } = entry;
+  comment.placeholder = editor || draft?.code ? 'Add a comment (optional)' : 'What should the agent change?';
 
   const parts: (Node | false)[] = [comment];
-  if (draft?.code) {
+  if (editor) {
+    parts.unshift(
+      h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message')),
+      h('div', { class: 'code-editor' }, editor.dom),
+      h('div', { class: 'row' },
+        button('Done', () => finishCode(block, entry), {
+          key: `done:${block.id}`, shortcut: FINISH_KEY, title: 'Keeps your version for the agent and closes the editor',
+        }),
+        button('Write to file', () => writeCode(block, entry), {
+          key: `apply:${block.id}`, shortcut: WRITE_KEY, title: 'Writes your version to the file now, without the agent, and marks the block OK',
+        }),
+        button('Cancel', () => cancelCode(block, entry), {
+          key: `cancel:${block.id}`, shortcut: altKey('Q'), title: 'Goes back to what was here before you started writing',
+        }),
+        h('span', { class: 'space' }),
+        button('Continue in VS Code editor', () => continueCode(block, entry), {
+          key: `full:${block.id}`, shortcut: altKey('O'), class: 'link', title: 'For suggestions and errors from the language support',
+        })),
+    );
+  } else if (draft?.code) {
     const act = (type: 'apply' | 'switchMode' | 'removeCode') => () => post({ type, threadId: draft.id });
     const exact = draft.mode === 'exact';
     parts.push(
@@ -235,7 +304,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
       h(
         'div',
         { class: 'row' },
-        button('Edit code', () => post({ type: 'propose', blockId: block.id }), { key: `edit:${block.id}` }),
+        button('Edit code', () => openCode(block), { key: `edit:${block.id}`, shortcut: altKey('P') }),
         button('Write to file', act('apply'), {
           key: `apply:${block.id}`, disabled: draft.changed,
           title: 'Writes your code to the file now, without the agent. A comment stays, about the new code.',
@@ -253,7 +322,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
       draft ? 'Draft saved' : 'Saved as you type',
       h('span', { class: 'space' }),
       button(draft ? 'Delete draft' : 'Close', () => {
-        entries.delete(block.id);
+        forget(block.id);
         if (draft) post({ type: 'discard', threadId: draft.id });
         else render();
       }, { key: `discard:${block.id}`, class: 'link' }),
@@ -273,10 +342,106 @@ function openComment(block: BlockView): void {
   focusKey(`comment:${block.id}`);
 }
 
-function blockCard(block: BlockView, index: number, count: number): HTMLElement {
+function idOf(entry: Entry): string {
+  return [...entries].find(([, other]) => other === entry)?.[0] ?? '';
+}
+
+/** Opens the code of the block for writing, right here. */
+function openCode(block: BlockView, restored?: string): void {
+  if (block.status === 'ok' || !block.canPropose || !state?.file) return;
+  cancelled.delete(block.id);
+  const entry = entryFor(block) ?? { threadId: null, comment: '' };
+  entries.set(block.id, entry);
+  const before = draftOf(block)?.text ?? block.code;
+  entry.opened ??= before;
+  entry.editor ??= new CodeEditor({
+    path: state.file.path,
+    label: `Your version of ${block.title}`,
+    code: restored ?? before,
+    saved: before,
+    firstLine: block.firstLine,
+    words: () => (state?.file?.blocks ?? []).flatMap(({ lines }) => lines.flatMap(({ spans }) => spans.map(([text]) => text))).join(' '),
+    save: (code) => post({ type: 'code', blockId: idOf(entry), threadId: entry.threadId, code }),
+    color: (code) => post({ type: 'colors', blockId: idOf(entry) || block.id, code }),
+    leave: () => {
+      const { editor } = entry;
+      if (editor && editor.code === block.code && entry.comment === '' && !entry.threadId) {
+        forget(idOf(entry));
+        render();
+      }
+      if (activeId) goTo(activeId);
+    },
+  });
+  activeId = block.id;
+  announce();
+  render();
+  entry.editor.focus();
+  entry.editor.flush();
+}
+
+/** The draft as known now; the page is not rebuilt while the user types. */
+function savedDraft(block: BlockView): ThreadView | undefined {
+  const latest = state?.file?.blocks.find(({ id }) => id === block.id);
+  return latest && draftOf(latest);
+}
+
+/** Closes the editor; the version stays as a draft for the agent. */
+function finishCode(block: BlockView, entry: Entry): void {
+  const unchanged = entry.editor?.code === block.code;
+  entry.editor?.flush();
+  closeEditor(entry);
+  if (unchanged && entry.comment === '' && !savedDraft(block)) forget(block.id);
+  render();
+  goTo(block.id);
+}
+
+function writeCode(block: BlockView, entry: Entry): void {
+  if (!entry.editor) return;
+  const { code } = entry.editor;
+  entry.editor.flush();
+  post({ type: 'writeCode', blockId: block.id, threadId: entry.threadId, code });
+  // If it cannot be written, it is still there as a draft.
+  closeEditor(entry);
+  render();
+  goTo(block.id);
+}
+
+/** Goes back to what was there before writing; Undo opens the dropped version again. */
+function cancelCode(block: BlockView, entry: Entry): void {
+  const { editor, opened = block.code } = entry;
+  if (!editor) return;
+  const { code } = editor;
+  editor.flush();
+  closeEditor(entry);
+  if (code !== opened) {
+    cancelled.set(block.id, { code, title: block.title });
+    post({ type: 'code', blockId: block.id, threadId: entry.threadId, code: opened });
+  }
+  if (entry.comment === '' && !savedDraft(block)) forget(block.id);
+  render();
+  goTo(block.id);
+}
+
+function continueCode(block: BlockView, entry: Entry): void {
+  entry.editor?.flush();
+  closeEditor(entry);
+  render();
+  post({ type: 'propose', blockId: block.id });
+}
+
+/** Takes back the last decision about the block. */
+function undoBlock(block: BlockView): void {
+  const dropped = cancelled.get(block.id);
+  if (dropped !== undefined) openCode(block, dropped.code);
+  else if (block.status === 'ok' || (block.edited && block.edited.before !== null)) post({ type: 'withdraw', blockId: block.id });
+  // After a decision the page has moved on to the next block.
+  else post({ type: 'undoLast' });
+}
+
+function blockCard(block: BlockView, position: string): HTMLElement {
   const entry = entryFor(block);
   const folded = block.status === 'ok' && !unfolded.has(block.id) && !entry;
-  const text = STATUS[block.status];
+  const text = block.reverted?.done ?? STATUS[block.status];
   const head = h(
     'button',
     {
@@ -293,7 +458,7 @@ function blockCard(block: BlockView, index: number, count: number): HTMLElement 
         render();
       },
     },
-    h('span', { class: 'quiet position' }, `${index + 1}/${count}`),
+    position !== '' && h('span', { class: 'quiet position' }, position),
     h('span', { class: 'title' }, block.title),
     h('span', { class: 'quiet' }, [block.place, block.change !== 'modified' && block.change].filter(Boolean).join(' · ')),
     block.added > 0 && h('span', { class: 'plus' }, `+${block.added}`),
@@ -305,12 +470,20 @@ function blockCard(block: BlockView, index: number, count: number): HTMLElement 
   );
   const card = h('article', {
     class: `block ${block.status}${block.id === activeId ? ' active' : ''}`,
-    attributes: { 'data-block': block.id, 'aria-label': `Block ${index + 1} of ${count}, ${block.title}, ${text}` },
+    attributes: { 'data-block': block.id, 'aria-label': `Block ${position.replace('/', ' of ')}, ${block.title}, ${text}` },
   });
   card.append(head);
   card.addEventListener('focusin', () => setActive(block.id));
   card.addEventListener('mousedown', () => setActive(block.id));
-  if (folded) return card;
+  const { reverted } = block;
+  const undo = reverted && h('div', { class: 'row actions' },
+    button(reverted.undo, () => undoBlock(block), {
+      key: `withdraw:${block.id}`, shortcut: altKey('U'), title: 'Puts the change back into the file, to be reviewed again',
+    }));
+  if (folded) {
+    if (undo) card.append(undo);
+    return card;
+  }
 
   const draft = draftOf(block);
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
@@ -343,25 +516,41 @@ function blockCard(block: BlockView, index: number, count: number): HTMLElement 
     );
   }
   if (entry) card.append(composer(block, entry));
+  if (undo) {
+    card.append(undo);
+    return card;
+  }
+  if (cancelled.has(block.id)) {
+    card.append(h('div', { class: 'row history', attributes: { role: 'status' } },
+      h('span', { class: 'quiet' }, 'You dropped your version.'),
+      button('Undo', () => undoBlock(block), { key: `restore:${block.id}`, shortcut: altKey('U'), class: 'link' })));
+  }
   card.append(
     h(
       'div',
       { class: 'row actions' },
       block.status === 'ok'
-        ? button(block.edited ? 'Undo' : 'Undo OK', () => post({ type: 'withdraw', blockId: block.id }), { key: `withdraw:${block.id}` })
+        ? button(block.edited ? 'Undo' : 'Undo OK', () => undoBlock(block), { key: `withdraw:${block.id}`, shortcut: altKey('U') })
         : button('OK', () => post({ type: 'approve', blockId: block.id }), {
-            key: `ok:${block.id}`, shortcut: 'A', class: 'primary', title: 'I read it and it is fine; go to the next one',
+            key: `ok:${block.id}`, shortcut: altKey('A'), class: 'primary', title: 'I read it and it is fine; go to the next one',
           }),
-      block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: 'C' }),
-      block.status !== 'ok' && block.canPropose && !draft?.code &&
-        button('Propose code', () => post({ type: 'propose', blockId: block.id }), {
-          key: `propose:${block.id}`, shortcut: 'E', title: 'Write your version in the editor, for the agent or straight to the file',
+      block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: altKey('C') }),
+      block.status !== 'ok' && block.canPropose && !draft?.code && !entry?.editor &&
+        button('Propose code', () => openCode(block), {
+          key: `propose:${block.id}`, shortcut: altKey('P'), title: 'Write your version here, for the agent or straight to the file',
+        }),
+      block.status !== 'ok' && block.revert !== null &&
+        button(block.revert, () => post({ type: 'revert', blockId: block.id }), {
+          key: `revert:${block.id}`, shortcut: altKey('X'),
+          title: 'Puts the code from before the agent back into the file and marks the block as done. You can undo it.',
         }),
       block.status !== 'ok' && block.edited && block.edited.before !== null &&
-        button('Undo edit', () => post({ type: 'withdraw', blockId: block.id }), { key: `withdraw:${block.id}` }),
+        button('Undo my edit', () => post({ type: 'withdraw', blockId: block.id }), {
+          key: `withdraw:${block.id}`, ...(!cancelled.has(block.id) && { shortcut: altKey('U') }),
+        }),
       h('span', { class: 'space' }),
-      block.canOpen && button('Open in editor', () => post({ type: 'open', blockId: block.id }), {
-        key: `open:${block.id}`, shortcut: 'O', class: 'link',
+      block.canOpen && !entry?.editor && button('Open in editor', () => post({ type: 'open', blockId: block.id }), {
+        key: `open:${block.id}`, shortcut: altKey('O'), class: 'link',
       }),
     ),
   );
@@ -382,10 +571,10 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       'div',
       { class: 'row' },
       button('‹', () => post({ type: 'previousFile' }), {
-        key: 'previous', class: 'icon', title: 'Previous file', disabled: current.fileIndex <= 0,
+        key: 'previous', class: 'icon', title: `Previous file (${altKey('Shift+J')})`, disabled: current.fileIndex <= 0,
       }),
       button('›', () => post({ type: 'nextFile' }), {
-        key: 'next', class: 'icon', title: 'Next file', disabled: current.fileIndex >= current.fileCount - 1,
+        key: 'next', class: 'icon', title: `Next file (${altKey('Shift+K')})`, disabled: current.fileIndex >= current.fileCount - 1,
       }),
       file && h(
         'h1', { title: file.path },
@@ -396,7 +585,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       file?.note && h('span', { class: 'quiet' }, file.note),
       h('span', { class: 'space' }),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
-        key: 'write-file', shortcut: 'F', class: 'link',
+        key: 'write-file', shortcut: altKey('W'), class: 'link',
       }),
       button(current.scope, () => post({ type: 'scope' }), { key: 'scope', class: 'link', title: 'Change where the review starts from' }),
     ),
@@ -417,13 +606,13 @@ function footer(current: PanelState): HTMLElement {
     'footer',
     { class: 'row' },
     h('span', { class: 'count' }, `${current.done} of ${current.total} OK`),
-    h('span', { class: 'quiet keys' }, h('kbd', {}, 'J'), h('kbd', {}, 'K'), ' between blocks'),
+    h('span', { class: 'quiet keys' }, h('kbd', {}, altKey('J')), h('kbd', {}, altKey('K')), ' previous and next block', h('kbd', { class: 'more' }, altKey('U')), ' undo'),
     h('span', { class: 'space' }),
     button(
       drafts === 0 ? 'Review and send' : `Review and send ${drafts === 1 ? '1 draft' : `${drafts} drafts`}`,
       () => post({ type: 'recap' }),
       {
-        key: 'send', class: 'primary', disabled: drafts === 0,
+        key: 'send', class: 'primary', shortcut: altKey('M'), disabled: drafts === 0,
         title: drafts === 0 ? 'No drafts yet' : 'Shows the message for the agent before it is copied',
       },
     ),
@@ -458,7 +647,9 @@ function body(current: PanelState): HTMLElement {
       ...file.loose.map(loose),
     );
   }
-  main.append(...file.blocks.map((block, index) => blockCard(block, index, file.blocks.length)));
+  const present = file.blocks.filter((block) => !block.reverted);
+  main.append(...file.blocks.map((block) =>
+    blockCard(block, block.reverted ? '' : `${present.indexOf(block) + 1}/${present.length}`)));
   return main;
 }
 
@@ -470,7 +661,10 @@ function cardOf(id: string | null): HTMLElement | null {
 function render(): void {
   if (!state) return;
   const offset = cardOf(activeId)?.getBoundingClientRect().top;
+  const editors = [...entries.values()].flatMap(({ editor }) =>
+    (editor ? [{ editor, focused: editor.focused, scroll: editor.scroll }] : []));
   swap(app, header(state, state.file), body(state), footer(state));
+  for (const { editor, focused, scroll } of editors) editor.settle(scroll, focused);
   const card = cardOf(activeId);
   if (offset !== undefined && card) window.scrollBy(0, card.getBoundingClientRect().top - offset);
 }
@@ -494,7 +688,7 @@ function goTo(id: string): void {
   setActive(id);
   const card = cardOf(id);
   card?.scrollIntoView({ block: 'start' });
-  // The code gets the focus: arrows scroll it, letters act on the block.
+  // The code gets the focus, so that the arrows scroll it.
   (card?.querySelector<HTMLElement>('.diff') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }
 
@@ -507,10 +701,11 @@ function step(by: 1 | -1): void {
 
 /** Everything visible except the text in open editors, which is already on screen. */
 function visible(next: PanelState): string {
+  const writing = [...entries.values()].some(({ editor }) => editor);
   return JSON.stringify(next, (name, value: unknown) => {
     if (name !== 'threads' && name !== 'comments') return value;
     return (value as ThreadView[]).map((thread) =>
-      thread.state === 'draft' ? { ...thread, comment: '' } : thread,
+      thread.state === 'draft' ? { ...thread, comment: '', ...(writing && { code: null, text: null }) } : thread,
     );
   });
 }
@@ -525,6 +720,17 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
     goTo(data.blockId);
     return;
   }
+  if (data.type === 'write') {
+    const block = state?.file?.blocks.find(({ id }) => id === data.blockId);
+    if (block) openCode(block);
+    return;
+  }
+  if (data.type === 'colors') {
+    entries.get(data.blockId)?.editor?.paint(data.code, data.lines);
+    return;
+  }
+  // A block that has just changed can still be found by what was written about it.
+  flush();
   const texts = () => JSON.stringify([fileEntry?.comment, ...[...entries.values()].map(({ comment }) => comment)]);
   const typed = texts();
   carryEntries(data.state);
@@ -536,10 +742,13 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   const blocks = state.file?.blocks ?? [];
   // A block that changed: stay with its new version, or at least nearby.
   const successor = (id: string | null): string | null => {
-    if (blocks.some((block) => block.id === id)) return id;
     const index = before.findIndex((block) => block.id === id);
+    const named = blocks.filter((block) => block.title === before[index]?.title);
+    // The id alone may now be of another block, with the same change.
     const next =
-      blocks.find((block) => block.title === before[index]?.title) ??
+      named.find((block) => block.id === id) ??
+      named[0] ??
+      blocks.find((block) => block.id === id) ??
       blocks[Math.min(Math.max(index, 0), blocks.length - 1)];
     return next?.id ?? null;
   };
@@ -547,11 +756,50 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   announce();
   if (next === rendered && typed === texts()) return;
   rendered = next;
+  const reading = activeId;
+  const focused = (document.activeElement as HTMLElement | null)?.dataset?.['key'];
   render();
+  if (reading && activeId !== reading) {
+    // The focus went to another block with the same change; bring it back.
+    setActive(reading);
+    const key = `${focused?.split(':')[0]}:${reading}`;
+    if (app.querySelector(`[data-key="${CSS.escape(key)}"]`)) focusKey(key);
+    else goTo(reading);
+  }
   if (changedFile) window.scrollTo(0, 0);
 });
 
 document.addEventListener('keydown', (event) => {
+  const letter = altLetter(event);
+  if (letter) {
+    act(letter, event);
+    return;
+  }
+  const file = altLetter(event, true);
+  if (file === 'j' || file === 'k') {
+    event.preventDefault();
+    flush();
+    if (!event.repeat) post({ type: file === 'k' ? 'nextFile' : 'previousFile' });
+    return;
+  }
+  const writing = activeBlock();
+  const entry = writing && entries.get(writing.id);
+  if (writing && entry?.editor) {
+    const finishes = event.key === 'Enter' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    const writes = event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    if (finishes || writes) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) (finishes ? finishCode : writeCode)(writing, entry);
+      return;
+    }
+  }
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target instanceof HTMLTextAreaElement) {
+    // It is saved already; this only goes back to reading.
+    event.preventDefault();
+    if (activeId) goTo(activeId);
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const target = event.target as HTMLElement;
   if (target instanceof HTMLTextAreaElement) {
@@ -568,29 +816,43 @@ document.addEventListener('keydown', (event) => {
       const entry = block && entries.get(block.id);
       // An editor left without text would only take up space.
       if (block && entry && !draftOf(block) && entry.comment === '') {
-        entries.delete(block.id);
+        forget(block.id);
         render();
       }
       goTo(activeId);
     }
-    return;
   }
-  const block = state?.file?.blocks.find((candidate) => candidate.id === activeId);
+});
+
+function activeBlock(): BlockView | undefined {
+  return state?.file?.blocks.find((candidate) => candidate.id === activeId);
+}
+
+/** The same keys as in the editor, also while writing. */
+function act(letter: string, event: KeyboardEvent): void {
+  const block = activeBlock();
+  const entry = block && entries.get(block.id);
   const actions: Record<string, () => void> = {
     j: () => step(-1),
     k: () => step(1),
-    f: openFileComment,
+    w: openFileComment,
+    m: () => (state?.drafts ?? 0) > 0 && post({ type: 'recap' }),
     ...(block && {
       a: () => block.status !== 'ok' && post({ type: 'approve', blockId: block.id }),
       c: () => openComment(block),
-      e: () => block.status !== 'ok' && block.canPropose && !event.repeat && post({ type: 'propose', blockId: block.id }),
-      o: () => block.canOpen && post({ type: 'open', blockId: block.id }),
+      p: () => openCode(block),
+      x: () => block.status !== 'ok' && block.revert !== null && post({ type: 'revert', blockId: block.id }),
+      o: () => (entry?.editor ? continueCode(block, entry) : block.canOpen && post({ type: 'open', blockId: block.id })),
+      q: () => entry?.editor && cancelCode(block, entry),
+      u: () => !entry?.editor && undoBlock(block),
     }),
   };
-  const action = actions[event.key.toLowerCase()];
-  if (!action || event.repeat && event.key.toLowerCase() === 'a') return;
+  const action = actions[letter];
+  if (!action) return;
   event.preventDefault();
+  if (event.repeat && letter !== 'j' && letter !== 'k') return;
+  flush();
   action();
-});
+}
 
 post({ type: 'ready' });

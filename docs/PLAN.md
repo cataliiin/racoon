@@ -42,12 +42,17 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 
 | Tastă | Acțiune |
 | --- | --- |
-| `J` / `K` | Blocul anterior / următor |
-| `A` | OK, apoi trece singur la următorul bloc de verificat, chiar în alt fișier |
-| `C` | Comentează |
-| `E` | Propune cod |
-| `F` | Comentează tot fișierul |
-| `O` | Deschide fișierul real alături, la linia blocului |
+| `Alt+J` / `Alt+K` | Blocul anterior / următor |
+| `Alt+A` | OK, apoi trece singur la următorul bloc de verificat, chiar în alt fișier |
+| `Alt+C` | Comentează |
+| `Alt+P` | Propune cod |
+| `Alt+X` | Scoate modificarea agentului |
+| `Alt+U` | Anulează ultima decizie |
+| `Alt+Enter`, `Ctrl+S`, `Alt+Q` | Pentru varianta ta: gata, scrie în fișier, renunță |
+| `Alt+Shift+J` / `Alt+Shift+K` | Fișierul anterior / următor |
+| `Alt+M` | „Review and Send” |
+| `Alt+W` | Comentează tot fișierul |
+| `Alt+O` | Deschide fișierul real alături, la linia blocului |
 | `Esc` | Iese din editare, iar ciorna rămâne |
 
 **Reguli de UX**
@@ -175,7 +180,7 @@ Diferență față de panou: textul dintr-o căsuță de comentariu din editor d
 
 ## Etapa 8: interfață mai simplă
 
-- [x] `J` merge înapoi, `K` înainte
+- [x] `Alt+J` merge înapoi, `Alt+K` înainte, la fel în panou și în editor
 - [x] Lista din stânga evidențiază blocul curent, din editor sau din panou
 - [x] Fiecare stare are un singur semn: linia colorată pe carduri, pictograma blocului în listă; fișierele și folderele gata au doar numele verde
 - [x] Deasupra blocului rămân doar poziția, OK, comentariul și codul propus
@@ -215,6 +220,22 @@ Ordinea din listă rămâne ordinea de citire, deci folderele nu sunt mutate în
 Ordinea rămâne cea din proiect, iar textul final nu se editează în ecran: altfel n-ar mai corespunde cu ciornele. Pentru asta există „Edit a copy”.
 
 **Gata când:** ce se copiază este identic cu ce arată ecranul.
+
+## Etapa 12: cod vechi înapoi și editare în panou
+
+- [x] „Remove agent’s change”, „Remove agent’s code” sau „Restore deleted code”, după tipul blocului; textul spune al cui cod dispare
+- [x] Scurtături pentru toți pașii, inclusiv „Undo” după ce ai trecut la blocul următor
+- [x] „Undo” pune modificarea la loc, cu ciorna ei, și după repornire sau după alte schimbări în fișier
+- [x] Mesajul îi spune agentului ce ai scos, ca să nu refacă
+- [x] Editor de cod în panou (CodeMirror), cu ciorna salvată singură și trecere în editorul VS Code
+
+VS Code ține butoanele din titlul unei bare cu mai multe liste (`viewContainer/title`) printre API-urile propuse. Ele apar acolo doar când bara are o singură listă. Cu „OK” ca secțiune separată, butoanele stau pe rândul „Changes”, ca la Source Control.
+
+Două blocuri cu aceeași modificare își pot prelua identificatorul unul altuia. De aceea, editorul din panou își urmează ciorna, nu identificatorul blocului.
+
+Un commit nou închide revenirile făcute înainte de el, ca și celelalte decizii.
+
+**Gata când:** după revenire și „Undo”, fișierul e identic, octet cu octet.
 
 ## Folosire pe un proiect real
 
