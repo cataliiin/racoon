@@ -12,6 +12,8 @@ Interfața e în engleză. Rulează local: fără server, fără cheie API. Codu
 3. „Review and Send” arată tot ce pleacă la agent. De acolo copiezi mesajul și îl lipești în chat.
 4. După ce agentul modifică, revin la verificat doar blocurile schimbate, cu ce ai cerut afișat deasupra.
 
+Un bloc OK e încheiat: ca să-l comentezi sau să propui cod, dai întâi „Undo”.
+
 Agentul a făcut deja commit? Din „Review From…” alegi primul commit de verificat.
 
 ## Mesajul pentru agent

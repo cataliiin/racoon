@@ -85,6 +85,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.block.ok');
     assert.equal(session.status(session.findBlock(blockId('calcTotal()'))!), 'ok');
     assert.equal(api.editors.target(undefined)?.label, 'saveOrder()', 'the cursor is in the next block');
+    await vscode.commands.executeCommand('racoon.block.propose', blockId('calcTotal()'));
+    assert.equal(api.edits.active, false, 'what is OK is not up for changes');
     await vscode.commands.executeCommand('racoon.nextBlock');
     assert.ok(active()!.document.uri.fsPath.endsWith('validate.ts'), 'goes on in the next file');
     await vscode.commands.executeCommand('racoon.previousBlock');

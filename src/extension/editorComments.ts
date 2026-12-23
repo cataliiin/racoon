@@ -24,6 +24,9 @@ export class EditorComments {
   readonly #controller = vscode.comments.createCommentController('racoon', 'Racoon');
   readonly #shown = new Map<string, Shown>();
   #blocks = '';
+  /** A block that is OK and may still be commented on: the user has just written it. */
+  #invited: string | null = null;
+  #rangesAsked: (() => void) | null = null;
 
   constructor(session: () => ReviewSession | null, editors: EditorReview) {
     this.#session = session;
@@ -43,14 +46,16 @@ export class EditorComments {
   update(): void {
     const session = this.#session();
     if (!session) return;
-    const blocks = session.snapshot.files.map((file) => file.blocks.map((block) => block.id).join()).join(';');
+    const open = (block: Block) => session.status(block) !== 'ok' || block.id === this.#invited;
+    const blocks = session.snapshot.files.map((file) => file.blocks.map((block) => `${block.id}${open(block)}`).join()).join(';');
     if (blocks !== this.#blocks) {
       this.#blocks = blocks;
       // A new provider makes VS Code ask for the ranges again.
       this.#controller.commentingRangeProvider = {
         provideCommentingRanges: (document) => {
           if (!this.#editors.fileOf(document.uri)) return null;
-          const ranges = this.#editors.placed(document).map(({ block }) => this.#editors.rangeOf(block)!);
+          this.#rangesAsked?.();
+          const ranges = this.#editors.placed(document).filter(({ block }) => open(block)).map(({ block }) => this.#editors.rangeOf(block)!);
           return { enableFileComments: true, ranges };
         },
       };
@@ -175,8 +180,24 @@ export class EditorComments {
       this.edit(draft);
       return;
     }
+    if (this.#session()?.status(block) === 'ok') await this.#invite(block);
     const range = this.#editors.rangeOf(block);
     if (range) await this.#startNew({ range });
+  }
+
+  /** VS Code opens a comment only where it knows that comments are allowed. */
+  async #invite(block: Block): Promise<void> {
+    if (this.#invited === block.id) return;
+    const asked = new Promise<void>((resolve) => {
+      this.#rangesAsked = resolve;
+      setTimeout(resolve, 1000);
+    });
+    this.#invited = block.id;
+    this.update();
+    await asked;
+    this.#rangesAsked = null;
+    // The answer still has to reach the editor.
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
   async writeOnFile(file: string): Promise<void> {

@@ -550,16 +550,24 @@
       ],
       "racoon.editor": [
         {
-          "command": "racoon.block.ok",
+          "command": "racoon.block.undo",
+          "when": "racoon.blockOk",
           "group": "1_block@1"
         },
         {
+          "command": "racoon.block.ok",
+          "group": "1_block@1",
+          "when": "!racoon.blockOk"
+        },
+        {
           "command": "racoon.block.comment",
-          "group": "1_block@2"
+          "group": "1_block@2",
+          "when": "!racoon.blockOk"
         },
         {
           "command": "racoon.block.propose",
-          "group": "1_block@3"
+          "group": "1_block@3",
+          "when": "!racoon.blockOk"
         },
         {
           "command": "racoon.block.compare",

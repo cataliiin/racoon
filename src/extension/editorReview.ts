@@ -280,13 +280,16 @@ export class EditorReview {
     const editor = vscode.window.activeTextEditor;
     const file = editor && this.fileOf(editor.document.uri);
     const { previous, position, next, send } = this.#bar;
+    const here = file && this.blockAt(editor.document, editor.selection.active.line);
+    // For the context menu: what is OK offers only to take the OK back.
+    void vscode.commands.executeCommand('setContext', 'racoon.blockOk', here !== undefined && session?.status(here) === 'ok');
     if (!session || !file) {
       for (const item of Object.values(this.#bar)) item.hide();
       return;
     }
     const files = listedPaths(session);
     const writing = file.blocks.find((item) => this.isWriting(item));
-    const block = writing ?? this.blockAt(editor.document, editor.selection.active.line);
+    const block = writing ?? here;
     const { done, total } = session.progress([...file.blocks]);
     const place = block ? `Block ${this.#position(file, block)}` : `${total} ${total === 1 ? 'block' : 'blocks'}`;
     position.text = `${place} · File ${files.indexOf(file.path) + 1}/${files.length}`;
@@ -379,7 +382,7 @@ export class EditorReview {
         const below = new vscode.Range(end, 0, end, 0);
         lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'OK', 'racoon.block.ok', block.id)]));
       }
-      // What is done stays quiet; the shortcuts and the context menu still work.
+      // What is done stays quiet: anything else starts with taking the OK back.
       if (status === 'ok') {
         lenses.push(lens(start, 'Undo', 'racoon.block.undo', block.id));
         continue;

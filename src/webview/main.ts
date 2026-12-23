@@ -93,7 +93,7 @@ function carryEntries(next: PanelState): void {
     const block = blocks.find((candidate) => candidate.id === blockId);
     if (block) {
       // Sent or discarded meanwhile; an editor opened just now has no draft yet.
-      if (entry.threadId) entries.delete(blockId);
+      if (entry.threadId || (block.status === 'ok' && entry.comment.trim() === '')) entries.delete(blockId);
       continue;
     }
     entries.delete(blockId);
@@ -264,6 +264,8 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
 // --- Blocks ---
 
 function openComment(block: BlockView): void {
+  // What is OK is settled; taking the OK back comes first.
+  if (block.status === 'ok') return;
   if (!entryFor(block)) entries.set(block.id, { threadId: null, comment: '' });
   activeId = block.id;
   announce();
@@ -350,8 +352,8 @@ function blockCard(block: BlockView, index: number, count: number): HTMLElement 
         : button('OK', () => post({ type: 'approve', blockId: block.id }), {
             key: `ok:${block.id}`, shortcut: 'A', class: 'primary', title: 'I read it and it is fine; go to the next one',
           }),
-      !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: 'C' }),
-      block.canPropose && !draft?.code &&
+      block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: 'C' }),
+      block.status !== 'ok' && block.canPropose && !draft?.code &&
         button('Propose code', () => post({ type: 'propose', blockId: block.id }), {
           key: `propose:${block.id}`, shortcut: 'E', title: 'Write your version in the editor, for the agent or straight to the file',
         }),
@@ -581,7 +583,7 @@ document.addEventListener('keydown', (event) => {
     ...(block && {
       a: () => block.status !== 'ok' && post({ type: 'approve', blockId: block.id }),
       c: () => openComment(block),
-      e: () => block.canPropose && !event.repeat && post({ type: 'propose', blockId: block.id }),
+      e: () => block.status !== 'ok' && block.canPropose && !event.repeat && post({ type: 'propose', blockId: block.id }),
       o: () => block.canOpen && post({ type: 'open', blockId: block.id }),
     }),
   };

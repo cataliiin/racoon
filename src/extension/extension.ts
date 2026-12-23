@@ -29,6 +29,7 @@ export interface RacoonApi {
 type Surface = 'panel' | 'editor';
 
 const REFRESH_DELAY = 300;
+const UNFINISHED = 'Finish your version first: propose it, write it to the file or cancel it.';
 
 let current: ReviewSession | null = null;
 
@@ -218,7 +219,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
     async propose(blockId: string): Promise<void> {
       const block = current?.findBlock(blockId);
-      if (block) await edits.start(block, vscode.ViewColumn.Beside);
+      if (block && current?.status(block) !== 'ok') await edits.start(block, vscode.ViewColumn.Beside);
     },
 
     /** Takes back the OK, or the edit that led to it. */
@@ -437,7 +438,16 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   function onFinished(run: (block: Block, session: ReviewSession) => unknown) {
     return onBlock((block, session) => {
       if (!editors.isWriting(block)) return run(block, session);
-      void vscode.window.setStatusBarMessage('Finish your version first: propose it, write it to the file or cancel it.', 4000);
+      void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
+      return undefined;
+    });
+  }
+
+  /** Like `onFinished`, for what questions the code: not on a block that is OK. */
+  function onOpen(run: (block: Block, session: ReviewSession) => unknown) {
+    return onBlock((block, session) => {
+      if (session.status(block) !== 'ok' || editors.isWriting(block)) return run(block, session);
+      void vscode.window.setStatusBarMessage('This block is OK. Undo the OK first.', 4000);
       return undefined;
     });
   }
@@ -547,11 +557,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.goToBlock', goToBlock),
     command('racoon.block.ok', onFinished((block) => actions.approve(block.id, 'editor'))),
     command('racoon.block.undo', onFinished((block) => actions.undo(block.id))),
-    command('racoon.block.comment', onFinished(async (block) => {
+    command('racoon.block.comment', onOpen(async (block) => {
+      if (editors.isWriting(block)) {
+        void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
+        return;
+      }
       await editors.open(block);
       await comments.write(block);
     })),
-    command('racoon.block.propose', onBlock((block) => edits.start(block))),
+    command('racoon.block.propose', onOpen((block) => edits.start(block))),
     command('racoon.write.propose', () => edits.propose('exact')),
     command('racoon.write.sketch', () => edits.propose('sketch')),
     command('racoon.write.file', () => edits.write()),
