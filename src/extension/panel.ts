@@ -1,0 +1,152 @@
+import * as vscode from 'vscode';
+import type { ReviewSession } from '../session/session.ts';
+import { Highlighter, listedPaths, panelState } from '../session/viewModel.ts';
+import type { ToExtension, ToPanel } from '../shared/protocol.ts';
+import { createPage } from './page.ts';
+
+export interface PanelActions {
+  /** The block being read, also when the page is shown again. */
+  reading(blockId: string): void;
+  approve(blockId: string): Promise<void>;
+  undo(blockId: string): Promise<void>;
+  openFile(blockId: string): Promise<void>;
+  apply(threadId: string): Promise<void>;
+  propose(blockId: string): Promise<void>;
+  switchMode(threadId: string): void;
+  removeCode(threadId: string): void;
+  recap(): Promise<void>;
+  pickScope(): Promise<void>;
+}
+
+/** The page where one file is read, block after block. */
+export class ReviewPanel {
+  readonly #extensionUri: vscode.Uri;
+  readonly #session: () => ReviewSession | null;
+  readonly #actions: PanelActions;
+  readonly #highlighter = new Highlighter();
+  #panel: vscode.WebviewPanel | null = null;
+  #path: string | null = null;
+  #focus: string | null = null;
+  #commentFile = false;
+  #active: string | null = null;
+  #ready = false;
+  #version = 0;
+
+  constructor(
+    extensionUri: vscode.Uri,
+    session: () => ReviewSession | null,
+    actions: PanelActions,
+  ) {
+    this.#extensionUri = extensionUri;
+    this.#session = session;
+    this.#actions = actions;
+  }
+
+  /** True once the page has loaded and asked for its content. */
+  get ready(): boolean {
+    return this.#ready;
+  }
+
+  get visible(): boolean {
+    return this.#panel?.visible ?? false;
+  }
+
+  /** Opens the file with the comment about all of it ready to be written. */
+  async commentOnFile(path: string): Promise<void> {
+    this.#commentFile = true;
+    await this.open(path);
+  }
+
+  async open(path: string, blockId?: string): Promise<void> {
+    this.#path = path;
+    this.#focus = blockId ?? null;
+    if (this.#panel) this.#panel.reveal(undefined, false);
+    else this.#create();
+    await this.update();
+  }
+
+  /** Shows the current state, if the page is open. */
+  async update(): Promise<void> {
+    const session = this.#session();
+    if (!this.#panel || !this.#ready || !session) return;
+    const version = ++this.#version;
+    const state = await panelState(session, this.#highlighter, this.#path);
+    // A newer update has started in the meantime.
+    if (version !== this.#version || !this.#panel) return;
+    this.#path = state.file?.path ?? this.#path;
+    this.#panel.title = state.file ? `Racoon: ${state.file.path.split('/').at(-1)}` : 'Racoon';
+    this.#post({ type: 'state', state });
+    if (this.#focus) this.#post({ type: 'focus', blockId: this.#focus });
+    this.#focus = null;
+    if (this.#commentFile) this.#post({ type: 'commentFile' });
+    this.#commentFile = false;
+  }
+
+  dispose(): void {
+    this.#panel?.dispose();
+  }
+
+  #post(message: ToPanel): void {
+    void this.#panel?.webview.postMessage(message);
+  }
+
+  #create(): void {
+    const panel = createPage(this.#extensionUri, 'racoon.review', 'Racoon', 'webview');
+    this.#panel = panel;
+    this.#ready = false;
+    panel.webview.onDidReceiveMessage((message: ToExtension) => {
+      this.#receive(message).catch((error: Error) => {
+        void vscode.window.showErrorMessage(`Racoon: ${error.message}`);
+      });
+    });
+    panel.onDidChangeViewState(() => {
+      if (panel.active && this.#active) this.#actions.reading(this.#active);
+    });
+    panel.onDidDispose(() => {
+      this.#active = null;
+      this.#panel = null;
+      this.#ready = false;
+    });
+  }
+
+  async #receive(message: ToExtension): Promise<void> {
+    const session = this.#session();
+    if (!session) return;
+    switch (message.type) {
+      case 'ready':
+        this.#ready = true;
+        return this.update();
+      case 'active':
+        this.#active = message.blockId;
+        return this.#actions.reading(message.blockId);
+      case 'approve': return this.#actions.approve(message.blockId);
+      case 'withdraw': return this.#actions.undo(message.blockId);
+      case 'open': return this.#actions.openFile(message.blockId);
+      case 'draft':
+        session.saveComment(message.blockId, message.comment, message.threadId ?? undefined);
+        return;
+      case 'propose': return this.#actions.propose(message.blockId);
+      case 'switchMode': return this.#actions.switchMode(message.threadId);
+      case 'removeCode': return this.#actions.removeCode(message.threadId);
+      case 'fileDraft':
+        session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined);
+        return;
+      case 'discard': return session.discard(message.threadId);
+      case 'acknowledge': return session.acknowledge(message.threadId);
+      case 'resend': return session.resend(message.threadId);
+      case 'apply': return this.#actions.apply(message.threadId);
+      case 'recap': return this.#actions.recap();
+      case 'scope': return this.#actions.pickScope();
+      case 'nextFile': return this.#step(session, 1);
+      case 'previousFile': return this.#step(session, -1);
+    }
+  }
+
+  async #step(session: ReviewSession, by: 1 | -1): Promise<void> {
+    const paths = listedPaths(session);
+    const target = paths[paths.indexOf(this.#path ?? '') + by];
+    if (target === undefined) return;
+    const blocks = session.findFile(target)?.blocks ?? [];
+    await this.open(target, (by === 1 ? blocks[0] : blocks.at(-1))?.id);
+  }
+}

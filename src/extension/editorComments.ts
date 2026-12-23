@@ -1,0 +1,284 @@
+import * as vscode from 'vscode';
+import type { Block, Thread } from '../core/types.ts';
+import type { ReviewSession } from '../session/session.ts';
+import type { LineView } from '../shared/protocol.ts';
+import { proposalLines, titleOf } from '../session/viewModel.ts';
+import { appendChanges } from './codeMarkdown.ts';
+import { type EditorReview, fitsEditor } from './editorReview.ts';
+
+/** A comment on screen, tied to the thread it shows. */
+export interface ShownComment extends vscode.Comment {
+  readonly threadId: string;
+}
+
+interface Shown {
+  readonly view: vscode.CommentThread;
+  /** What was drawn last, to leave unchanged comments alone. */
+  drawn: string;
+}
+
+/** Shows comments in the editor and saves the ones written there. */
+export class EditorComments {
+  readonly #session: () => ReviewSession | null;
+  readonly #editors: EditorReview;
+  readonly #controller = vscode.comments.createCommentController('racoon', 'Racoon');
+  readonly #shown = new Map<string, Shown>();
+  #blocks = '';
+
+  constructor(session: () => ReviewSession | null, editors: EditorReview) {
+    this.#session = session;
+    this.#editors = editors;
+    this.#controller.options = {
+      prompt: 'Comment for the agent',
+      placeHolder: 'What should the agent change?',
+    };
+  }
+
+  dispose(): void {
+    this.#controller.dispose();
+  }
+
+  // --- Drawing ---
+
+  update(): void {
+    const session = this.#session();
+    if (!session) return;
+    const blocks = session.snapshot.files.map((file) => file.blocks.map((block) => block.id).join()).join(';');
+    if (blocks !== this.#blocks) {
+      this.#blocks = blocks;
+      // A new provider makes VS Code ask for the ranges again.
+      this.#controller.commentingRangeProvider = {
+        provideCommentingRanges: (document) => {
+          if (!this.#editors.fileOf(document.uri)) return null;
+          const ranges = this.#editors.placed(document).map(({ block }) => this.#editors.rangeOf(block)!);
+          return { enableFileComments: true, ranges };
+        },
+      };
+    }
+
+    const current = new Set<string>();
+    for (const thread of [...session.fileThreads(), ...session.looseThreads(), ...this.#onBlocks(session)]) {
+      if (!fitsEditor(session.findFile(thread.track.path))) continue;
+      current.add(thread.id);
+      this.#draw(session, thread);
+    }
+    for (const [id, { view }] of [...this.#shown]) {
+      // An open edit stays, so that nothing being written is lost.
+      if (current.has(id) || this.#editing(view)) continue;
+      view.dispose();
+      this.#shown.delete(id);
+    }
+  }
+
+  /** Draws the comments of a file anew: VS Code had moved them along with edits now undone. */
+  redraw(uri: vscode.Uri): void {
+    for (const [id, { view }] of [...this.#shown]) {
+      if (view.uri.toString() !== uri.toString() || this.#editing(view)) continue;
+      view.dispose();
+      this.#shown.delete(id);
+    }
+    this.update();
+  }
+
+  #onBlocks(session: ReviewSession): Thread[] {
+    return session.snapshot.files.flatMap((file) => file.blocks.flatMap((block) => session.threadsOf(block)));
+  }
+
+  #editing(view: vscode.CommentThread): boolean {
+    return view.comments.some((comment) => comment.mode === vscode.CommentMode.Editing);
+  }
+
+  #draw(session: ReviewSession, thread: Thread, force = false): void {
+    const block = session.blockOf(thread);
+    const uri = this.#editors.uriOf(thread.track.path);
+    let shown = this.#shown.get(thread.id);
+    // While the block itself is being edited, its comment stays where it was.
+    const range = block?.kind === 'code'
+      ? (this.#editors.rangeOf(block) ?? shown?.view.range ?? this.#editors.savedRangeOf(block))
+      : undefined;
+    if (shown && shown.view.uri.toString() !== uri.toString()) {
+      shown.view.dispose();
+      shown = undefined;
+    }
+    if (!shown) {
+      const view = this.#controller.createCommentThread(uri, range!, []);
+      view.range = range;
+      view.canReply = false;
+      view.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+      shown = { view, drawn: '' };
+      this.#shown.set(thread.id, shown);
+    }
+    const { view } = shown;
+    if (this.#editing(view) && !force) return;
+    const { state, comment, code, mode, outside = [], own = false } = thread;
+    const changed = session.changedSince(thread);
+    const drawn = JSON.stringify([state, comment, code, outside, mode, own, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
+    if (drawn === shown.drawn) return;
+    shown.drawn = drawn;
+
+    if (!view.range !== !range || (range && !view.range?.isEqual(range))) view.range = range;
+    const subject =
+      thread.track.kind === 'file' ? 'Whole file'
+      : block ? titleOf(block)
+      : `No longer tied to a block${thread.track.label ? ` (was ${thread.track.label})` : ''}`;
+    const news =
+      own && !changed ? 'about code you wrote'
+      : state === 'sent' ? (changed ? 'the code has changed since' : 'the code has not changed yet')
+      : block && changed ? 'the code has changed since you commented'
+      : '';
+    view.label = [subject, news].filter(Boolean).join(' · ');
+    view.contextValue = state;
+    const comments: ShownComment[] = [];
+    if (comment.trim() !== '' || code === undefined) comments.push(this.#comment(thread, comment));
+    if (code !== undefined) {
+      const text = new vscode.MarkdownString();
+      const line = (kind: LineView['kind']) => (item: string): LineView =>
+        ({ kind, oldNo: null, newNo: null, spans: [[item, '', false]] });
+      // VS Code shows a dozen lines before it scrolls, and the block itself is right above.
+      const lines = code === '' ? [line('gap')('Delete this code.')] : proposalLines(thread, 1)!;
+      for (const change of outside) {
+        lines.push(
+          line('gap')(''),
+          line('gap')(`Also at line ${change.line}:`),
+          ...change.removed.map(line('removed')),
+          ...change.added.map(line('added')),
+        );
+      }
+      appendChanges(text, lines);
+      comments.push({
+        threadId: thread.id,
+        author: { name: mode === 'exact' ? 'Your code, to be used exactly as is' : 'Your code, as a sketch' },
+        body: text,
+        mode: vscode.CommentMode.Preview,
+        contextValue: state === 'draft' ? 'code' : 'sentCode',
+      });
+    }
+    view.comments = comments;
+  }
+
+  #comment(thread: Thread, body: string, mode = vscode.CommentMode.Preview): ShownComment {
+    return {
+      threadId: thread.id,
+      author: { name: thread.state === 'draft' ? 'Draft, leaves when you press Send' : 'You asked' },
+      body,
+      mode,
+      contextValue: thread.state,
+    };
+  }
+
+  // --- Writing ---
+
+  /** Opens the comment on a block, or a new one, in the active editor. */
+  async write(block: Block): Promise<void> {
+    const draft = this.#session()?.threadsOf(block).find((thread) => thread.state === 'draft');
+    if (draft) {
+      this.edit(draft);
+      return;
+    }
+    const range = this.#editors.rangeOf(block);
+    if (range) await this.#startNew({ range });
+  }
+
+  async writeOnFile(file: string): Promise<void> {
+    const draft = this.#session()?.fileThreads(file).find((thread) => thread.state === 'draft');
+    if (draft) this.edit(draft);
+    else await this.#startNew({ fileComment: true });
+  }
+
+  async #startNew(where: { range: vscode.Range } | { fileComment: true }): Promise<void> {
+    const at = 'range' in where && {
+      startLineNumber: where.range.start.line + 1,
+      startColumn: 1,
+      endLineNumber: where.range.end.line + 1,
+      endColumn: 1,
+    };
+    await vscode.commands.executeCommand('workbench.action.addComment', at ? { range: at } : where);
+  }
+
+  edit(thread: Thread): void {
+    const view = this.#shown.get(thread.id)?.view;
+    if (!view) return;
+    view.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    if (this.#editing(view)) return;
+    const rest = view.comments.filter((comment) => comment.contextValue !== 'draft');
+    view.comments = [this.#comment(thread, thread.comment, vscode.CommentMode.Editing), ...rest];
+  }
+
+  /**
+   * A closed comment box leaves the keyboard focus nowhere. The next key press must
+   * reach the editor, with the cursor still in the same block.
+   */
+  async #returnToEditor(uri: vscode.Uri, close: () => void): Promise<void> {
+    const editor = vscode.window.visibleTextEditors.find((open) => open.document.uri.toString() === uri.toString());
+    const selection = editor?.selection;
+    close();
+    if (!editor || !selection) return;
+    // VS Code removes the box a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Not `showTextDocument`: that would leave a comparison for a normal tab.
+    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+    editor.selection = selection;
+  }
+
+  /** Takes over what was written in a new comment box. */
+  async create({ thread: view, text }: vscode.CommentReply): Promise<void> {
+    const session = this.#session();
+    const file = this.#editors.fileOf(view.uri);
+    if (!session || text.trim() === '') return;
+    let saved = false;
+    if (file && !view.range) {
+      const draft = session.fileThreads(file.path).find((thread) => thread.state === 'draft');
+      saved = session.saveFileDraft(file.path, [draft?.comment, text].filter(Boolean).join('\n\n'), draft?.id);
+    } else if (file && view.range) {
+      const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === view.uri.toString());
+      const block = document && this.#editors.blockAt(document, view.range.end.line);
+      const draft = block && session.threadsOf(block).find((thread) => thread.state === 'draft');
+      saved = block !== undefined && session.saveDraft(
+        block.id,
+        // One draft per block: a second comment joins the first.
+        { comment: [draft?.comment, text].filter(Boolean).join('\n\n'), code: draft?.code, mode: draft?.mode ?? 'exact' },
+        draft?.id,
+      );
+    }
+    if (saved) await this.#returnToEditor(view.uri, () => view.dispose());
+    else void vscode.window.showWarningMessage('The code here has changed. Your text is kept; copy it to a comment on the new version.');
+  }
+
+  /** Saves an edited comment. */
+  async save(comment: ShownComment): Promise<void> {
+    const session = this.#session();
+    const shown = this.#shown.get(comment.threadId);
+    if (!session || !shown) return;
+    const text = typeof comment.body === 'string' ? comment.body : comment.body.value;
+    const thread = session.drafts.find((draft) => draft.id === comment.threadId);
+    if (!thread) {
+      void vscode.window.showWarningMessage('This draft was sent or deleted meanwhile. Copy your text to a new comment.');
+      return;
+    }
+    await this.#returnToEditor(shown.view.uri, () => {
+      this.#endEdit(shown);
+      if (thread.track.kind === 'file') session.saveFileDraft(thread.track.path, text, thread.id);
+      else session.saveDraft(session.blockOf(thread)?.id ?? '', { comment: text, code: thread.code, mode: thread.mode }, thread.id);
+    });
+  }
+
+  async cancel(comment: ShownComment): Promise<void> {
+    const shown = this.#shown.get(comment.threadId);
+    if (!shown) return;
+    await this.#returnToEditor(shown.view.uri, () => {
+      this.#endEdit(shown);
+      this.update();
+    });
+  }
+
+  #endEdit(shown: Shown): void {
+    shown.view.comments = shown.view.comments.map((comment) => ({ ...comment, mode: vscode.CommentMode.Preview }));
+    shown.drawn = '';
+  }
+
+  /** The thread behind a comment or a comment box, as commands receive them. */
+  threadIdOf(item: vscode.CommentThread | ShownComment): string | undefined {
+    if ('threadId' in item) return item.threadId;
+    return [...this.#shown].find(([, { view }]) => view === item)?.[0];
+  }
+}

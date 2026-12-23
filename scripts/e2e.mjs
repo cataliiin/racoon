@@ -27,8 +27,20 @@ let failed = true;
 
 try {
   await mkdir(workspace);
-  await writeFile(path.join(workspace, 'order.ts'), 'export const total = 0;\n');
-  execFileSync('git', ['init', '-q'], { cwd: workspace });
+  const git = (...args) => execFileSync('git', args, { cwd: workspace });
+  const order = path.join(workspace, 'order.ts');
+  const code = ['calcTotal', 'saveOrder']
+    .map((name) => `export function ${name}() {\n${'  step();\n'.repeat(10)}}\n`)
+    .join('\n');
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+  await writeFile(order, code);
+  git('add', '-A');
+  git('commit', '-qm', 'start');
+  // The agent's work: two functions changed, one file added.
+  await writeFile(order, code.replaceAll('{\n  step();', '{\n  changed();'));
+  await writeFile(path.join(workspace, 'validate.ts'), 'export function validate() {\n  return true;\n}\n');
 
   // An inherited value would make Code.exe start as plain Node.
   const env = { ...process.env, RACOON_E2E_RESULT: resultFile };
@@ -84,7 +96,10 @@ try {
   }
   const { version, results } = JSON.parse(await readFile(resultFile, 'utf8'));
   console.log(`VS Code ${version}`);
-  for (const { name, error } of results) console.log(error ? `✖ ${name}\n${error}` : `✔ ${name}`);
+  for (const { name, error, skipped } of results) {
+    if (error) console.log(`✖ ${name}\n${error}`);
+    else console.log(skipped ? `- ${name} (skipped: ${skipped})` : `✔ ${name}`);
+  }
   failed = exitCode !== 0 || results.length === 0 || results.some((result) => result.error);
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(

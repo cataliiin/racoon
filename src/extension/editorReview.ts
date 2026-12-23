@@ -1,0 +1,400 @@
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.ts';
+import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
+import { readBlob } from '../git/snapshot.ts';
+import type { ReviewSession } from '../session/session.ts';
+import { listedPaths, titleOf } from '../session/viewModel.ts';
+
+const BASE_SCHEME = 'racoon-base';
+/** Lines after which a block gets actions at its end too. */
+const LONG = 20;
+
+export const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }> = {
+  needs_review: { text: 'To review', icon: 'circle-filled', color: 'charts.yellow' },
+  draft: { text: 'To send', icon: 'edit', color: 'charts.blue' },
+  sent: { text: 'Sent', icon: 'comment', color: 'charts.purple' },
+  ok: { text: 'OK', icon: 'pass', color: 'charts.green' },
+};
+
+/** The user's own version of a block, while it is being written. */
+export interface Writing {
+  readonly blockId: string;
+  readonly document: vscode.TextDocument;
+  /** The lines it takes now. */
+  readonly range: vscode.Range;
+}
+
+/** True when the file can be read in the editor; the rest is shown in the panel. */
+export function fitsEditor(file: FileChange | undefined): boolean {
+  return file !== undefined && file.readable && file.status !== 'deleted';
+}
+
+/** Shows the review inside normal editors: highlights, actions and old code. */
+export class EditorReview {
+  readonly #session: () => ReviewSession | null;
+  readonly #lensesChanged = new vscode.EventEmitter<void>();
+  readonly #blockStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
+  readonly #addedStyle: vscode.TextEditorDecorationType;
+  readonly #removedStyle: vscode.TextEditorDecorationType;
+  readonly #disposables: vscode.Disposable[];
+  readonly #reading: (block: Block | null, file: FileChange) => void;
+  /** Together they are the bar under the editor: previous, position, next, send. */
+  readonly #bar: Record<'previous' | 'position' | 'next' | 'send', vscode.StatusBarItem>;
+  /** The block being rewritten, which has its own look and actions. */
+  #writing: Writing | null = null;
+  #places = new WeakMap<vscode.TextDocument, { version: number; snapshot: Snapshot; placed: PlacedBlock[] }>();
+
+  constructor(
+    session: () => ReviewSession | null,
+    /** Called with the block at the cursor, or none when it is between blocks. */
+    reading: (block: Block | null, file: FileChange) => void,
+  ) {
+    this.#session = session;
+    this.#reading = reading;
+    const block = (status: BlockStatus) => {
+      const color = new vscode.ThemeColor(STATUS[status].color);
+      return vscode.window.createTextEditorDecorationType({
+        isWholeLine: true,
+        borderStyle: 'solid',
+        borderWidth: '0 0 0 3px',
+        borderColor: color,
+        overviewRulerColor: color,
+        overviewRulerLane: vscode.OverviewRulerLane.Center,
+        // What is done stays quiet.
+        ...(status !== 'ok' && { backgroundColor: new vscode.ThemeColor('racoon.blockBackground') }),
+      });
+    };
+    this.#blockStyles = {
+      needs_review: block('needs_review'), draft: block('draft'), sent: block('sent'), ok: block('ok'),
+    };
+    this.#addedStyle = vscode.window.createTextEditorDecorationType({
+      isWholeLine: true,
+      backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'),
+    });
+    this.#removedStyle = vscode.window.createTextEditorDecorationType({});
+    const alt = process.platform === 'darwin' ? '⌃⌥' : 'Alt+';
+    const item = (id: string, name: string, priority: number, command: string, text = '', tooltip = '') => {
+      const created = vscode.window.createStatusBarItem(`racoon.${id}`, vscode.StatusBarAlignment.Left, priority);
+      Object.assign(created, {
+        name: `Racoon: ${name}`, command, text, tooltip,
+        accessibilityInformation: tooltip ? { label: tooltip } : undefined,
+      });
+      return created;
+    };
+    this.#bar = {
+      previous: item('previous', 'Previous Block', 104, 'racoon.previousBlock', '$(arrow-up)', `Previous block (${alt}J)`),
+      position: item('position', 'Position in Review', 103, 'racoon.goToBlock'),
+      next: item('next', 'Next Block', 102, 'racoon.nextBlock', '$(arrow-down)', `Next block (${alt}K)`),
+      send: item('send', 'Review and Send', 101, 'racoon.recap'),
+    };
+    this.#disposables = [
+      ...Object.values(this.#bar),
+      vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
+        if (textEditor === vscode.window.activeTextEditor) this.#updateStatus();
+      }),
+      this.#lensesChanged,
+      ...Object.values(this.#blockStyles),
+      this.#addedStyle,
+      this.#removedStyle,
+      vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
+        onDidChangeCodeLenses: this.#lensesChanged.event,
+        provideCodeLenses: (document) => this.#lenses(document),
+      }),
+      vscode.workspace.registerTextDocumentContentProvider(BASE_SCHEME, {
+        provideTextDocumentContent: async (uri) => {
+          const session = this.#session();
+          return (session && (await readBlob(session.repository.root, uri.query))) ?? '';
+        },
+      }),
+      vscode.window.onDidChangeVisibleTextEditors(() => this.update()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.#updateContext()),
+      vscode.workspace.onDidChangeTextDocument(({ document }) => {
+        if (this.fileOf(document.uri)) this.update();
+      }),
+    ];
+  }
+
+  dispose(): void {
+    for (const item of this.#disposables) item.dispose();
+  }
+
+  // --- Finding blocks ---
+
+  uriOf(file: string): vscode.Uri {
+    return vscode.Uri.file(path.join(this.#session()!.repository.root, file));
+  }
+
+  fileOf(uri: vscode.Uri): FileChange | undefined {
+    const session = this.#session();
+    if (!session || uri.scheme !== 'file') return undefined;
+    const name = path.relative(session.repository.root, uri.fsPath).split(path.sep).join('/');
+    const exact = session.findFile(name);
+    if (exact || process.platform !== 'win32') return exact;
+    return session.snapshot.files.find((file) => file.path.toLowerCase() === name.toLowerCase());
+  }
+
+  /** The blocks as they are in the document now, unsaved edits included. */
+  placed(document: vscode.TextDocument): PlacedBlock[] {
+    const file = this.fileOf(document.uri);
+    const session = this.#session();
+    if (!file || !session) return [];
+    const known = this.#places.get(document);
+    if (known?.version === document.version && known.snapshot === session.snapshot) return known.placed;
+    const placed = placeBlocks(file.blocks, document.getText().split('\n'));
+    this.#places.set(document, { version: document.version, snapshot: session.snapshot, placed });
+    return placed;
+  }
+
+  /** Where a block is in an open document. */
+  rangeOf(block: Block): vscode.Range | null {
+    const target = this.uriOf(block.path).toString();
+    const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === target);
+    if (!document) return this.savedRangeOf(block);
+    const found = this.placed(document).find((item) => item.block.id === block.id);
+    return found ? this.#range(found) : null;
+  }
+
+  /** Where a block is in the file on disk. */
+  savedRangeOf(block: Block): vscode.Range {
+    const first = Math.max(block.newStart - 1, 0);
+    return new vscode.Range(first, 0, first + Math.max(block.newCount - 1, 0), 0);
+  }
+
+  #range({ start, count }: PlacedBlock): vscode.Range {
+    return new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0);
+  }
+
+  blockAt(document: vscode.TextDocument, line: number): Block | undefined {
+    return this.placed(document).find(
+      ({ start, count }) => line >= start && line < start + Math.max(count, 1),
+    )?.block;
+  }
+
+  /** The block a command is about: the one it was given, or the one at the cursor. */
+  target(argument: unknown): Block | undefined {
+    if (typeof argument === 'string') return this.#session()?.findBlock(argument);
+    const editor = vscode.window.activeTextEditor;
+    return editor && this.blockAt(editor.document, editor.selection.active.line);
+  }
+
+  // --- Moving around ---
+
+  async open(block: Block, viewColumn = vscode.ViewColumn.Active): Promise<vscode.TextEditor> {
+    const uri = this.uriOf(block.path);
+    const active = vscode.window.activeTextEditor;
+    // Reading may go on in a comparison; a new tab would leave it.
+    const editor =
+      active?.document.uri.toString() === uri.toString()
+        ? active
+        : await vscode.window.showTextDocument(uri, { viewColumn, preview: true });
+    const range = this.rangeOf(block);
+    if (!range) return editor;
+    const change = Math.max(block.lines.filter((line) => line.kind !== 'removed').findIndex((line) => line.kind === 'added'), 0);
+    const line = Math.min(range.start.line + change, range.end.line);
+    editor.selection = new vscode.Selection(line, 0, line, 0);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    return editor;
+  }
+
+  /** Goes to the block before or after the cursor, continuing in the next file. */
+  async step(by: 1 | -1, from?: unknown): Promise<void> {
+    const session = this.#session();
+    const editor = vscode.window.activeTextEditor;
+    if (!session || !editor) return;
+    const placed = this.placed(editor.document);
+    // The arrows above a block are about that block, wherever the cursor is.
+    const line = placed.find(({ block }) => block.id === from)?.start ?? editor.selection.active.line;
+    const next =
+      by === 1
+        ? placed.find(({ start }) => start > line)
+        : placed.findLast(({ start, count }) => start + Math.max(count, 1) <= line);
+    if (next) {
+      await this.open(next.block);
+      return;
+    }
+    const files = listedPaths(session)
+      .map((name) => session.findFile(name))
+      .filter((file) => file !== undefined)
+      .filter((file) => fitsEditor(file) && file.blocks.some((block) => block.kind === 'code'));
+    const index = files.findIndex((file) => file.path === this.fileOf(editor.document.uri)?.path);
+    const blocks = files[index + by]?.blocks.filter((block) => block.kind === 'code');
+    const target = by === 1 ? blocks?.[0] : blocks?.at(-1);
+    if (target) await this.open(target);
+    else void vscode.window.setStatusBarMessage(by === 1 ? 'This is the last block.' : 'This is the first block.', 3000);
+  }
+
+  /** The whole file next to its old version, at the given block. */
+  async compare(block: Block): Promise<void> {
+    const file = this.#session()?.findFile(block.path);
+    if (!file || file.status === 'added') return;
+    const name = file.oldPath ?? file.path;
+    const before = vscode.Uri.from({ scheme: BASE_SCHEME, path: `/${name}`, query: file.oldBlob });
+    const range = this.rangeOf(block);
+    await vscode.commands.executeCommand(
+      'vscode.diff', before, this.uriOf(file.path), `${path.posix.basename(file.path)} (Old ↔ Current)`,
+      { preview: true, ...(range && { selection: new vscode.Range(range.start, range.start) }) },
+    );
+  }
+
+  setWriting(writing: Writing | null): void {
+    if (this.#writing === null && writing === null) return;
+    this.#writing = writing;
+    this.update();
+  }
+
+  /**
+   * True for the block being rewritten. Once the unfinished version is on disk, as with
+   * auto save, it is in the list as another block, so the place counts too.
+   */
+  isWriting(block: Block): boolean {
+    const writing = this.#writing;
+    if (!writing) return false;
+    if (writing.blockId === block.id) return true;
+    if (this.fileOf(writing.document.uri)?.path !== block.path) return false;
+    const item = this.placed(writing.document).find((placed) => placed.block.id === block.id);
+    return item !== undefined &&
+      item.start <= writing.range.end.line && item.start + Math.max(item.count, 1) > writing.range.start.line;
+  }
+
+  // --- What is drawn ---
+
+  update(): void {
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document.uri.scheme === 'file') this.#decorate(editor);
+    }
+    this.#lensesChanged.fire();
+    this.#updateContext();
+  }
+
+  #updateContext(): void {
+    const editor = vscode.window.activeTextEditor;
+    const inReview = editor !== undefined && this.fileOf(editor.document.uri) !== undefined;
+    void vscode.commands.executeCommand('setContext', 'racoon.inReview', inReview);
+    this.#updateStatus();
+  }
+
+  /** Tells where the cursor is among the blocks of the file and among the files. */
+  #updateStatus(): void {
+    const session = this.#session();
+    const editor = vscode.window.activeTextEditor;
+    const file = editor && this.fileOf(editor.document.uri);
+    const { previous, position, next, send } = this.#bar;
+    if (!session || !file) {
+      for (const item of Object.values(this.#bar)) item.hide();
+      return;
+    }
+    const files = listedPaths(session);
+    const writing = file.blocks.find((item) => this.isWriting(item));
+    const block = writing ?? this.blockAt(editor.document, editor.selection.active.line);
+    const { done, total } = session.progress([...file.blocks]);
+    const place = block ? `Block ${this.#position(file, block)}` : `${total} ${total === 1 ? 'block' : 'blocks'}`;
+    position.text = `${place} · File ${files.indexOf(file.path) + 1}/${files.length}`;
+    position.tooltip = [
+      block && `${titleOf(block)}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
+      `${done} of ${total} OK in this file`,
+      'Click to choose a block',
+    ].filter(Boolean).join('\n');
+    const drafts = session.drafts.length;
+    send.text = `$(send) Send ${drafts}`;
+    send.tooltip = `Review and send ${drafts === 1 ? '1 draft' : `${drafts} drafts`}`;
+    for (const item of [previous, position, next]) item.show();
+    if (drafts > 0) send.show();
+    else send.hide();
+    this.#reading(block ?? null, file);
+  }
+
+  #position(file: FileChange, block: Block): string {
+    return `${file.blocks.findIndex((other) => other.id === block.id) + 1}/${file.blocks.length}`;
+  }
+
+  #decorate(editor: vscode.TextEditor): void {
+    const session = this.#session();
+    const blocks: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
+    const added: vscode.Range[] = [];
+    const removed: vscode.DecorationOptions[] = [];
+    for (const item of this.placed(editor.document)) {
+      const { block, start, count } = item;
+      if (this.isWriting(block)) continue;
+      const status = session!.status(block);
+      blocks[status].push(this.#range(item));
+      if (status === 'ok') continue;
+      const current = block.lines.filter((line) => line.kind !== 'removed');
+      current.forEach((line, index) => {
+        if (line.kind === 'added') added.push(new vscode.Range(start + index, 0, start + index, 0));
+      });
+      for (const run of removedRuns(block)) {
+        const line = Math.min(start + Math.min(run.offset, Math.max(count - 1, 0)), editor.document.lineCount - 1);
+        const hover = new vscode.MarkdownString('Old code');
+        hover.appendCodeblock(run.lines.join('\n'), editor.document.languageId);
+        const only = run.lines[0]!.trim();
+        const text = run.lines.length === 1 && only !== '' && only.length <= 100
+          ? `− ${only}`
+          : `− ${run.lines.length} old ${run.lines.length === 1 ? 'line' : 'lines'}`;
+        removed.push({
+          range: editor.document.lineAt(line).range,
+          hoverMessage: hover,
+          renderOptions: {
+            after: {
+              contentText: text,
+              margin: '0 0 0 3em',
+              color: new vscode.ThemeColor('gitDecoration.deletedResourceForeground'),
+            },
+          },
+        });
+      }
+    }
+    for (const [status, ranges] of Object.entries(blocks)) {
+      editor.setDecorations(this.#blockStyles[status as BlockStatus], ranges);
+    }
+    editor.setDecorations(this.#addedStyle, added);
+    editor.setDecorations(this.#removedStyle, removed);
+  }
+
+  #lenses(document: vscode.TextDocument): vscode.CodeLens[] {
+    const session = this.#session();
+    const file = this.fileOf(document.uri);
+    if (!session || !file) return [];
+    const lens = (range: vscode.Range, title: string, command = '', ...args: unknown[]) =>
+      new vscode.CodeLens(range, { title, command, arguments: args });
+    const lenses: vscode.CodeLens[] = [];
+    const arrows = (range: vscode.Range, id: string) => [
+      new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block', command: 'racoon.previousBlock', arguments: [id] }),
+      new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block', command: 'racoon.nextBlock', arguments: [id] }),
+    ];
+    const starts = new Set(this.placed(document).map((item) => item.start));
+    for (const item of this.placed(document)) {
+      const { block } = item;
+      if (this.isWriting(block)) continue;
+      const status = session.status(block);
+      const start = new vscode.Range(item.start, 0, item.start, 0);
+      const own = session.ownOf(block);
+      const state = [
+        this.#position(file, block), own && 'Edited by you', status !== 'needs_review' && STATUS[status].text,
+      ].filter(Boolean).join(' · ');
+      lenses.push(...arrows(start, block.id), lens(start, state));
+      const end = item.start + item.count;
+      if (item.count > LONG && end < document.lineCount && !starts.has(end)) {
+        // The top is out of sight by the time a long block has been read.
+        const below = new vscode.Range(end, 0, end, 0);
+        lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'OK', 'racoon.block.ok', block.id)]));
+      }
+      // What is done stays quiet; the shortcuts and the context menu still work.
+      if (status === 'ok') {
+        lenses.push(lens(start, 'Undo', 'racoon.block.undo', block.id));
+        continue;
+      }
+      const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
+      const commented = drafts.some((thread) => thread.comment.trim() !== '');
+      const proposed = drafts.some((thread) => thread.code !== undefined);
+      // Short, and always in the same place: the row starts at the indentation of the code.
+      lenses.push(
+        lens(start, 'OK', 'racoon.block.ok', block.id),
+        lens(start, commented ? 'Edit Comment' : 'Comment', 'racoon.block.comment', block.id),
+        ...(file.editable ? [lens(start, proposed ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
+        ...(own?.edit ? [lens(start, 'Undo Edit', 'racoon.block.undo', block.id)] : []),
+      );
+    }
+    return lenses;
+  }
+}

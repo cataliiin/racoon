@@ -1,7 +1,7 @@
 {
   "name": "racoon",
   "displayName": "Racoon",
-  "description": "Verifică bloc cu bloc codul scris de un agent AI.",
+  "description": "Review the code written by an AI agent, block by block.",
   "version": "0.0.1",
   "private": true,
   "publisher": "racoon-dev",
@@ -14,12 +14,14 @@
   "main": "./dist/extension.js",
   "files": [
     "dist/extension.js",
+    "dist/webview.js",
+    "dist/webview.css",
     "media"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "Racoon rulează Git în proiect, deci are nevoie de un workspace de încredere."
+      "description": "Racoon runs Git in the project, so it needs a trusted workspace."
     },
     "virtualWorkspaces": false
   },
@@ -37,7 +39,7 @@
       "racoon": [
         {
           "id": "racoon.changes",
-          "name": "Modificări",
+          "name": "Changes",
           "contextualTitle": "Racoon"
         }
       ]
@@ -45,17 +47,695 @@
     "viewsWelcome": [
       {
         "view": "racoon.changes",
-        "contents": "Racoon nu citește încă modificările din proiect. Lista de fișiere și blocuri vine în etapa 1."
+        "when": "racoon.state == none",
+        "contents": "Racoon reviews the changes in a Git project. Open a folder that has a Git repository.\n[Open Folder](command:vscode.openFolder)\n[Look Again](command:racoon.refresh)"
+      },
+      {
+        "view": "racoon.changes",
+        "when": "racoon.state == ready && racoon.empty",
+        "contents": "Nothing to review. When the agent changes the project, the blocks show up here on their own.\nHas the agent already committed? Choose where the review starts from.\n[Review Recent Commits](command:racoon.pickScope)"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "racoon.review",
+        "title": "Review Next Block",
+        "category": "Racoon",
+        "icon": "$(play)"
+      },
+      {
+        "command": "racoon.send",
+        "title": "Copy Message and Mark as Sent",
+        "category": "Racoon",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "racoon.recap",
+        "title": "Review and Send",
+        "category": "Racoon",
+        "icon": "$(send)"
+      },
+      {
+        "command": "racoon.pickScope",
+        "title": "Review From…",
+        "category": "Racoon",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "racoon.showEscaped",
+        "title": "Show Unverified Committed Blocks",
+        "category": "Racoon",
+        "icon": "$(warning)"
+      },
+      {
+        "command": "racoon.refresh",
+        "title": "Refresh List",
+        "category": "Racoon",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "racoon.withdraw",
+        "title": "Undo",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.open",
+        "title": "Open Block",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.useEditor",
+        "title": "Review in the Editor",
+        "category": "Racoon",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "racoon.usePanel",
+        "title": "Review in the Racoon Panel",
+        "category": "Racoon",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "racoon.nextBlock",
+        "title": "Go to Next Block",
+        "category": "Racoon",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "racoon.previousBlock",
+        "title": "Go to Previous Block",
+        "category": "Racoon",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "racoon.block.ok",
+        "title": "OK, Go to Next Block",
+        "category": "Racoon",
+        "icon": "$(check)"
+      },
+      {
+        "command": "racoon.block.undo",
+        "title": "Undo OK or Edit of This Block",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.block.comment",
+        "title": "Comment on Block",
+        "category": "Racoon",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "racoon.block.propose",
+        "title": "Propose Code for Block",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.block.compare",
+        "title": "Compare With Old Version",
+        "category": "Racoon",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "racoon.commentFile",
+        "title": "Comment on File",
+        "category": "Racoon",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "racoon.comment.create",
+        "title": "Save Draft",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.comment.save",
+        "title": "Save Draft",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.comment.cancel",
+        "title": "Cancel",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.comment.edit",
+        "title": "Edit",
+        "category": "Racoon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "racoon.comment.delete",
+        "title": "Delete",
+        "category": "Racoon",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "racoon.comment.resend",
+        "title": "Send Again",
+        "category": "Racoon",
+        "icon": "$(redo)"
+      },
+      {
+        "command": "racoon.comment.editCode",
+        "title": "Edit Code",
+        "category": "Racoon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "racoon.comment.apply",
+        "title": "Write to File",
+        "category": "Racoon",
+        "icon": "$(check)"
+      },
+      {
+        "command": "racoon.comment.removeCode",
+        "title": "Remove Code",
+        "category": "Racoon",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "racoon.comment.dismiss",
+        "title": "Dismiss",
+        "category": "Racoon",
+        "icon": "$(close)"
+      },
+      {
+        "command": "racoon.write.propose",
+        "title": "Propose Your Version to the Agent",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.write.sketch",
+        "title": "Propose Your Version as a Sketch",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.write.file",
+        "title": "Write Your Version to the File",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.write.cancel",
+        "title": "Cancel Your Version",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.comment.mode",
+        "title": "Switch Between Exact and Sketch",
+        "category": "Racoon",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "racoon.goToBlock",
+        "title": "Go to Block…",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.list.ok",
+        "title": "OK",
+        "category": "Racoon",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "racoon.list.undo",
+        "title": "Undo OK",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.list.okGenerated",
+        "title": "OK All Generated Files",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.list.openFile",
+        "title": "Open File",
+        "category": "Racoon",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "racoon.viewAsTree",
+        "title": "View as Tree",
+        "category": "Racoon",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "racoon.viewAsList",
+        "title": "View as List",
+        "category": "Racoon",
+        "icon": "$(list-flat)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "racoon.review",
+          "when": "view == racoon.changes && racoon.state == ready && !racoon.empty",
+          "group": "navigation@1"
+        },
+        {
+          "command": "racoon.recap",
+          "when": "view == racoon.changes && racoon.hasDrafts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "racoon.pickScope",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "navigation@3"
+        },
+        {
+          "command": "racoon.showEscaped",
+          "when": "view == racoon.changes && racoon.hasEscaped",
+          "group": "navigation@0"
+        },
+        {
+          "command": "racoon.refresh",
+          "when": "view == racoon.changes",
+          "group": "1_list"
+        },
+        {
+          "command": "racoon.recap",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "1_list"
+        },
+        {
+          "command": "racoon.useEditor",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.surface != editor",
+          "group": "navigation@4"
+        },
+        {
+          "command": "racoon.usePanel",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.surface == editor",
+          "group": "navigation@4"
+        },
+        {
+          "command": "racoon.viewAsTree",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.layout != tree",
+          "group": "navigation@5"
+        },
+        {
+          "command": "racoon.viewAsList",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.layout == tree",
+          "group": "navigation@5"
+        },
+        {
+          "command": "racoon.list.okGenerated",
+          "when": "view == racoon.changes && racoon.hasGenerated",
+          "group": "2_bulk"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "racoon.commentFile",
+          "when": "view == racoon.changes && viewItem =~ /^file(\\.done)?$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.list.ok",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "racoon.withdraw",
+          "when": "view == racoon.changes && viewItem == block.ok",
+          "group": "inline@2"
+        },
+        {
+          "command": "racoon.list.ok",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder|block\\.open)$/",
+          "group": "1_ok@1"
+        },
+        {
+          "command": "racoon.list.undo",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder)(\\.done)?$|^block\\.ok$/",
+          "group": "1_ok@2"
+        },
+        {
+          "command": "racoon.commentFile",
+          "when": "view == racoon.changes && viewItem =~ /^file(\\.done)?$/",
+          "group": "2_file@1"
+        },
+        {
+          "command": "racoon.list.openFile",
+          "when": "view == racoon.changes && viewItem =~ /^file(\\.done)?$/",
+          "group": "2_file@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "racoon.withdraw",
+          "when": "false"
+        },
+        {
+          "command": "racoon.open",
+          "when": "false"
+        },
+        {
+          "command": "racoon.showEscaped",
+          "when": "racoon.hasEscaped"
+        },
+        {
+          "command": "racoon.block.undo",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.create",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.save",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.cancel",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.edit",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.delete",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.resend",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.editCode",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.apply",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.removeCode",
+          "when": "false"
+        },
+        {
+          "command": "racoon.comment.dismiss",
+          "when": "false"
+        },
+        {
+          "command": "racoon.block.ok",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.block.comment",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.block.propose",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.block.compare",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.nextBlock",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.previousBlock",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.commentFile",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.write.propose",
+          "when": "racoon.writing"
+        },
+        {
+          "command": "racoon.write.sketch",
+          "when": "racoon.writing"
+        },
+        {
+          "command": "racoon.write.file",
+          "when": "racoon.writing"
+        },
+        {
+          "command": "racoon.write.cancel",
+          "when": "racoon.writing"
+        },
+        {
+          "command": "racoon.comment.mode",
+          "when": "false"
+        },
+        {
+          "command": "racoon.goToBlock",
+          "when": "racoon.state == ready && !racoon.empty"
+        },
+        {
+          "command": "racoon.list.ok",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.undo",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.openFile",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.okGenerated",
+          "when": "racoon.hasGenerated"
+        },
+        {
+          "command": "racoon.viewAsTree",
+          "when": "racoon.layout != tree"
+        },
+        {
+          "command": "racoon.viewAsList",
+          "when": "racoon.layout == tree"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "racoon.previousBlock",
+          "when": "racoon.inReview && resourceScheme == file && activeEditor != workbench.editors.textDiffEditor",
+          "group": "navigation@-10"
+        },
+        {
+          "command": "racoon.nextBlock",
+          "when": "racoon.inReview && resourceScheme == file && activeEditor != workbench.editors.textDiffEditor",
+          "group": "navigation@-9"
+        },
+        {
+          "command": "racoon.block.compare",
+          "when": "racoon.inReview && resourceScheme == file && activeEditor != workbench.editors.textDiffEditor",
+          "group": "navigation@-8"
+        },
+        {
+          "command": "racoon.commentFile",
+          "when": "racoon.inReview && resourceScheme == file",
+          "group": "navigation@-7"
+        },
+        {
+          "command": "racoon.usePanel",
+          "when": "racoon.inReview && resourceScheme == file",
+          "group": "navigation@-6"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "racoon.editor",
+          "when": "racoon.inReview && resourceScheme == file",
+          "group": "1_modification@9"
+        }
+      ],
+      "racoon.editor": [
+        {
+          "command": "racoon.block.ok",
+          "group": "1_block@1"
+        },
+        {
+          "command": "racoon.block.comment",
+          "group": "1_block@2"
+        },
+        {
+          "command": "racoon.block.propose",
+          "group": "1_block@3"
+        },
+        {
+          "command": "racoon.block.compare",
+          "group": "1_block@4"
+        },
+        {
+          "command": "racoon.nextBlock",
+          "group": "2_go@2"
+        },
+        {
+          "command": "racoon.previousBlock",
+          "group": "2_go@1"
+        },
+        {
+          "command": "racoon.commentFile",
+          "group": "3_file@1"
+        },
+        {
+          "command": "racoon.usePanel",
+          "group": "3_file@2"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "racoon.comment.create",
+          "when": "commentController == racoon && commentThreadIsEmpty",
+          "group": "inline@1"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "racoon.comment.resend",
+          "when": "commentController == racoon && commentThread == sent",
+          "group": "navigation@1"
+        },
+        {
+          "command": "racoon.comment.dismiss",
+          "when": "commentController == racoon && commentThread == sent",
+          "group": "navigation@2"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "racoon.comment.edit",
+          "when": "commentController == racoon && comment == draft",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.comment.delete",
+          "when": "commentController == racoon && comment == draft",
+          "group": "inline@2"
+        },
+        {
+          "command": "racoon.comment.editCode",
+          "when": "commentController == racoon && comment == code",
+          "group": "inline@3"
+        },
+        {
+          "command": "racoon.comment.apply",
+          "when": "commentController == racoon && comment == code",
+          "group": "inline@4"
+        },
+        {
+          "command": "racoon.comment.removeCode",
+          "when": "commentController == racoon && comment == code",
+          "group": "inline@5"
+        },
+        {
+          "command": "racoon.comment.mode",
+          "when": "commentController == racoon && comment == code",
+          "group": "inline@4"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "racoon.comment.save",
+          "when": "commentController == racoon && comment == draft",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.comment.cancel",
+          "when": "commentController == racoon && comment == draft",
+          "group": "inline@2"
+        }
+      ]
+    },
+    "colors": [
+      {
+        "id": "racoon.blockBackground",
+        "description": "Background of the blocks that are not verified yet.",
+        "defaults": {
+          "dark": "#ffffff0a",
+          "light": "#0000000a",
+          "highContrast": "#00000000",
+          "highContrastLight": "#00000000"
+        }
+      },
+      {
+        "id": "racoon.editBackground",
+        "description": "Background of the block you are writing your own version of.",
+        "defaults": {
+          "dark": "#d1861620",
+          "light": "#d1861618",
+          "highContrast": "#00000000",
+          "highContrastLight": "#00000000"
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "racoon.block.ok",
+        "key": "alt+a",
+        "mac": "ctrl+alt+a",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.block.comment",
+        "key": "alt+c",
+        "mac": "ctrl+alt+c",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.block.propose",
+        "key": "alt+p",
+        "mac": "ctrl+alt+p",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.block.compare",
+        "key": "alt+o",
+        "mac": "ctrl+alt+o",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.nextBlock",
+        "key": "alt+k",
+        "mac": "ctrl+alt+k",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.previousBlock",
+        "key": "alt+j",
+        "mac": "ctrl+alt+j",
+        "when": "editorTextFocus && racoon.inReview"
+      },
+      {
+        "command": "racoon.write.propose",
+        "key": "alt+enter",
+        "when": "editorTextFocus && racoon.writing"
+      },
+      {
+        "command": "racoon.list.ok",
+        "key": "alt+a",
+        "mac": "ctrl+alt+a",
+        "when": "focusedView == racoon.changes"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "racoon.editor",
+        "label": "Racoon"
+      }
+    ],
+    "configurationDefaults": {
+      "comments.openView": "never"
+    }
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/webview",
     "test": "node --test \"test/unit/**/*.test.ts\" \"test/integration/**/*.test.ts\"",
     "test:e2e": "node scripts/build.mjs --e2e && node scripts/e2e.mjs",
     "package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
-    "vscode:prepublish": "npm run typecheck && npm run build"
+    "vscode:prepublish": "npm run typecheck && npm run build",
+    "ui": "node scripts/build.mjs && node test/ui/serve.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

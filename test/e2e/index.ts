@@ -1,29 +1,333 @@
+import { proposalLines } from '../../src/session/viewModel.ts';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import type { RacoonApi } from '../../src/extension/extension.ts';
 
-const tests: Record<string, () => Promise<void>> = {
-  'opening the view activates the extension and shows an empty list': async () => {
+async function until(condition: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!condition()) {
+    assert.ok(Date.now() < deadline, `timed out waiting until ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const root = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+const order = path.join(root, 'order.ts');
+let api: RacoonApi;
+
+function statuses(): string[] {
+  const session = api.session()!;
+  return session.snapshot.files.flatMap((file) =>
+    file.blocks.map((block) => `${block.label}:${session.status(block)}`),
+  );
+}
+
+function blockId(label: string): string {
+  return api.session()!.snapshot.files.flatMap((file) => file.blocks).find((b) => b.label === label)!.id;
+}
+
+/** A returned text is the reason why the test was skipped. */
+const tests: Record<string, () => Promise<string | void>> = {
+  'the list shows every change, new files included': async () => {
     const extension = vscode.extensions.getExtension<RacoonApi>('racoon-dev.racoon');
     assert.ok(extension, 'extension not found');
-
     await vscode.commands.executeCommand('racoon.changes.focus');
-    const deadline = Date.now() + 10_000;
-    while (!(extension.isActive && extension.exports.changesView.visible)) {
-      assert.ok(Date.now() < deadline, 'the view did not become visible');
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    await until(() => extension.isActive, 'the extension is active');
+    api = extension.exports;
+    await api.started;
+    await until(() => api.changesView.visible, 'the list is visible');
+    assert.deepEqual(statuses(), [
+      'calcTotal():needs_review', 'saveOrder():needs_review', 'validate():needs_review',
+    ]);
+    assert.equal(api.changesView.badge?.value, 3);
+  },
+
+  'the review page loads under its content security policy': async () => {
+    await vscode.commands.executeCommand('racoon.review');
+    await until(() => api.panel.ready, 'the page script has started');
+  },
+
+  'after OK, an edit on disk brings back only the changed block': async () => {
+    const session = api.session()!;
+    session.approve(blockId('calcTotal()'));
+    session.approve(blockId('saveOrder()'));
+    const [first, second] = readFileSync(order, 'utf8').split('export function saveOrder');
+    writeFileSync(order, `${first}export function saveOrder${second!.replace('changed', 'agent')}`);
+    await until(() => statuses()[1] === 'saveOrder():needs_review', 'the edit is noticed');
+    assert.deepEqual(statuses(), ['calcTotal():ok', 'saveOrder():needs_review', 'validate():needs_review']);
+  },
+
+  'in the editor, blocks have actions and OK goes to the next one': async () => {
+    const session = api.session()!;
+    await vscode.commands.executeCommand('racoon.useEditor');
+    const active = () => vscode.window.activeTextEditor;
+    await until(() => active()?.document.uri.fsPath.endsWith('order.ts') ?? false, 'the file is open');
+    await vscode.commands.executeCommand('racoon.block.undo', blockId('calcTotal()'));
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+      'vscode.executeCodeLensProvider', active()!.document.uri,
+    );
+    const titles = lenses.map((lens) => lens.command!.title);
+    assert.deepEqual(titles, [
+      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code',
+      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code',
+    ]);
+    // The arrows start from their block, not from the cursor.
+    active()!.selection = new vscode.Selection(5, 0, 5, 0);
+    await vscode.commands.executeCommand('racoon.previousBlock', blockId('saveOrder()'));
+    assert.equal(api.editors.target(undefined)?.label, 'calcTotal()');
+    active()!.selection = new vscode.Selection(0, 0, 0, 0);
+    await vscode.commands.executeCommand('racoon.nextBlock', blockId('calcTotal()'));
+    assert.equal(api.editors.target(undefined)?.label, 'saveOrder()');
+    active()!.selection = new vscode.Selection(1, 0, 1, 0);
+    await vscode.commands.executeCommand('racoon.block.ok');
+    assert.equal(session.status(session.findBlock(blockId('calcTotal()'))!), 'ok');
+    assert.equal(api.editors.target(undefined)?.label, 'saveOrder()', 'the cursor is in the next block');
+    await vscode.commands.executeCommand('racoon.nextBlock');
+    assert.ok(active()!.document.uri.fsPath.endsWith('validate.ts'), 'goes on in the next file');
+    await vscode.commands.executeCommand('racoon.previousBlock');
+    assert.equal(api.editors.target(undefined)?.label, 'saveOrder()');
+  },
+
+  'the list highlights the block being read': async () => {
+    const selected = () => {
+      const [node] = api.changesView.selection;
+      return node?.kind === 'block' ? node.block.label : node?.path;
+    };
+    await vscode.commands.executeCommand('racoon.changes.focus');
+    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+    await until(() => selected() === 'saveOrder()', 'the block at the cursor is selected');
+    await vscode.commands.executeCommand('racoon.previousBlock');
+    await until(() => selected() === 'calcTotal()', 'it follows the shortcuts');
+    assert.equal(vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('order.ts'), true, 'the editor keeps the focus');
+    await api.panel.open('validate.ts', blockId('validate()'));
+    await until(() => selected() === 'validate()', 'it follows the panel too');
+    await vscode.window.showTextDocument(vscode.Uri.file(order));
+    await until(() => selected() === 'calcTotal()', 'and the editor again');
+    await vscode.commands.executeCommand('racoon.nextBlock');
+  },
+
+  'a whole file is marked OK from the list, and back': async () => {
+    const session = api.session()!;
+    const before = statuses();
+    const row = { kind: 'file', path: 'order.ts' };
+    await vscode.commands.executeCommand('racoon.list.ok', row);
+    assert.deepEqual(statuses().slice(0, 2), ['calcTotal():ok', 'saveOrder():ok']);
+    assert.equal(statuses()[2], before[2], 'other files are left alone');
+    await vscode.commands.executeCommand('racoon.list.undo', row);
+    assert.deepEqual(statuses().slice(0, 2), ['calcTotal():needs_review', 'saveOrder():needs_review']);
+    if (before[0]!.endsWith(':ok')) session.approve(blockId('calcTotal()'));
+    assert.deepEqual(statuses(), before);
+  },
+
+  'comments written in the editor become drafts': async () => {
+    const session = api.session()!;
+    let closed = 0;
+    const write = (range: vscode.Range | undefined, text: string) =>
+      vscode.commands.executeCommand('racoon.comment.create', {
+        thread: { uri: vscode.Uri.file(order), range, dispose: () => closed++ }, text,
+      });
+    const range = api.editors.rangeOf(session.findBlock(blockId('saveOrder()'))!)!;
+    await write(range, 'on the block');
+    await write(undefined, 'on the file');
+    assert.equal(closed, 2, 'the boxes were replaced by saved drafts');
+    assert.deepEqual(session.drafts.map((draft) => [draft.track.kind, draft.comment]), [
+      ['code', 'on the block'], ['file', 'on the file'],
+    ]);
+    // Between the blocks there is nothing to comment on; the text must stay.
+    await write(new vscode.Range(200, 0, 200, 0), 'nowhere');
+    assert.equal(closed, 2);
+    for (const draft of session.drafts) session.discard(draft.id);
+  },
+
+  'a version is written in the real file, with IntelliSense, and proposed': async () => {
+    const session = api.session()!;
+    const before = readFileSync(order, 'utf8');
+    await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
+    const editor = vscode.window.activeTextEditor!;
+    const { document } = editor;
+    assert.equal(document.uri.fsPath.toLowerCase(), order.toLowerCase());
+    const line = document.getText().split(/\r?\n/).findIndex((text) => text.includes('agent('));
+    await editor.edit((edit) => edit.replace(document.lineAt(line).range, '  Math.'));
+    // Asked through the same door as the suggestion list.
+    let labels: string[] = [];
+    const deadline = Date.now() + 15_000;
+    while (!labels.includes('floor') && Date.now() < deadline) {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        'vscode.executeCompletionItemProvider', document.uri, document.lineAt(line).range.end,
+      );
+      labels = list.items.map((item) => (typeof item.label === 'string' ? item.label : item.label.label));
     }
+    assert.ok(labels.includes('floor'), 'TypeScript completes the new code');
+
+    await editor.edit((edit) => {
+      edit.replace(document.lineAt(line).range, '  Math.floor(1);');
+      edit.insert(new vscode.Position(0, 0), "import x from 'x';\n");
+    });
+    await vscode.commands.executeCommand('racoon.write.propose');
+    assert.equal(readFileSync(order, 'utf8'), before, 'the file on disk was never touched');
+    assert.equal(document.isDirty, false);
+    assert.equal(document.getText().replaceAll('\r', ''), before.replaceAll('\r', ''), 'the editor is back too');
+    const [draft] = session.drafts;
+    assert.match(draft?.code ?? '', /Math\.floor\(1\);/);
+    assert.doesNotMatch(draft?.code ?? '', /import/);
+    assert.deepEqual(draft?.outside, [{ line: 1, removed: [], added: ["import x from 'x';"] }]);
+
+    const shown = JSON.stringify(proposalLines(draft!, 1)!.map((line) => line.kind));
+    assert.match(shown, /"removed","added"/, 'the proposal shows as a change');
+
+    // Taking it up again brings everything back; cancelling an unchanged one is quiet.
+    await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
+    assert.match(document.getText(), /^import x[\s\S]*Math\.floor/);
+    await vscode.commands.executeCommand('racoon.write.sketch');
+    assert.equal(session.drafts[0]?.mode, 'sketch');
+    assert.equal(session.drafts[0]?.outside?.length, 1);
+    session.discard(session.drafts[0]!.id);
+  },
+
+  'with auto save on, proposing still puts the file back': async () => {
+    const session = api.session()!;
+    const before = readFileSync(order, 'utf8');
+    const files = vscode.workspace.getConfiguration('files');
+    await files.update('autoSave', 'afterDelay', vscode.ConfigurationTarget.Global);
+    await files.update('autoSaveDelay', 200, vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
+      const editor = vscode.window.activeTextEditor!;
+      await editor.edit((edit) => edit.insert(editor.selection.active, '  autosaved();\n'));
+      await until(() => readFileSync(order, 'utf8').includes('autosaved'), 'the file is saved by itself');
+      assert.equal(api.edits.active, true, 'an automatic save decides nothing');
+      // The unfinished version is now a block of its own in the list.
+      await session.refresh();
+      const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', editor.document.uri);
+      const own = lenses.filter((lens) => lens.command!.title !== '').map((lens) => lens.command!.title);
+      assert.equal(own.filter((title) => title === 'Propose to Agent').length, 1);
+      assert.equal(own.filter((title) => title === 'Propose Code').length, 0, own.join(' | '));
+      const unread = statuses();
+      await vscode.commands.executeCommand('racoon.block.ok');
+      assert.deepEqual(statuses(), unread, 'an unfinished version cannot be approved');
+      await vscode.commands.executeCommand('racoon.block.propose');
+      assert.equal(api.edits.active, true);
+      await vscode.commands.executeCommand('racoon.write.propose');
+      assert.match(session.drafts[0]?.code ?? '', /autosaved/);
+      assert.equal(readFileSync(order, 'utf8'), before);
+      assert.equal(session.blockOf(session.drafts[0]!)?.label, 'saveOrder()');
+      assert.equal(session.changedSince(session.drafts[0]!), false);
+
+      // And once more, on top of the draft.
+      await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
+      await until(() => readFileSync(order, 'utf8').includes('autosaved'), 'the draft is back in the file');
+      await session.refresh();
+      const again = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', editor.document.uri);
+      assert.equal(again.filter((lens) => lens.command!.title === 'Edit Code' || lens.command!.title === 'Propose Code').length, 0);
+      await vscode.commands.executeCommand('racoon.write.propose');
+      assert.equal(session.drafts.length, 1);
+      assert.match(session.drafts[0]?.code ?? '', /autosaved/);
+      assert.equal(readFileSync(order, 'utf8'), before);
+    } finally {
+      await files.update('autoSave', undefined, vscode.ConfigurationTarget.Global);
+      await files.update('autoSaveDelay', undefined, vscode.ConfigurationTarget.Global);
+    }
+    await session.refresh();
+    for (const draft of session.drafts) session.discard(draft.id);
+  },
+
+  'what the agent writes meanwhile is neither lost nor proposed': async () => {
+    const session = api.session()!;
+    const before = readFileSync(order, 'utf8');
+    await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
+    const editor = vscode.window.activeTextEditor!;
+    const agent = `${before}// agent\n`;
+    writeFileSync(order, agent);
+    await until(() => editor.document.getText().includes('// agent'), 'the editor shows the new file');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const line = editor.document.getText().split(/\r?\n/).findIndex((text) => text.includes('agent('));
+    await editor.edit((edit) => edit.insert(new vscode.Position(line, 0), '  mine();\n'));
+    await session.refresh();
+    await vscode.commands.executeCommand('racoon.write.propose');
+    assert.equal(readFileSync(order, 'utf8'), agent);
+    assert.match(session.drafts[0]?.code ?? '', /mine\(\);\n  agent\(/);
+    assert.deepEqual(session.drafts[0]?.outside, []);
+    session.discard(session.drafts[0]!.id);
+    writeFileSync(order, before);
+    await until(() => editor.document.getText().replaceAll('\r', '') === before.replaceAll('\r', ''), 'the file is back');
+    await session.refresh();
+  },
+
+  'a version can be saved directly, and commented on': async () => {
+    const session = api.session()!;
+    const validate = path.join(root, 'validate.ts');
+    session.saveComment(blockId('validate()'), 'use it everywhere');
+    await vscode.commands.executeCommand('racoon.block.propose', blockId('validate()'));
+    const { document } = vscode.window.activeTextEditor!;
+    const start = document.positionAt(document.getText().indexOf('true'));
+    await vscode.window.activeTextEditor!.edit((edit) => edit.replace(new vscode.Range(start, start.translate(0, 4)), 'false'));
+    // The normal way to save, as with Ctrl+S.
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    await until(() => !api.edits.active && session.drafts[0]?.own === true, 'the version is taken over');
+    assert.match(readFileSync(validate, 'utf8'), /return false/);
+    assert.match(session.preview(), /I changed this code myself[\s\S]*return false[\s\S]*Comment: use it everywhere/);
+    session.discard(session.drafts[0]!.id);
+    assert.equal(statuses()[2], 'validate():ok');
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
+    assert.deepEqual(lenses.map((lens) => lens.command!.title), ['$(arrow-up)', '$(arrow-down)', '1/1 · Edited by you · OK', 'Undo']);
+    assert.equal(await session.undoEdit(session.ownOf(session.findBlock(blockId('validate()'))!)!), 'restored');
+    assert.match(readFileSync(validate, 'utf8'), /return true/);
+    assert.equal(statuses()[2], 'validate():needs_review');
+    await vscode.commands.executeCommand('racoon.usePanel');
+  },
+
+  'the message page loads and leaves out what is kept for later': async () => {
+    const session = api.session()!;
+    session.saveDraft(blockId('saveOrder()'), { comment: 'for later', mode: 'exact' });
+    const draft = session.drafts.find((thread) => thread.comment === 'for later')!;
+    await vscode.commands.executeCommand('racoon.recap');
+    await until(() => api.recap.ready, 'the message page asks for its content');
+    session.hold(draft.id, true);
+    assert.doesNotMatch(session.preview(), /for later/);
+    session.discard(draft.id);
+  },
+
+  'sending copies the drafts to the clipboard': async () => {
+    const session = api.session()!;
+    session.saveDraft(blockId('saveOrder()'), { comment: 'separă validarea', mode: 'exact' });
+    const clipboard = await vscode.env.clipboard.readText();
+    // Something other than text may be there; it could not be put back.
+    if (clipboard === '') return 'the clipboard holds something other than text';
+    try {
+      await vscode.commands.executeCommand('racoon.send');
+      const message = await vscode.env.clipboard.readText();
+      assert.match(message, /^order\.ts · saveOrder\(\)/);
+      assert.match(message, /Comment: separă validarea/);
+    } finally {
+      await vscode.env.clipboard.writeText(clipboard);
+    }
+    assert.equal(statuses()[1], 'saveOrder():sent');
+  },
+
+  'a commit is noticed and unread blocks are not lost': async () => {
+    const session = api.session()!;
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.deepEqual(git('status', '--short').trim().split(/\s*\n\s*/), ['M order.ts', '?? validate.ts']);
+    git('add', '-A');
+    git('commit', '-qm', 'agent');
+    await until(() => session.hasEscaped, 'the commit is noticed');
+    await vscode.commands.executeCommand('racoon.showEscaped');
+    assert.equal(session.scopeLabel, 'Last commit');
+    assert.equal(statuses()[0], 'calcTotal():ok');
+    assert.equal(statuses()[2], 'validate():needs_review');
   },
 };
 
 /** Entry point called by VS Code through --extensionTestsPath. */
 export async function run(): Promise<void> {
-  const results: { name: string; error?: string }[] = [];
+  const results: { name: string; error?: string; skipped?: string }[] = [];
   for (const [name, body] of Object.entries(tests)) {
     try {
-      await body();
-      results.push({ name });
+      const skipped = await body();
+      results.push({ name, ...(skipped && { skipped }) });
     } catch (error) {
       results.push({ name, error: error instanceof Error ? String(error.stack) : String(error) });
     }

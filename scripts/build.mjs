@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { copyFile, rm } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const common = {
@@ -16,8 +16,19 @@ await build({
   ...common,
   entryPoints: ['src/extension/extension.ts'],
   outfile: 'dist/extension.js',
+  minify: !process.argv.includes('--e2e'),
   sourcemap: true,
 });
+await build({
+  bundle: true,
+  entryPoints: { webview: 'src/webview/main.ts', recap: 'src/webview/recap.ts' },
+  outdir: 'dist',
+  platform: 'browser',
+  target: 'chrome128',
+  format: 'iife',
+  logLevel: 'info',
+});
+await copyFile('src/webview/style.css', 'dist/webview.css');
 
 if (process.argv.includes('--e2e')) {
   await build({
