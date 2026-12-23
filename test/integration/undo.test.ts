@@ -20,7 +20,7 @@ async function write(
 ): Promise<void> {
   const target = block(session, label);
   const code = change(currentCode(target).join('\n'));
-  session.saveDraft(target.id, { comment, code, mode: 'exact', outside });
+  session.saveDraft(target.id, { comment, code, outside });
   assert.equal(await session.apply(session.drafts[0]!.id), 'applied');
 }
 
@@ -98,7 +98,7 @@ test('an edit that brings back the old code can be undone too', async (t) => {
   const { project, session, agent } = await start(t);
   const target = block(session, 'one()');
   const code = currentCode(target).join('\n').replace('x(', 'step3(');
-  session.saveDraft(target.id, { comment: '', code, mode: 'exact' });
+  session.saveDraft(target.id, { comment: '', code });
   let own;
   await session.apply(session.drafts[0]!.id, (adopted) => {
     assert.equal(adopted.block, null);
@@ -115,7 +115,7 @@ test('a deleted block comes back, with CRLF', async (t) => {
   project.commit('start');
   project.write('a.txt', 'a\r\nB\r\nc');
   const session = await project.open();
-  session.saveDraft(blocks(session)[0]!.id, { comment: '', code: '', mode: 'exact' });
+  session.saveDraft(blocks(session)[0]!.id, { comment: '', code: '' });
   await session.apply(session.drafts[0]!.id);
   assert.equal(project.read('a.txt'), '');
   await session.undoEdit(session.ownOf(blocks(session)[0]!)!);

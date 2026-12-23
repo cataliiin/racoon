@@ -84,11 +84,9 @@ export class RecapPage {
         return message.option === 'keepNote'
           ? session.setForm({}, message.on)
           : session.setForm({ [message.option]: message.on });
-      case 'discard': return session.discard(message.threadId);
+      case 'discard': session.discard(message.threadId); return;
       case 'acknowledge': return session.acknowledge(message.threadId);
       case 'resend': return session.resend(message.threadId);
-      case 'switchMode': return session.switchMode(message.threadId);
-      case 'removeCode': return session.removeCode(message.threadId);
       case 'open': return thread && this.#actions.openThread(thread);
       case 'editCode': {
         const block = thread && session.blockOf(thread);

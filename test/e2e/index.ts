@@ -71,8 +71,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     );
     const titles = lenses.map((lens) => lens.command!.title);
     assert.deepEqual(titles, [
-      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code', 'Remove Agent’s Change',
-      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code', 'Remove Agent’s Change',
+      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code', 'Revert Change',
     ]);
     // The arrows start from their block, not from the cursor.
     active()!.selection = new vscode.Selection(5, 0, 5, 0);
@@ -152,7 +152,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const document = await vscode.workspace.openTextDocument(order);
     await until(() => document.getText() === readFileSync(order, 'utf8'), 'the editor shows the old code');
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
-    const undo = lenses.find((lens) => lens.command!.title === 'Bring Back Agent’s Change');
+    const undo = lenses.find((lens) => lens.command!.title === 'Bring Change Back');
     assert.ok(undo, lenses.map((lens) => lens.command!.title).join(' | '));
     // With the cursor there, the same as Alt+U.
     const editor = await vscode.window.showTextDocument(document);
@@ -248,10 +248,10 @@ const tests: Record<string, () => Promise<string | void>> = {
     // Taking it up again brings everything back; cancelling an unchanged one is quiet.
     await vscode.commands.executeCommand('racoon.block.propose', blockId('saveOrder()'));
     assert.match(document.getText(), /^import x[\s\S]*Math\.floor/);
-    await vscode.commands.executeCommand('racoon.write.sketch');
-    assert.equal(session.drafts[0]?.mode, 'sketch');
+    await vscode.commands.executeCommand('racoon.write.propose');
     assert.equal(session.drafts[0]?.outside?.length, 1);
-    session.discard(session.drafts[0]!.id);
+    await vscode.commands.executeCommand('racoon.block.deleteDraft', blockId('saveOrder()'));
+    assert.equal(session.drafts.length, 0);
   },
 
   'with auto save on, proposing still puts the file back': async () => {
@@ -348,7 +348,7 @@ const tests: Record<string, () => Promise<string | void>> = {
 
   'the message page loads and leaves out what is kept for later': async () => {
     const session = api.session()!;
-    session.saveDraft(blockId('saveOrder()'), { comment: 'for later', mode: 'exact' });
+    session.saveDraft(blockId('saveOrder()'), { comment: 'for later' });
     const draft = session.drafts.find((thread) => thread.comment === 'for later')!;
     await vscode.commands.executeCommand('racoon.recap');
     await until(() => api.recap.ready, 'the message page asks for its content');
@@ -359,7 +359,7 @@ const tests: Record<string, () => Promise<string | void>> = {
 
   'sending copies the drafts to the clipboard': async () => {
     const session = api.session()!;
-    session.saveDraft(blockId('saveOrder()'), { comment: 'separă validarea', mode: 'exact' });
+    session.saveDraft(blockId('saveOrder()'), { comment: 'separă validarea' });
     const clipboard = await vscode.env.clipboard.readText();
     // Something other than text may be there; it could not be put back.
     if (clipboard === '') return 'the clipboard holds something other than text';

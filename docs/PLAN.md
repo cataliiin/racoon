@@ -46,7 +46,8 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 | `Alt+A` | OK, apoi trece singur la următorul bloc de verificat, chiar în alt fișier |
 | `Alt+C` | Comentează |
 | `Alt+P` | Propune cod |
-| `Alt+X` | Scoate modificarea agentului |
+| `Alt+X` | Scoate modificarea |
+| `Alt+D` | Șterge ciorna |
 | `Alt+U` | Anulează ultima decizie |
 | `Alt+Enter`, `Ctrl+S`, `Alt+Q` | Pentru varianta ta: gata, scrie în fișier, renunță |
 | `Alt+Shift+J` / `Alt+Shift+K` | Fișierul anterior / următor |
@@ -129,7 +130,7 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 ## Etapa 3: codul propus
 
 - [x] Copie editabilă a blocului, fără să atingă fișierul real
-- [x] Trimitere ca „folosește-l exact așa” sau ca schiță, cu ori fără comentariu
+- [x] Trimitere cu ori fără comentariu; cât de liber e agentul se spune în comentariu
 - [x] „Aplică direct”: scrie în fișier și marchează blocul OK
 - [x] Dacă blocul s-a schimbat sau fișierul are modificări nesalvate în editor, avertizează și nu scrie
 
@@ -165,7 +166,7 @@ Diferență față de panou: textul dintr-o căsuță de comentariu din editor d
 ## Etapa 7: varianta ta de cod, în editorul real
 
 - [x] „Propose Code” deschide fișierul real, cu IntelliSense; modificarea rămâne nesalvată până decizi
-- [x] „Propose to Agent” sau „Propose as Sketch”: codul devine ciornă, iar fișierul revine cum era
+- [x] „Propose to Agent”: codul devine ciornă, iar fișierul revine cum era
 - [x] „Write to File” sau `Ctrl+S`: codul se scrie direct, iar blocul devine OK
 - [x] După scrierea directă, comentariul rămâne și se referă la blocul nou; mesajul spune că acel cod e scris de tine
 - [x] Modificările din afara blocului, de exemplu un import adăugat automat, pleacă împreună cu propunerea
@@ -223,7 +224,7 @@ Ordinea rămâne cea din proiect, iar textul final nu se editează în ecran: al
 
 ## Etapa 12: cod vechi înapoi și editare în panou
 
-- [x] „Remove agent’s change”, „Remove agent’s code” sau „Restore deleted code”, după tipul blocului; textul spune al cui cod dispare
+- [x] „Revert change”, fără să presupună cine a scris codul
 - [x] Scurtături pentru toți pașii, inclusiv „Undo” după ce ai trecut la blocul următor
 - [x] „Undo” pune modificarea la loc, cu ciorna ei, și după repornire sau după alte schimbări în fișier
 - [x] Mesajul îi spune agentului ce ai scos, ca să nu refacă

@@ -78,12 +78,12 @@ test('proposed code cannot break out of its fence', () => {
     oldStart: 1, oldCount: 1, newStart: 1, newCount: 1, inNewFile: false, code: ['x'], removed: [],
   };
   const message = composeMessage(
-    [{ thread: { id: '1', state: 'draft', comment: '', code: '````\nx', mode: 'sketch', origin: anchor, track: anchor }, block: null, own: false, anchor }],
+    [{ thread: { id: '1', state: 'draft', comment: '', code: '````\nx', origin: anchor, track: anchor }, block: null, own: false, anchor }],
     { base: '', files: [] },
     new Set(),
   );
   assert.match(message, /\n`````md\n````\nx\n`````\n/);
-  assert.match(message, /improve it/);
+  assert.match(message, /\*\*Proposed code:\*\*\n/);
 });
 
 test('similarity ignores indentation', () => {

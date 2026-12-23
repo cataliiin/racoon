@@ -138,8 +138,6 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       return target ? [{ ...message, lines: await colorsOf(session, target, message.code) }] : [];
     }
     case 'revert': console.log('revert:', await session.revert(message.blockId)); break;
-    case 'removeCode': session.removeCode(message.threadId); break;
-    case 'switchMode': session.switchMode(message.threadId); break;
     case 'fileDraft': session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined); break;
     case 'discard': session.discard(message.threadId); break;
     case 'acknowledge': session.acknowledge(message.threadId); break;

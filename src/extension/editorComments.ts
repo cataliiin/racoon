@@ -116,9 +116,9 @@ export class EditorComments {
     }
     const { view } = shown;
     if (this.#editing(view) && !force) return;
-    const { state, comment, code, mode, outside = [], own = false } = thread;
+    const { state, comment, code, outside = [], own = false } = thread;
     const changed = session.changedSince(thread);
-    const drawn = JSON.stringify([state, comment, code, outside, mode, own, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
+    const drawn = JSON.stringify([state, comment, code, outside, own, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
     if (drawn === shown.drawn) return;
     shown.drawn = drawn;
 
@@ -135,7 +135,6 @@ export class EditorComments {
     view.label = [subject, news].filter(Boolean).join(' · ');
     view.contextValue = state;
     const comments: ShownComment[] = [];
-    if (comment.trim() !== '' || code === undefined) comments.push(this.#comment(thread, comment));
     if (code !== undefined) {
       const text = new vscode.MarkdownString();
       const line = (kind: LineView['kind']) => (item: string): LineView =>
@@ -153,12 +152,14 @@ export class EditorComments {
       appendChanges(text, lines);
       comments.push({
         threadId: thread.id,
-        author: { name: mode === 'exact' ? 'Your code · the agent uses it as written' : 'Your code · the agent may improve it' },
+        author: { name: 'Your code' },
         body: text,
         mode: vscode.CommentMode.Preview,
         contextValue: state === 'draft' ? 'code' : 'sentCode',
       });
     }
+    // Below the code, as in the panel.
+    if (comment.trim() !== '' || code === undefined) comments.push(this.#comment(thread, comment));
     view.comments = comments;
   }
 
@@ -168,7 +169,8 @@ export class EditorComments {
       author: { name: thread.state === 'draft' ? 'Draft, not sent yet' : 'You asked' },
       body,
       mode,
-      contextValue: thread.state,
+      // With code, the draft is deleted from the row of the code.
+      contextValue: thread.state === 'draft' && thread.code !== undefined ? 'draftNote' : thread.state,
     };
   }
 
@@ -222,8 +224,8 @@ export class EditorComments {
     if (!view) return;
     view.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
     if (this.#editing(view)) return;
-    const rest = view.comments.filter((comment) => comment.contextValue !== 'draft');
-    view.comments = [this.#comment(thread, thread.comment, vscode.CommentMode.Editing), ...rest];
+    const rest = view.comments.filter((comment) => !comment.contextValue?.startsWith('draft'));
+    view.comments = [...rest, this.#comment(thread, thread.comment, vscode.CommentMode.Editing)];
   }
 
   /**
@@ -258,7 +260,7 @@ export class EditorComments {
       saved = block !== undefined && session.saveDraft(
         block.id,
         // One draft per block: a second comment joins the first.
-        { comment: [draft?.comment, text].filter(Boolean).join('\n\n'), code: draft?.code, mode: draft?.mode ?? 'exact' },
+        { comment: [draft?.comment, text].filter(Boolean).join('\n\n'), code: draft?.code },
         draft?.id,
       );
     }
@@ -280,7 +282,7 @@ export class EditorComments {
     await this.#returnToEditor(shown.view.uri, () => {
       this.#endEdit(shown);
       if (thread.track.kind === 'file') session.saveFileDraft(thread.track.path, text, thread.id);
-      else session.saveDraft(session.blockOf(thread)?.id ?? '', { comment: text, code: thread.code, mode: thread.mode }, thread.id);
+      else session.saveDraft(session.blockOf(thread)?.id ?? '', { comment: text, code: thread.code }, thread.id);
     });
   }
 

@@ -21,7 +21,6 @@ export interface ThreadView {
   readonly code: readonly LineView[] | null;
   /** The proposed code itself. */
   readonly text: string | null;
-  readonly mode: 'exact' | 'sketch';
   /** Changes the proposed code needs elsewhere in the file. */
   readonly outside: number;
   /** About code the user wrote. */
@@ -107,7 +106,7 @@ export type ToExtension =
       readonly comment: string;
     }
   | {
-      readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply' | 'switchMode' | 'removeCode';
+      readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply';
       readonly threadId: string;
     };
 
@@ -122,7 +121,6 @@ export interface RecapItem {
   readonly blockId: string | null;
   readonly comment: string;
   readonly code: readonly LineView[] | null;
-  readonly mode: 'exact' | 'sketch';
   readonly outside: number;
   readonly own: boolean;
   readonly changed: boolean;
@@ -165,6 +163,6 @@ export type FromRecap =
   | { readonly type: 'ready' | 'copy' | 'send' | 'openText' | 'copyLast' | 'takeBack' | 'review' }
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'hold'; readonly threadId: string; readonly held: boolean }
-  | { readonly type: 'discard' | 'acknowledge' | 'resend' | 'switchMode' | 'removeCode' | 'open' | 'editCode'; readonly threadId: string }
+  | { readonly type: 'discard' | 'acknowledge' | 'resend' | 'open' | 'editCode'; readonly threadId: string }
   | { readonly type: 'note'; readonly note: string }
   | { readonly type: 'form'; readonly option: 'code' | 'verified' | 'reply' | 'keepNote'; readonly on: boolean };

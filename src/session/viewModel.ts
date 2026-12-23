@@ -33,19 +33,17 @@ export function changeOf(block: Block): string {
 
 interface RevertWords { readonly action: string; readonly done: string; readonly undo: string }
 
-// Whose code it is has to be clear, also next to code the user has just written.
-const REVERT: Record<Block['change'], RevertWords> = {
-  modified: { action: 'Remove agent’s change', done: 'Agent’s change removed', undo: 'Bring back agent’s change' },
-  added: { action: 'Remove agent’s code', done: 'Agent’s code removed', undo: 'Bring back agent’s code' },
-  removed: { action: 'Restore deleted code', done: 'Deleted code restored', undo: 'Delete code again' },
+// The code may be anyone's, the user's too, so the words are about the change itself.
+const REVERT: RevertWords = {
+  action: 'Revert change', done: 'Change reverted', undo: 'Bring change back',
 };
 const REVERT_OWN: RevertWords = {
-  action: 'Remove all changes, mine too', done: 'All changes removed', undo: 'Bring back all changes',
+  action: 'Revert all, my edit too', done: 'All reverted', undo: 'Bring all back',
 };
 
 /** What putting the old code back is called for a block, before and after. */
-export function revertWords(block: Block, own: boolean): RevertWords {
-  return own ? REVERT_OWN : REVERT[block.change];
+export function revertWords(own: boolean): RevertWords {
+  return own ? REVERT_OWN : REVERT;
 }
 
 /** The way VS Code writes the names of commands. */
@@ -164,7 +162,6 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     comment: thread.comment,
     code: proposalLines(thread),
     text: thread.code?.replaceAll('\r', '') ?? null,
-    mode: thread.mode,
     outside: thread.outside?.length ?? 0,
     own: thread.own ?? false,
     changed: session.changedSince(thread),
@@ -175,7 +172,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
 
 /** A block that left the project; it stays in sight, to be brought back. */
 function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
-  const { done, undo } = revertWords(block, own);
+  const { done, undo } = revertWords(own);
   return {
     id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: block.lines.filter((line) => line.kind === 'added').length,
@@ -211,7 +208,7 @@ async function fileView(session: ReviewSession, highlighter: Highlighter, file: 
     lines: linesOf(block.lines, before, after),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
-    revert: session.canRevert(block) ? revertWords(block, session.isOwn(block)).action : null,
+    revert: session.canRevert(block) ? revertWords(session.isOwn(block)).action : null,
     reverted: null,
     canPropose: file.editable && block.kind === 'code',
     canOpen: file.status !== 'deleted',
@@ -312,7 +309,6 @@ export function recapState(session: ReviewSession): RecapState {
         blockId: block?.id ?? null,
         comment: thread.comment,
         code: proposalLines(thread),
-        mode: thread.mode,
         outside: thread.outside?.length ?? 0,
         own,
         changed: kind === 'block' && session.changedSince(thread),

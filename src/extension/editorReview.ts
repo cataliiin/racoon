@@ -317,7 +317,7 @@ export class EditorReview {
     // For the context menu: what is OK offers only to take the OK back.
     void vscode.commands.executeCommand('setContext', 'racoon.blockOk', here !== undefined && session?.status(here) === 'ok');
     void vscode.commands.executeCommand('setContext', 'racoon.blockChange',
-      here && session?.canRevert(here) && session.status(here) !== 'ok' ? (session.isOwn(here) ? 'own' : here.change) : '');
+      here && session?.canRevert(here) && session.status(here) !== 'ok' ? (session.isOwn(here) ? 'own' : 'change') : '');
     void vscode.commands.executeCommand('setContext', 'racoon.fileOk', file !== undefined && session?.isFileOk(file.path));
     const drafts = session?.drafts.length ?? 0;
     // Always in sight: the buttons above the list only show up under the mouse.
@@ -400,8 +400,8 @@ export class EditorReview {
     const lenses: vscode.CodeLens[] = [];
     const name = file?.path ?? this.#nameOf(document.uri);
     // While there are unsaved edits, the line is not known.
-    for (const { id, block, line, own } of document.isDirty || name === undefined ? [] : session.reverted(name)) {
-      const { done, undo } = revertWords(block, own);
+    for (const { id, line, own } of document.isDirty || name === undefined ? [] : session.reverted(name)) {
+      const { done, undo } = revertWords(own);
       const range = new vscode.Range(Math.min(line, document.lineCount - 1), 0, Math.min(line, document.lineCount - 1), 0);
       lenses.push(lens(range, done), lens(range, titleCase(undo), 'racoon.undoRevert', id));
     }
@@ -441,7 +441,7 @@ export class EditorReview {
         lens(start, commented ? 'Edit Comment' : 'Comment', 'racoon.block.comment', block.id),
         ...(file.editable ? [lens(start, proposed ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
         ...(session.canRevert(block)
-          ? [lens(start, titleCase(revertWords(block, own !== undefined).action), 'racoon.block.revert', block.id)] : []),
+          ? [lens(start, titleCase(revertWords(own !== undefined).action), 'racoon.block.revert', block.id)] : []),
         ...(own?.edit ? [lens(start, 'Undo Edit', 'racoon.block.undo', block.id)] : []),
       );
     }

@@ -76,8 +76,6 @@ export interface Anchor {
   readonly removed: readonly string[];
 }
 
-export type ProposalMode = 'exact' | 'sketch';
-
 export interface Thread {
   readonly id: string;
   state: 'draft' | 'sent';
@@ -87,7 +85,6 @@ export interface Thread {
   outside?: readonly OutsideChange[];
   /** The user wrote this version of the block, so the agent is not expected to change it. */
   own?: boolean;
-  mode: ProposalMode;
   /** A draft the user keeps for a later message. */
   held?: boolean;
   /** The block as it was when the comment was written or sent. */

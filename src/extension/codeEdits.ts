@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { placeBlocks } from '../core/placeBlocks.ts';
 import { readWritten, type Region, shiftRegion, type Written } from '../core/proposal.ts';
-import type { Block, ProposalMode } from '../core/types.ts';
+import type { Block } from '../core/types.ts';
 import type { Adopted, ReviewSession } from '../session/session.ts';
 import { titleOf } from '../session/viewModel.ts';
 import type { EditorReview } from './editorReview.ts';
@@ -247,7 +247,7 @@ export class CodeEdits {
   // --- Finishing ---
 
   /** Keeps the version as a draft for the agent and puts the file back. */
-  async propose(mode: ProposalMode): Promise<void> {
+  async propose(): Promise<void> {
     const edit = this.#edit;
     const session = this.#session();
     if (!edit || !session) return;
@@ -257,7 +257,7 @@ export class CodeEdits {
       return;
     }
     const comment = session.drafts.find((thread) => thread.id === edit.threadId)?.comment ?? '';
-    if (!session.saveDraft(edit.block.id, { comment, code, mode, outside, base: session.findBlock(edit.block.id) ?? edit.block }, edit.threadId)) {
+    if (!session.saveDraft(edit.block.id, { comment, code, outside, base: session.findBlock(edit.block.id) ?? edit.block }, edit.threadId)) {
       void vscode.window.showWarningMessage('The block has changed in the meantime. Your version is still in the editor; copy what you need.');
       return;
     }

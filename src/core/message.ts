@@ -87,13 +87,7 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   parts.push(...comment);
   if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.' });
   else if (thread.code !== undefined) {
-    code(
-      'proposed',
-      thread.mode === 'exact'
-        ? 'Proposed code (use it as written and adapt the rest: calls, tests)'
-        : 'Proposed code (keep the idea, but improve it where you can)',
-      thread.code,
-    );
+    code('proposed', 'Proposed code', thread.code);
   }
   if (thread.outside?.length) {
     const changes = thread.outside.map(({ line, removed, added }) =>
@@ -106,8 +100,8 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
 
 const REMOVED: Record<Block['change'], string> = {
   modified: 'I restored the old code',
-  added: 'I removed the new code',
-  removed: 'I restored the code you deleted',
+  added: 'I removed the added code',
+  removed: 'I restored the deleted code',
 };
 
 function verifiedList(

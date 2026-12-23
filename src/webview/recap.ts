@@ -145,18 +145,13 @@ function commentBox(item: RecapItem): HTMLElement {
 }
 
 function ownCode(item: RecapItem, code: NonNullable<RecapItem['code']>): HTMLElement {
-  const act = (type: 'switchMode' | 'editCode' | 'removeCode') => () => post({ type, threadId: item.id });
-  const exact = item.mode === 'exact';
   const shown = proposedCode(code);
   shown.dataset['key'] = `own:${item.id}`;
   return h('div', { class: 'own-code' },
     h('div', { class: 'entry-head' },
       h('strong', {}, 'Your code'),
-      h('span', { class: 'quiet' }, exact ? 'The agent uses it as written' : 'The agent may improve it'),
       h('span', { class: 'space' }),
-      quiet(exact ? 'Allow changes' : 'Use as written', act('switchMode'), `mode:${item.id}`),
-      item.canPropose && quiet('Edit', act('editCode'), `edit:${item.id}`),
-      quiet('Remove', act('removeCode'), `nocode:${item.id}`)),
+      item.canPropose && quiet('Edit code', () => post({ type: 'editCode', threadId: item.id }), `edit:${item.id}`)),
     shown);
 }
 

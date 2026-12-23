@@ -138,7 +138,7 @@ test('the draft comes back with the block, and the agent is told what was taken 
   assert.match(session.preview(), /Changes I removed[^]*a\.ts[^]*one\(\) \(I restored the old code\)/);
   const { file, done, total } = await panelState(session, new Highlighter(), 'a.ts');
   assert.deepEqual(file!.blocks.map(({ title, status, reverted }) => [title, status, reverted?.done ?? null]), [
-    ['one()', 'ok', 'Agent’s change removed'], ['two()', 'draft', null],
+    ['one()', 'ok', 'Change reverted'], ['two()', 'draft', null],
   ]);
   assert.deepEqual([done, total], [1, 2]);
 

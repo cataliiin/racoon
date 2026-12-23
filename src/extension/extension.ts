@@ -41,6 +41,8 @@ interface Decision {
   readonly id: string;
   /** Set when the user wrote the code. */
   readonly own?: OwnBlock;
+  /** A draft that was deleted. */
+  readonly thread?: Thread;
 }
 
 export function activate(context: vscode.ExtensionContext): RacoonApi {
@@ -122,7 +124,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       : block
         ? await vscode.window.showInformationMessage('Your code is in the file and marked OK.', comment, undo)
         : await vscode.window.showInformationMessage(
-            'Your code is in the file. It is the same as before the agent’s change, so the block left the list.', undo,
+            'Your code is in the file. It is the same as the old code, so the block left the list.', undo,
           );
     if (answer === undo) await undoEdit(own, block);
     if (!block || answer !== comment || !current) return;
@@ -267,7 +269,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const session = current;
       const block = session?.findBlock(blockId);
       if (!session || !block) return;
-      const { action, done } = revertWords(block, session.isOwn(block));
+      const { action, done } = revertWords(session.isOwn(block));
       if (edits.active || isUnsaved(block.path)) {
         void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then try again.');
         return;
@@ -275,7 +277,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (session.threadsOf(block).some((thread) => thread.state === 'draft')) {
         const answer = await vscode.window.showWarningMessage(
           'This block has an unsent draft.',
-          { modal: true, detail: `${action} takes the block out of the review, so the draft will not reach the agent. If you undo it, the draft comes back.` },
+          { modal: true, detail: `“${action}” takes the block out of the review, so the draft will not reach the agent. If you undo it, the draft comes back.` },
           action,
         );
         if (answer !== action) return;
@@ -334,7 +336,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const session = current;
       if (!session) return;
       for (let last = decisions.pop(); last; last = decisions.pop()) {
-        const { path: file, id, own } = last;
+        const { path: file, id, own, thread } = last;
+        if (thread) {
+          if (!session.restoreDraft(thread)) continue;
+          const about = session.blockOf(thread);
+          if (about) await show(about, where);
+          return;
+        }
         const blocks = () => session.findFile(file)?.blocks ?? [];
         const gone = session.reverted(file).find((item) => item.id === id);
         if (gone) {
@@ -353,8 +361,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.setStatusBarMessage('There is nothing to undo.', 3000);
     },
 
-    switchMode: (threadId: string) => current?.switchMode(threadId),
-    removeCode: (threadId: string) => current?.removeCode(threadId),
+    discard(threadId: string): void {
+      const thread = current?.discard(threadId);
+      if (thread?.state !== 'draft') return;
+      decisions.push({ path: thread.track.path, id: thread.id, thread });
+      void vscode.window.setStatusBarMessage(`$(trash) Draft deleted. ${alt}U brings it back.`, 5000);
+    },
 
     async approve(blockId: string, where: Surface = 'panel'): Promise<void> {
       if (!current) return;
@@ -681,7 +693,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.block.revert', onOpen((block) => actions.revert(block.id, 'editor'))),
     command('racoon.undoRevert', (item: Node | string) =>
       actions.undoRevert(typeof item === 'string' ? item : item.kind === 'reverted' ? item.item.id : '')),
-    ...(['modified', 'added', 'removed', 'own'] as const).map((change) =>
+    ...(['change', 'own'] as const).map((change) =>
       command(`racoon.revert.${change}`, async (node?: Node) => {
         // From the list, or from the menu of the editor.
         if (node?.kind === 'block') await actions.revert(node.block.id, surface);
@@ -697,6 +709,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       }
       await onFinished((block) => actions.undo(block.id))(argument);
     }),
+    command('racoon.block.deleteDraft', onFinished((block, session) => {
+      const draft = session.threadsOf(block).find((thread) => thread.state === 'draft');
+      if (draft) actions.discard(draft.id);
+    })),
     command('racoon.block.comment', onOpen(async (block) => {
       if (editors.isWriting(block)) {
         void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
@@ -706,8 +722,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       await comments.write(block);
     })),
     command('racoon.block.propose', onOpen((block) => edits.start(block))),
-    command('racoon.write.propose', () => edits.propose('exact')),
-    command('racoon.write.sketch', () => edits.propose('sketch')),
+    command('racoon.write.propose', () => edits.propose()),
     command('racoon.write.file', () => edits.write()),
     command('racoon.write.cancel', () => edits.cancel()),
     command('racoon.block.compare', onBlock(async (block, session) => {
@@ -743,7 +758,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const draft = current?.drafts.find((thread) => thread.id === id);
       if (draft) comments.edit(draft);
     })),
-    command('racoon.comment.delete', onThread((id) => current?.discard(id))),
+    command('racoon.comment.delete', onThread(actions.discard)),
     command('racoon.comment.dismiss', onThread((id) => current?.discard(id))),
     command('racoon.comment.resend', onThread((id) => current?.resend(id))),
     command('racoon.comment.editCode', onThread(async (id) => {
@@ -752,8 +767,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (block) await edits.start(block);
     })),
     command('racoon.comment.apply', onThread((id) => actions.apply(id))),
-    command('racoon.comment.removeCode', onThread(actions.removeCode)),
-    command('racoon.comment.mode', onThread(actions.switchMode)),
     command('racoon.withdraw', async (node: Node) => {
       if (node.kind === 'block') await actions.undo(node.block.id);
     }),

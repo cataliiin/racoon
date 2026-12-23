@@ -28,6 +28,12 @@ const STATUS: Record<Status, string> = {
   needs_review: 'To review', draft: 'To send', sent: 'Sent', ok: 'OK',
 };
 
+const REVERTS: Record<BlockView['change'], string> = {
+  modified: 'Puts the old code back into the file.',
+  added: 'Takes the added code out of the file.',
+  removed: 'Puts the deleted code back into the file.',
+};
+
 const app = document.getElementById('app')!;
 const entries = new Map<string, Entry>();
 /** The comment being written about the whole file. */
@@ -256,6 +262,14 @@ function loose(thread: ThreadView): HTMLElement {
   );
 }
 
+function discardDraft(block: BlockView): void {
+  const draft = draftOf(block);
+  forget(block.id);
+  cancelled.delete(block.id);
+  if (draft) post({ type: 'discard', threadId: draft.id });
+  else render();
+}
+
 function composer(block: BlockView, entry: Entry): HTMLElement {
   const draft = draftOf(block);
   const comment = textarea(`comment:${block.id}`, 'Comment for the agent', entry.comment, (value) => {
@@ -265,6 +279,13 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
   const { editor } = entry;
   comment.placeholder = editor || draft?.code ? 'Add a comment (optional)' : 'What should the agent change?';
 
+  const discard = button(draft ? 'Delete draft' : 'Close', () => discardDraft(block), {
+    ...(draft && { shortcut: altKey('D') }),
+    key: `discard:${block.id}`, ...(!draft?.code && { class: 'link' }),
+    ...(draft && { title: `Deletes your ${[draft.code && 'code', draft.comment.trim() && 'comment'].filter(Boolean).join(' and ')}. ${altKey('U')} brings it back.` }),
+  });
+
+  // The comment stays below the code, whether it is being edited or not.
   const parts: (Node | false)[] = [comment];
   if (editor) {
     parts.unshift(
@@ -286,30 +307,18 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
         })),
     );
   } else if (draft?.code) {
-    const act = (type: 'apply' | 'switchMode' | 'removeCode') => () => post({ type, threadId: draft.id });
-    const exact = draft.mode === 'exact';
-    parts.push(
-      h(
-        'div',
-        { class: 'row label' },
-        'Your code',
-        h('span', { class: 'quiet' }, exact ? 'The agent uses it as written' : 'The agent may improve it'),
-        h('span', { class: 'space' }),
-        button(exact ? 'Allow changes' : 'Use as written', act('switchMode'), { key: `mode:${block.id}`, class: 'link' }),
-        button('Remove code', act('removeCode'), { key: `nocode:${block.id}`, class: 'link' }),
-      ),
+    parts.unshift(
+      h('div', { class: 'row label' }, 'Your code'),
       proposedCode(draft.code),
       draft.outside > 0 && h('p', { class: 'quiet' },
         `Also ${draft.outside} ${draft.outside === 1 ? 'change' : 'changes'} elsewhere in the file.`),
-      h(
-        'div',
-        { class: 'row' },
+      h('div', { class: 'row' },
         button('Edit code', () => openCode(block), { key: `edit:${block.id}`, shortcut: altKey('P') }),
-        button('Write to file', act('apply'), {
-          key: `apply:${block.id}`, disabled: draft.changed,
+        button('Write to file', () => post({ type: 'apply', threadId: draft.id }), {
+          key: `apply:${block.id}`, shortcut: WRITE_KEY, disabled: draft.changed,
           title: 'Writes your code to the file now, without the agent. A comment stays, about the new code.',
         }),
-      ),
+        discard),
     );
   }
   return h(
@@ -321,11 +330,8 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
       { class: 'row quiet' },
       draft ? 'Draft saved' : 'Saved as you type',
       h('span', { class: 'space' }),
-      button(draft ? 'Delete draft' : 'Close', () => {
-        forget(block.id);
-        if (draft) post({ type: 'discard', threadId: draft.id });
-        else render();
-      }, { key: `discard:${block.id}`, class: 'link' }),
+      // While writing, Cancel comes first; with code, it is next to the other actions.
+      !editor && !draft?.code && discard,
     ),
   );
 }
@@ -542,7 +548,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       block.status !== 'ok' && block.revert !== null &&
         button(block.revert, () => post({ type: 'revert', blockId: block.id }), {
           key: `revert:${block.id}`, shortcut: altKey('X'),
-          title: 'Puts the code from before the agent back into the file and marks the block as done. You can undo it.',
+          title: `${REVERTS[block.change]} The block is then done. You can undo it.`,
         }),
       block.status !== 'ok' && block.edited && block.edited.before !== null &&
         button('Undo my edit', () => post({ type: 'withdraw', blockId: block.id }), {
@@ -630,7 +636,7 @@ function body(current: PanelState): HTMLElement {
   if (!file) {
     main.append(message(
       'Nothing to review',
-      'When the agent changes the project, the blocks show up here on their own.',
+      'When code in the project changes, the blocks show up here on their own.',
       button('Review recent commits', () => post({ type: 'scope' }), { key: 'empty-scope' }),
     ));
     return main;
@@ -784,9 +790,17 @@ document.addEventListener('keydown', (event) => {
   }
   const writing = activeBlock();
   const entry = writing && entries.get(writing.id);
+  const writes = event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+  const ready = writing && !entry?.editor && writing.status !== 'ok' ? draftOf(writing) : undefined;
+  if (writes && ready?.code) {
+    event.preventDefault();
+    event.stopPropagation();
+    // The same as the button, which is off when the code has changed.
+    if (!event.repeat && !ready.changed) post({ type: 'apply', threadId: ready.id });
+    return;
+  }
   if (writing && entry?.editor) {
     const finishes = event.key === 'Enter' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-    const writes = event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
     if (finishes || writes) {
       event.preventDefault();
       event.stopPropagation();
@@ -843,6 +857,13 @@ function act(letter: string, event: KeyboardEvent): void {
       p: () => openCode(block),
       x: () => block.status !== 'ok' && block.revert !== null && post({ type: 'revert', blockId: block.id }),
       o: () => (entry?.editor ? continueCode(block, entry) : block.canOpen && post({ type: 'open', blockId: block.id })),
+      d: () => {
+        // In the comment on the whole file, the key is about that one.
+        const whole = (document.activeElement as HTMLElement | null)?.dataset?.['key'] === 'comment-file';
+        const about = whole ? state?.file && fileDraft(state.file) : undefined;
+        if (about) post({ type: 'discard', threadId: about.id });
+        else if (!whole && !entry?.editor && draftOf(block)) discardDraft(block);
+      },
       q: () => entry?.editor && cancelCode(block, entry),
       u: () => !entry?.editor && undoBlock(block),
     }),

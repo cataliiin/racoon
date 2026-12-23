@@ -14,8 +14,7 @@ export interface PanelActions {
   revert(blockId: string): Promise<void>;
   apply(threadId: string): Promise<void>;
   propose(blockId: string): Promise<void>;
-  switchMode(threadId: string): void;
-  removeCode(threadId: string): void;
+  discard(threadId: string): void;
   recap(): Promise<void>;
   pickScope(): Promise<void>;
 }
@@ -157,12 +156,10 @@ export class ReviewPanel {
         session.saveComment(message.blockId, message.comment, message.threadId ?? undefined);
         return;
       case 'propose': return this.#actions.propose(message.blockId);
-      case 'switchMode': return this.#actions.switchMode(message.threadId);
-      case 'removeCode': return this.#actions.removeCode(message.threadId);
       case 'fileDraft':
         session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined);
         return;
-      case 'discard': return session.discard(message.threadId);
+      case 'discard': return this.#actions.discard(message.threadId);
       case 'acknowledge': return session.acknowledge(message.threadId);
       case 'resend': return session.resend(message.threadId);
       case 'apply': return this.#actions.apply(message.threadId);

@@ -254,13 +254,13 @@ export class ChangesProvider {
     item.tooltip = [block.label ?? block.note, placeOf(block), change, text, edited].filter(Boolean).join('\n');
     item.accessibilityInformation = { label: `${titleOf(block)}, ${[change, text, edited].filter(Boolean).join(', ')}` };
     item.iconPath = icon(status, change);
-    item.contextValue = status === 'ok' ? 'block.ok' : `block.open${session.canRevert(block) ? `.${session.isOwn(block) ? 'own' : block.change}` : ''}`;
+    item.contextValue = status === 'ok' ? 'block.ok' : `block.open${session.canRevert(block) ? `.${session.isOwn(block) ? 'own' : 'change'}` : ''}`;
     item.command = this.#open(file, block.id);
     return item;
   }
 
   #revertedItem({ path: file, item: { id, block, own } }: Node & { kind: 'reverted' }): vscode.TreeItem {
-    const done = revertWords(block, own).done.toLowerCase();
+    const done = revertWords(own).done.toLowerCase();
     const item = new vscode.TreeItem(titleOf(block));
     item.id = `reverted:${id}`;
     item.description = done;

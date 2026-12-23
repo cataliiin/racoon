@@ -61,7 +61,7 @@
       {
         "view": "racoon.changes",
         "when": "racoon.state == ready && racoon.empty && !racoon.since",
-        "contents": "Nothing to review. When the agent changes the project, the blocks show up here on their own.\nHas the agent already committed? Choose where the review starts from.\n[Review Recent Commits](command:racoon.pickScope)"
+        "contents": "Nothing to review. When code in the project changes, the blocks show up here on their own.\nAlready committed? Choose where the review starts from.\n[Review Recent Commits](command:racoon.pickScope)"
       },
       {
         "view": "racoon.changes",
@@ -190,7 +190,7 @@
       },
       {
         "command": "racoon.comment.delete",
-        "title": "Delete",
+        "title": "Delete Draft",
         "category": "Racoon",
         "icon": "$(trash)"
       },
@@ -213,12 +213,6 @@
         "icon": "$(check)"
       },
       {
-        "command": "racoon.comment.removeCode",
-        "title": "Remove Code",
-        "category": "Racoon",
-        "icon": "$(trash)"
-      },
-      {
         "command": "racoon.comment.dismiss",
         "title": "Drop",
         "category": "Racoon",
@@ -230,11 +224,6 @@
         "category": "Racoon"
       },
       {
-        "command": "racoon.write.sketch",
-        "title": "Propose Your Version, Open to Changes",
-        "category": "Racoon"
-      },
-      {
         "command": "racoon.write.file",
         "title": "Write Your Version to the File",
         "category": "Racoon"
@@ -243,12 +232,6 @@
         "command": "racoon.write.cancel",
         "title": "Cancel Your Version",
         "category": "Racoon"
-      },
-      {
-        "command": "racoon.comment.mode",
-        "title": "Allow Changes to Your Code or Not",
-        "category": "Racoon",
-        "icon": "$(arrow-swap)"
       },
       {
         "command": "racoon.goToBlock",
@@ -292,25 +275,13 @@
       },
       {
         "command": "racoon.block.revert",
-        "title": "Remove the Agent’s Change From the File",
+        "title": "Revert Change (Put the Old Code Back)",
         "category": "Racoon",
         "icon": "$(discard)"
       },
       {
-        "command": "racoon.revert.modified",
-        "title": "Remove Agent’s Change",
-        "category": "Racoon",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "racoon.revert.added",
-        "title": "Remove Agent’s Code",
-        "category": "Racoon",
-        "icon": "$(discard)"
-      },
-      {
-        "command": "racoon.revert.removed",
-        "title": "Restore Deleted Code",
+        "command": "racoon.revert.change",
+        "title": "Revert Change",
         "category": "Racoon",
         "icon": "$(discard)"
       },
@@ -322,7 +293,7 @@
       },
       {
         "command": "racoon.revert.own",
-        "title": "Remove All Changes, Mine Too",
+        "title": "Revert All, My Edit Too",
         "category": "Racoon",
         "icon": "$(discard)"
       },
@@ -334,6 +305,11 @@
       {
         "command": "racoon.previousFile",
         "title": "Go to Previous File",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.block.deleteDraft",
+        "title": "Delete Draft of This Block",
         "category": "Racoon"
       }
     ],
@@ -427,18 +403,8 @@
           "group": "1_ok@1"
         },
         {
-          "command": "racoon.revert.modified",
-          "when": "view == racoon.changes && viewItem == block.open.modified && !listMultiSelection",
-          "group": "1_ok@2"
-        },
-        {
-          "command": "racoon.revert.added",
-          "when": "view == racoon.changes && viewItem == block.open.added && !listMultiSelection",
-          "group": "1_ok@2"
-        },
-        {
-          "command": "racoon.revert.removed",
-          "when": "view == racoon.changes && viewItem == block.open.removed && !listMultiSelection",
+          "command": "racoon.revert.change",
+          "when": "view == racoon.changes && viewItem == block.open.change && !listMultiSelection",
           "group": "1_ok@2"
         },
         {
@@ -503,10 +469,6 @@
           "when": "false"
         },
         {
-          "command": "racoon.comment.removeCode",
-          "when": "false"
-        },
-        {
           "command": "racoon.comment.dismiss",
           "when": "false"
         },
@@ -543,20 +505,12 @@
           "when": "racoon.writing"
         },
         {
-          "command": "racoon.write.sketch",
-          "when": "racoon.writing"
-        },
-        {
           "command": "racoon.write.file",
           "when": "racoon.writing"
         },
         {
           "command": "racoon.write.cancel",
           "when": "racoon.writing"
-        },
-        {
-          "command": "racoon.comment.mode",
-          "when": "false"
         },
         {
           "command": "racoon.goToBlock",
@@ -595,15 +549,7 @@
           "when": "false"
         },
         {
-          "command": "racoon.revert.modified",
-          "when": "false"
-        },
-        {
-          "command": "racoon.revert.added",
-          "when": "false"
-        },
-        {
-          "command": "racoon.revert.removed",
+          "command": "racoon.revert.change",
           "when": "false"
         },
         {
@@ -616,6 +562,10 @@
         },
         {
           "command": "racoon.previousFile",
+          "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.block.deleteDraft",
           "when": "racoon.inReview"
         }
       ],
@@ -696,18 +646,8 @@
           "group": "3_file@2"
         },
         {
-          "command": "racoon.revert.modified",
-          "when": "racoon.blockChange == modified",
-          "group": "1_block@5"
-        },
-        {
-          "command": "racoon.revert.added",
-          "when": "racoon.blockChange == added",
-          "group": "1_block@5"
-        },
-        {
-          "command": "racoon.revert.removed",
-          "when": "racoon.blockChange == removed",
+          "command": "racoon.revert.change",
+          "when": "racoon.blockChange == change",
           "group": "1_block@5"
         },
         {
@@ -738,7 +678,7 @@
       "comments/comment/title": [
         {
           "command": "racoon.comment.edit",
-          "when": "commentController == racoon && comment == draft",
+          "when": "commentController == racoon && comment =~ /^draft/",
           "group": "inline@1"
         },
         {
@@ -757,25 +697,20 @@
           "group": "inline@4"
         },
         {
-          "command": "racoon.comment.removeCode",
+          "command": "racoon.comment.delete",
           "when": "commentController == racoon && comment == code",
           "group": "inline@5"
-        },
-        {
-          "command": "racoon.comment.mode",
-          "when": "commentController == racoon && comment == code",
-          "group": "inline@4"
         }
       ],
       "comments/comment/context": [
         {
           "command": "racoon.comment.save",
-          "when": "commentController == racoon && comment == draft",
+          "when": "commentController == racoon && comment =~ /^draft/",
           "group": "inline@1"
         },
         {
           "command": "racoon.comment.cancel",
-          "when": "commentController == racoon && comment == draft",
+          "when": "commentController == racoon && comment =~ /^draft/",
           "group": "inline@2"
         }
       ]
@@ -897,6 +832,12 @@
         "key": "alt+u",
         "mac": "ctrl+alt+u",
         "when": "focusedView == racoon.ok"
+      },
+      {
+        "command": "racoon.block.deleteDraft",
+        "key": "alt+d",
+        "mac": "ctrl+alt+d",
+        "when": "editorTextFocus && racoon.inReview"
       }
     ],
     "submenus": [

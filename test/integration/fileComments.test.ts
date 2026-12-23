@@ -25,7 +25,7 @@ test('a comment on a file leaves its blocks alone and goes first in the message'
   const { session } = await start(t);
   session.approve(block(session, 'one()').id);
   session.approve(block(session, 'other()').id);
-  session.saveDraft(block(session, 'two()').id, { comment: 'on two', mode: 'exact' });
+  session.saveDraft(block(session, 'two()').id, { comment: 'on two' });
   assert.equal(session.saveFileDraft('a.ts', 'split this file'), true);
   assert.deepEqual(statuses(session), ['one():ok', 'two():draft', 'other():ok']);
 
@@ -60,7 +60,7 @@ test('an unanswered file comment is asked about; an answered one is not', async 
   project.edit('b.ts', 'x(', 'y(');
   await session.refresh();
   assert.equal(session.changedSince(session.fileThreads('a.ts')[0]!), true);
-  session.saveDraft(blocks(session)[0]!.id, { comment: 'next', mode: 'exact' });
+  session.saveDraft(blocks(session)[0]!.id, { comment: 'next' });
   assert.equal((await send(session)).result.kind, 'sent');
   assert.equal(session.fileThreads().length, 0, 'history lasts one round');
 });

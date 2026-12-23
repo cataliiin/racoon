@@ -9,7 +9,7 @@ import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messa
 import { locate } from '../core/tracking.ts';
 import {
   allBlocks, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
-  type ProposalMode, type Snapshot, type Thread,
+  type Snapshot, type Thread,
 } from '../core/types.ts';
 import {
   countCommits, headCommit, isAncestor, objectExists, type Repository,
@@ -21,7 +21,6 @@ export interface DraftInput {
   comment: string;
   /** Undefined: no code is proposed. */
   code?: string | undefined;
-  mode: ProposalMode;
   /** Undefined: stays as it was. */
   outside?: readonly OutsideChange[] | undefined;
   /** The block the code was written over, when the file may hold the new code already. */
@@ -404,13 +403,12 @@ export class ReviewSession {
       return true;
     }
     const thread: Thread = existing ?? {
-      id: randomUUID(), state: 'draft', comment: '', mode: 'exact', origin: anchor, track: anchor,
+      id: randomUUID(), state: 'draft', comment: '', origin: anchor, track: anchor,
     };
     // New code is written on top of the version now in the file.
     if (proposes && target && input.outside) thread.origin = anchorOf(target);
     if (input.base) thread.track = anchorOf(input.base);
     thread.comment = input.comment;
-    thread.mode = input.mode;
     if (proposes) {
       thread.code = input.code!;
       thread.outside = outside;
@@ -439,7 +437,7 @@ export class ReviewSession {
     const draft =
       this.drafts.find((thread) => thread.id === threadId) ??
       (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
-    return this.saveDraft(blockId, { comment, code: draft?.code, mode: draft?.mode ?? 'exact' }, draft?.id ?? threadId);
+    return this.saveDraft(blockId, { comment, code: draft?.code }, draft?.id ?? threadId);
   }
 
   /** Like `saveDraft`, for the code alone. Written over the current code, it proposes nothing. */
@@ -449,7 +447,7 @@ export class ReviewSession {
       this.drafts.find((thread) => thread.id === threadId) ??
       (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
     return this.saveDraft(
-      blockId, { comment: draft?.comment ?? '', code, mode: draft?.mode ?? 'exact' }, draft?.id ?? threadId,
+      blockId, { comment: draft?.comment ?? '', code }, draft?.id ?? threadId,
     );
   }
 
@@ -458,18 +456,6 @@ export class ReviewSession {
     const thread = this.#thread(threadId);
     const block = thread && this.blockOf(thread);
     return thread?.outside && block?.newBlob === thread.origin.newBlob ? thread.outside : [];
-  }
-
-  removeCode(threadId: string): void {
-    const draft = this.drafts.find((thread) => thread.id === threadId);
-    if (draft) this.saveDraft('', { comment: draft.comment, mode: draft.mode }, threadId);
-  }
-
-  switchMode(threadId: string): void {
-    const draft = this.drafts.find((thread) => thread.id === threadId);
-    if (!draft) return;
-    draft.mode = draft.mode === 'exact' ? 'sketch' : 'exact';
-    this.#changed();
   }
 
   /** Creates, updates or, once emptied, removes the draft about a whole file. */
@@ -487,18 +473,35 @@ export class ReviewSession {
     } else {
       const anchor = fileAnchor(file!);
       this.#state.threads.push({
-        id: randomUUID(), state: 'draft', comment, mode: 'exact', origin: anchor, track: anchor,
+        id: randomUUID(), state: 'draft', comment, origin: anchor, track: anchor,
       });
     }
     this.#changed();
     return true;
   }
 
-  discard(threadId: string): void {
+  /** Returns what was deleted, for `restoreDraft`. */
+  discard(threadId: string): Thread | undefined {
     const thread = this.#thread(threadId);
-    if (!thread) return;
+    if (!thread) return undefined;
     this.#remove(thread);
     this.#changed();
+    return thread;
+  }
+
+  /** Brings a deleted draft back, unless another one has been started in its place. */
+  restoreDraft(thread: Thread): boolean {
+    if (this.#thread(thread.id)) return false;
+    this.#state.threads.push(thread);
+    this.#locateThreads();
+    const block = this.blockOf(thread);
+    if (this.#draftNextTo(thread)) {
+      this.#remove(thread);
+      return false;
+    }
+    if (block && !thread.own) this.#setApproved(block, false);
+    this.#changed();
+    return true;
   }
 
   /** The user has seen that the code changed and keeps the draft. */
@@ -517,7 +520,7 @@ export class ReviewSession {
       thread.track.kind === 'file' ? this.fileThreads(thread.track.path)
       : block ? this.threadsOf(block)
       : [];
-    return nearby.find((other) => other.state === 'draft');
+    return nearby.find((other) => other !== thread && other.state === 'draft');
   }
 
   resend(threadId: string): void {
@@ -530,7 +533,6 @@ export class ReviewSession {
       draft.comment = [thread.comment, draft.comment].filter(Boolean).join('\n\n');
       if (draft.code === undefined && thread.code !== undefined) {
         draft.code = thread.code;
-        draft.mode = thread.mode;
         if (thread.outside) draft.outside = thread.outside;
       }
       delete draft.held;

@@ -6,7 +6,7 @@ import { block, blocks, fn, Project, statuses } from './project.ts';
 
 function propose(session: ReviewSession, id: string, change: (code: string) => string): string {
   const code = change(currentCode(session.findBlock(id)!).join('\n'));
-  session.saveDraft(id, { comment: '', code, mode: 'exact' });
+  session.saveDraft(id, { comment: '', code });
   return session.drafts.at(-1)!.id;
 }
 
@@ -120,7 +120,7 @@ test('the comment stays after writing, about the new block', async (t) => {
   const session = await project.open();
   const [target] = blocks(session);
   const code = currentCode(target!).join('\n').replace('x(', 'mine(');
-  session.saveDraft(target!.id, { comment: 'update the callers', code, mode: 'exact' });
+  session.saveDraft(target!.id, { comment: 'update the callers', code });
   assert.equal(await session.apply(session.drafts[0]!.id), 'applied');
 
   assert.equal(session.drafts[0]?.code, undefined);
@@ -173,7 +173,7 @@ test('changes elsewhere in the file go with the proposal', async (t) => {
   ];
   const before = project.read('a.ts');
   const code = currentCode(target).join('\n').replace('x(', 'b(');
-  session.saveDraft(target.id, { comment: '', code, mode: 'exact', outside });
+  session.saveDraft(target.id, { comment: '', code, outside });
   assert.match(session.preview(), /@@ line 1 @@\n-import a from 'a';\n\+import a from 'a';\n\+import b from 'b';/);
   // Typing a comment must not drop them.
   session.saveComment(target.id, 'c');
@@ -198,7 +198,7 @@ test('a version already saved in the file is still a proposal over the old code'
   // Auto save wrote it down before the user decided.
   project.edit('a.ts', 'x(', 'mine(');
   await session.refresh();
-  assert.equal(session.saveDraft(base!.id, { comment: '', code, mode: 'exact', outside: [], base }), true);
+  assert.equal(session.saveDraft(base!.id, { comment: '', code, outside: [], base }), true);
   project.edit('a.ts', 'mine(', 'x(');
   await session.refresh();
   const [draft] = session.drafts;
@@ -217,7 +217,7 @@ test('changes elsewhere are refused once the file is another one', async (t) => 
   const session = await project.open();
   const target = block(session, 'two()');
   const code = currentCode(target).join('\n').replace('x(', 'y(');
-  session.saveDraft(target.id, { comment: '', code, mode: 'exact', outside: [{ line: 1, removed: [], added: ['// top'] }] });
+  session.saveDraft(target.id, { comment: '', code, outside: [{ line: 1, removed: [], added: ['// top'] }] });
   project.write('a.ts', project.read('a.ts').replace('step1("one")', 'agent()'));
   const content = project.read('a.ts');
   assert.equal(await session.apply(session.drafts[0]!.id), 'changed');

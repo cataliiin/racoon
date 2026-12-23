@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
-const say = (comment: string) => ({ comment, mode: 'exact' as const });
+const say = (comment: string) => ({ comment });
 
 async function send(session: ReviewSession, ignored?: 'resend' | 'drop') {
   let clipboard = '';
@@ -134,6 +134,22 @@ test('tracking: moved nearly identical to another file', async (t) => {
   await session.refresh();
   const target = blocks(session).find((item) => item.path === 'moved.ts')!;
   assert.deepEqual(session.threadsOf(target).map((thread) => thread.comment), ['separă validarea']);
+});
+
+test('a deleted draft can be brought back, unless another one took its place', async (t) => {
+  const { session } = await afterSending(t);
+  const id = () => block(session, 'three()').id;
+  session.saveDraft(id(), { comment: 'why?', code: 'better();' });
+  const deleted = session.discard(session.drafts[0]!.id)!;
+  assert.equal(session.drafts.length, 0);
+  assert.equal(session.restoreDraft(deleted), true);
+  const [back] = session.threadsOf(block(session, 'three()'));
+  assert.deepEqual([back?.comment, back?.code], ['why?', 'better();']);
+
+  session.discard(back!.id);
+  session.saveDraft(id(), say('another'));
+  assert.equal(session.restoreDraft(deleted), false);
+  assert.deepEqual(session.drafts.map((draft) => draft.comment), ['another']);
 });
 
 test('tracking: a comment does not move to another block with the same change', async (t) => {
