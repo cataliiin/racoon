@@ -81,7 +81,7 @@ Butoanele de pe rândul „Changes”, de la stânga la dreapta: „Review and S
 „View as Tree” și „View as List” schimbă între foldere și lista simplă de fișiere.
 
 Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă OK la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, din secțiunea „OK”, cu „Undo OK”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „OK All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
-as
+
 ## Direct în editor
 
 De pe rândul „Changes”, „Review in the Editor” mută verificarea în editorul obișnuit: fișierul întreg, cu blocurile evidențiate și acțiunile deasupra fiecăruia. „Review in the Racoon Panel” te aduce înapoi. Ciornele și stările sunt aceleași în ambele.
