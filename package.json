@@ -13,9 +13,8 @@
   ],
   "main": "./dist/extension.js",
   "files": [
-    "dist/extension.js",
-    "dist/webview.js",
-    "dist/webview.css",
+    "dist/*.js",
+    "dist/*.css",
     "media"
   ],
   "capabilities": {

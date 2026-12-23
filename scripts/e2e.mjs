@@ -2,9 +2,10 @@
 // Set VSCODE_PATH to choose the executable; otherwise the installed one is used.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { listFiles, PackageManager } from '@vscode/vsce';
 
 const TIMEOUT_MS = 90_000;
 
@@ -22,10 +23,15 @@ function findVSCode() {
 const root = path.resolve(import.meta.dirname, '..');
 const temp = await mkdtemp(path.join(tmpdir(), 'racoon-e2e-'));
 const workspace = path.join(temp, 'workspace');
+const extension = path.join(temp, 'extension');
 const resultFile = path.join(temp, 'result.json');
 let failed = true;
 
 try {
+  // Only what gets installed: a file missing from the package has to fail here too.
+  for (const file of await listFiles({ cwd: root, packageManager: PackageManager.None })) {
+    await cp(path.join(root, file), path.join(extension, file));
+  }
   await mkdir(workspace);
   const git = (...args) => execFileSync('git', args, { cwd: workspace });
   const order = path.join(workspace, 'order.ts');
@@ -52,7 +58,7 @@ try {
     findVSCode(),
     [
       workspace,
-      `--extensionDevelopmentPath=${root}`,
+      `--extensionDevelopmentPath=${extension}`,
       `--extensionTestsPath=${path.join(root, 'dist', 'e2e', 'index.js')}`,
       `--user-data-dir=${path.join(temp, 'user')}`,
       `--extensions-dir=${path.join(temp, 'extensions')}`,
