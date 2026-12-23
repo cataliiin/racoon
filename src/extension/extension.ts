@@ -41,17 +41,31 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   // The list follows the block being read, in either place.
   let reading: Node | null = null;
   let revealed = '';
+  let revealing = false;
   function follow(node: Node | null = reading): void {
     reading = node;
-    // Revealing in a hidden list would open the sidebar.
-    if (!node || !view.visible) return;
-    const key = node.kind === 'block' ? node.block.id : node.path;
-    if (key === revealed) return;
-    revealed = key;
-    view.reveal(node, { select: true, focus: false }).then(undefined, () => {
-      // The list has changed meanwhile; the next move tries again.
-      if (revealed === key) revealed = '';
-    });
+    if (!revealing) void catchUp();
+  }
+
+  /** One at a time, or an older one could finish last and win. */
+  async function catchUp(): Promise<void> {
+    revealing = true;
+    // It fails when the list changes meanwhile, so it gets a few more tries.
+    for (let failures = 0; failures < 5; ) {
+      // Revealing in a hidden list would open the sidebar.
+      if (!reading || !view.visible) break;
+      const key = reading.kind === 'block' ? reading.block.id : reading.path;
+      if (key === revealed) break;
+      revealed = key;
+      try {
+        await view.reveal(reading, { select: true, focus: false });
+      } catch {
+        failures += 1;
+        revealed = '';
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    revealing = false;
   }
 
   const editors = new EditorReview(

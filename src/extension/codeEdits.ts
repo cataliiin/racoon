@@ -189,9 +189,20 @@ export class CodeEdits {
     this.#changed();
     if (reason !== undefined || edit.writing) return;
     const { version } = document;
-    setTimeout(() => {
-      if (this.#edit === edit && document.version === version && !document.isDirty) this.#reloaded(edit);
+    const settled = () => this.#edit === edit && document.version === version && !document.isDirty && !edit.writing;
+    setTimeout(async () => {
+      // VS Code may report unsaved changes late, so only the disk can tell where the text came from.
+      if (settled() && (await this.#isOnDisk(document)) && settled()) this.#reloaded(edit);
     }, SETTLE);
+  }
+
+  async #isOnDisk(document: vscode.TextDocument): Promise<boolean> {
+    try {
+      const saved = new TextDecoder().decode(await vscode.workspace.fs.readFile(document.uri));
+      return saved.replaceAll('\r', '') === document.getText().replaceAll('\r', '');
+    } catch {
+      return false;
+    }
   }
 
   /** The file changed on disk, so the text on screen was not typed by the user. */
