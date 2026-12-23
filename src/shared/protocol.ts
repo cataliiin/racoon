@@ -1,0 +1,145 @@
+/** Messages between the extension and the review panel. */
+
+export type Status = 'needs_review' | 'draft' | 'sent' | 'ok';
+
+/** `mark` tells that these characters differ from the other version of the line. */
+export type Span = readonly [text: string, style: string, mark: boolean];
+
+export interface LineView {
+  /** `gap` stands for unchanged lines that are left out. */
+  readonly kind: 'context' | 'added' | 'removed' | 'gap';
+  readonly oldNo: number | null;
+  readonly newNo: number | null;
+  readonly spans: readonly Span[];
+}
+
+export interface ThreadView {
+  readonly id: string;
+  readonly state: 'draft' | 'sent';
+  readonly comment: string;
+  /** What the proposed code changes; no lines means the block is deleted. */
+  readonly code: readonly LineView[] | null;
+  readonly mode: 'exact' | 'sketch';
+  /** Changes the proposed code needs elsewhere in the file. */
+  readonly outside: number;
+  /** About code the user wrote. */
+  readonly own: boolean;
+  /** The block is no longer as it was when this was written or sent. */
+  readonly changed: boolean;
+  readonly oldCode: string;
+  readonly place: string;
+}
+
+export interface BlockView {
+  readonly id: string;
+  readonly title: string;
+  readonly place: string;
+  readonly change: string;
+  readonly status: Status;
+  readonly note: string | null;
+  /** Written by the user, with the code from before, when it is known. */
+  readonly edited: { readonly before: string | null } | null;
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly LineView[];
+  readonly canPropose: boolean;
+  readonly canOpen: boolean;
+  readonly threads: readonly ThreadView[];
+}
+
+export interface FileView {
+  readonly path: string;
+  readonly note: string | null;
+  readonly blocks: readonly BlockView[];
+  /** Comments about the whole file. */
+  readonly comments: readonly ThreadView[];
+  readonly canComment: boolean;
+  /** Comments whose block could not be found again. */
+  readonly loose: readonly ThreadView[];
+}
+
+export interface PanelState {
+  readonly scope: string;
+  readonly error: string | null;
+  readonly done: number;
+  readonly total: number;
+  readonly drafts: number;
+  readonly fileIndex: number;
+  readonly fileCount: number;
+  readonly file: FileView | null;
+}
+
+export type ToPanel =
+  | { readonly type: 'state'; readonly state: PanelState }
+  /** Moves the focus to a block of the file shown last. */
+  | { readonly type: 'focus'; readonly blockId: string }
+  /** Opens the comment about the whole file. */
+  | { readonly type: 'commentFile' };
+
+export type ToExtension =
+  /** The block being read has changed. */
+  | { type: 'active'; blockId: string }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'nextFile' | 'previousFile' }
+  | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
+  | { readonly type: 'approve' | 'withdraw' | 'open' | 'propose'; readonly blockId: string }
+  | {
+      readonly type: 'draft';
+      readonly blockId: string;
+      /** Null until the draft has been saved once. */
+      readonly threadId: string | null;
+      readonly comment: string;
+    }
+  | {
+      readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply' | 'switchMode' | 'removeCode';
+      readonly threadId: string;
+    };
+
+/** One draft in the page where the message is put together. */
+export interface RecapItem {
+  readonly id: string;
+  /** `loose`: its block could not be found again. */
+  readonly kind: 'block' | 'file' | 'loose';
+  readonly path: string;
+  readonly title: string;
+  readonly place: string;
+  readonly blockId: string | null;
+  readonly comment: string;
+  readonly code: readonly LineView[] | null;
+  readonly mode: 'exact' | 'sketch';
+  readonly outside: number;
+  readonly own: boolean;
+  readonly changed: boolean;
+  readonly held: boolean;
+  readonly canPropose: boolean;
+}
+
+export interface RecapState {
+  readonly error: string | null;
+  readonly note: string;
+  readonly keepNote: boolean;
+  readonly code: boolean;
+  readonly verified: boolean;
+  readonly reply: boolean;
+  readonly items: readonly RecapItem[];
+  /** Sent before, without any change since. */
+  readonly unanswered: readonly { readonly id: string; readonly place: string; readonly comment: string }[];
+  readonly toReview: number;
+  /** Exactly what gets copied; empty when there is nothing to send. */
+  readonly message: string;
+  readonly last: {
+    readonly at: number;
+    readonly count: number;
+    readonly text: string;
+    readonly canTakeBack: boolean;
+  } | null;
+}
+
+export type ToRecap = { readonly type: 'recap'; readonly state: RecapState };
+
+export type FromRecap =
+  | { readonly type: 'ready' | 'copy' | 'send' | 'openText' | 'copyLast' | 'takeBack' | 'review' }
+  | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
+  | { readonly type: 'hold'; readonly threadId: string; readonly held: boolean }
+  | { readonly type: 'discard' | 'acknowledge' | 'resend' | 'switchMode' | 'removeCode' | 'open' | 'editCode'; readonly threadId: string }
+  | { readonly type: 'note'; readonly note: string }
+  | { readonly type: 'form'; readonly option: 'code' | 'verified' | 'reply' | 'keepNote'; readonly on: boolean };
