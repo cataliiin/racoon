@@ -25,7 +25,7 @@ Aceleași în panoul Racoon și în editor, chiar și în timp ce scrii. Pe macO
 | `Alt+C` | Comentează blocul |
 | `Alt+W` | Comentează tot fișierul |
 | `Alt+P` | Scrii varianta ta de cod |
-| `Alt+X` | Scoate modificarea agentului din fișier și pune la loc codul vechi |
+| `Alt+X` | Scoate modificarea din fișier și pune la loc codul vechi |
 | `Alt+D` | Șterge ciorna blocului; `Alt+U` o aduce înapoi |
 | `Alt+U` | Anulează decizia de la blocul curent sau, dacă nu are, ultima decizie luată |
 | `Alt+M` | Deschide „Review and Send” |
@@ -36,28 +36,24 @@ Cât timp scrii o variantă de cod:
 | Taste | Acțiune |
 | --- | --- |
 | `Alt+Enter` | Gata: varianta rămâne ca propunere pentru agent |
-| `Ctrl+S` | Scrie varianta direct în fișier, fără agent |
+| `Ctrl+S` | Scrie varianta direct în fișier, fără agent; în panou, și după ce ai închis editorul |
 | `Alt+Q` | Renunță la ce ai scris acum; în panou, `Alt+U` o aduce înapoi |
 | `Alt+O` | Din panou, continuă în editorul VS Code |
 | `Ctrl+Enter` | Într-un comentariu: gata, ciorna e salvată |
 
 ## Codul vechi înapoi
 
-Dacă nu vrei o modificare, o scoți din fișier fără să mai întrebi agentul. Butonul spune exact ce se întâmplă:
+„Revert change” scoate o modificare din fișier, fără să mai întrebi agentul: codul vechi revine, codul adăugat dispare, iar cel șters e pus la loc. „Bring change back” anulează.
 
-| Agentul a | Butonul | Undo |
-| --- | --- | --- |
-| modificat cod | „Remove agent’s change” | „Bring back agent’s change” |
-| adăugat cod | „Remove agent’s code” | „Bring back agent’s code” |
-| șters cod | „Restore deleted code” | „Delete code again” |
-
-Dacă în bloc ai scris și tu cod în fișier, butonul devine „Remove all changes, mine too”. Ca să scoți doar codul tău, folosește „Undo my edit”. O variantă încă netrimisă nu e în fișier, deci butonul nu o privește.
+Dacă ai scris și tu în bloc, direct în fișier, butonul devine „Revert all, my edit too”. Ca să scoți doar codul tău, folosește „Undo my edit”. O variantă încă netrimisă nu e în fișier, deci butonul nu o privește.
 
 Blocul se mută la „OK”, iar mesajul îi spune agentului ce ai scos, ca să nu refacă modificarea. „Undo” o pune la loc, împreună cu ciorna ei, cât timp locul din fișier nu s-a schimbat și nu ai făcut commit. Dacă fișierul nou nu mai are nimic în el, se șterge; un fișier șters revine întreg.
 
 ## Varianta ta de cod
 
 În panou scrii chiar sub bloc, într-un editor mic: culori, sugestii din cuvintele fișierului, căutare, mai multe cursoare, `Ctrl+/`, `Ctrl+D`, indentare. Se salvează singur ca ciornă pentru agent. „Write to file” o scrie direct în fișier și marchează blocul OK.
+
+Dacă agentul poate schimba ceva la codul tău, spune-i în comentariu, sub cod. „Delete draft” șterge ciorna cu tot cu comentariu, iar `Alt+U` o aduce înapoi.
 
 Editorul mic nu are IntelliSense și nu arată erorile, fiindcă VS Code nu lasă extensiile să pună editorul lui într-o pagină. „Continue in VS Code editor” îți duce textul în editorul adevărat.
 
