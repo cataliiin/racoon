@@ -270,7 +270,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('workbench.action.files.save');
     await until(() => !api.edits.active && session.drafts[0]?.own === true, 'the version is taken over');
     assert.match(readFileSync(validate, 'utf8'), /return false/);
-    assert.match(session.preview(), /I changed this code myself[\s\S]*return false[\s\S]*Comment: use it everywhere/);
+    assert.match(session.preview(), /I changed this code myself[\s\S]*return false[\s\S]*Comment:\*\* use it everywhere/);
     session.discard(session.drafts[0]!.id);
     assert.equal(statuses()[2], 'validate():ok');
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
@@ -301,8 +301,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     try {
       await vscode.commands.executeCommand('racoon.send');
       const message = await vscode.env.clipboard.readText();
-      assert.match(message, /^order\.ts · saveOrder\(\)/);
-      assert.match(message, /Comment: separă validarea/);
+      assert.match(message, /^## 1\. `order\.ts` · saveOrder\(\)/);
+      assert.match(message, /Comment:\*\* separă validarea/);
     } finally {
       await vscode.env.clipboard.writeText(clipboard);
     }

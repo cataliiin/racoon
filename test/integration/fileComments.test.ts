@@ -31,9 +31,9 @@ test('a comment on a file leaves its blocks alone and goes first in the message'
 
   const { clipboard, result } = await send(session);
   assert.equal(result.kind === 'sent' && result.count, 2);
-  assert.match(clipboard, /^a\.ts \(whole file\)\nComment: split this file\n\na\.ts · two\(\)/);
+  assert.match(clipboard, /^## 1\. `a\.ts` · whole file\n\n\*\*Comment:\*\* split this file\n\n## 2\. `a\.ts` · two\(\)/);
   // Not a contradiction: the comment may ask for changes in verified blocks.
-  assert.match(clipboard, /- a\.ts: one\(\) \(unless my comment on the whole file requires it\)\n- b\.ts \(all changes\)\n/);
+  assert.match(clipboard, /- `a\.ts`: one\(\) \(unless my comment on the whole file requires it\)\n- `b\.ts` \(all changes\)\n/);
   assert.equal(session.fileThreads('a.ts')[0]?.state, 'sent');
 });
 
@@ -77,7 +77,7 @@ test('a file comment survives a rename, a commit and a restart', async (t) => {
   await session.flush();
   const again = await project.open();
   assert.equal(again.fileThreads('c.ts')[0]?.comment, 'keep me');
-  assert.match(again.preview(), /^c\.ts \(whole file\)\nComment: keep me/);
+  assert.match(again.preview(), /^## 1\. `c\.ts` · whole file\n\n\*\*Comment:\*\* keep me/);
 });
 
 test('sending a file comment again joins the draft being written', async (t) => {

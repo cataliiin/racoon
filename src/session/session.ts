@@ -4,7 +4,7 @@ import path from 'node:path';
 import { applyChanges, applyProposal } from '../core/applyCode.ts';
 import { reconcile, setApproved } from '../core/approvals.ts';
 import { type OutsideChange, placesAfter } from '../core/proposal.ts';
-import { composeMessage, DEFAULT_FORM, type MessageForm, type OutgoingComment } from '../core/message.ts';
+import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
 import { locate } from '../core/tracking.ts';
 import {
   allBlocks, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
@@ -596,6 +596,11 @@ export class ReviewSession {
 
   preview(): string {
     return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form);
+  }
+
+  /** What `preview` says, before it becomes text. */
+  previewParts(): MessagePart[] {
+    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form);
   }
 
   get lastSent(): SentMessage | undefined {

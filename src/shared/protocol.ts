@@ -113,6 +113,12 @@ export interface RecapItem {
   readonly canPropose: boolean;
 }
 
+export type PartView =
+  | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
+  | { readonly kind: 'text' | 'comment' | 'closing'; readonly text: string }
+  | { readonly kind: 'code'; readonly title: string; readonly lines: readonly LineView[] }
+  | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] };
+
 export interface RecapState {
   readonly error: string | null;
   readonly note: string;
@@ -126,6 +132,8 @@ export interface RecapState {
   readonly toReview: number;
   /** Exactly what gets copied; empty when there is nothing to send. */
   readonly message: string;
+  /** The same message, to be shown formatted. */
+  readonly parts: readonly PartView[];
   readonly last: {
     readonly at: number;
     readonly count: number;

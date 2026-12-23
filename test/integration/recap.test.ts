@@ -43,7 +43,7 @@ test('the form of the message can be chosen', async (t) => {
   session.saveComment(block(session, 'one()').id, 'first');
   session.saveDraft(block(session, 'two()').id, { comment: '', code: '', mode: 'exact' });
   session.setForm({ note: 'Run the tests.' });
-  assert.match(session.preview(), /^About the whole change:\nRun the tests\.\n\na\.ts · one\(\)/);
+  assert.match(session.preview(), /^## For all changes\n\nRun the tests\.\n\n## 1\. `a\.ts` · one\(\)/);
 
   session.setForm({ code: false, verified: false, reply: false });
   const text = session.preview();

@@ -125,11 +125,11 @@ export class EditorComments {
     const subject =
       thread.track.kind === 'file' ? 'Whole file'
       : block ? titleOf(block)
-      : `No longer tied to a block${thread.track.label ? ` (was ${thread.track.label})` : ''}`;
+      : `${thread.track.label ?? 'Code'} · rewritten, or not among the current changes`;
     const news =
       own && !changed ? 'about code you wrote'
       : state === 'sent' ? (changed ? 'the code has changed since' : 'the code has not changed yet')
-      : block && changed ? 'the code has changed since you commented'
+      : block && changed ? 'the code changed after you wrote this'
       : '';
     view.label = [subject, news].filter(Boolean).join(' · ');
     view.contextValue = state;
@@ -152,7 +152,7 @@ export class EditorComments {
       appendChanges(text, lines);
       comments.push({
         threadId: thread.id,
-        author: { name: mode === 'exact' ? 'Your code, to be used exactly as is' : 'Your code, as a sketch' },
+        author: { name: mode === 'exact' ? 'Your code · the agent uses it as written' : 'Your code · the agent may improve it' },
         body: text,
         mode: vscode.CommentMode.Preview,
         contextValue: state === 'draft' ? 'code' : 'sentCode',
@@ -164,7 +164,7 @@ export class EditorComments {
   #comment(thread: Thread, body: string, mode = vscode.CommentMode.Preview): ShownComment {
     return {
       threadId: thread.id,
-      author: { name: thread.state === 'draft' ? 'Draft, leaves when you press Send' : 'You asked' },
+      author: { name: thread.state === 'draft' ? 'Draft, not sent yet' : 'You asked' },
       body,
       mode,
       contextValue: thread.state,

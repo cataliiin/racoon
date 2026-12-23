@@ -82,8 +82,8 @@ test('proposed code cannot break out of its fence', () => {
     { base: '', files: [] },
     new Set(),
   );
-  assert.match(message, /\n`````\n````\nx\n`````\n/);
-  assert.match(message, /sketch/);
+  assert.match(message, /\n`````md\n````\nx\n`````\n/);
+  assert.match(message, /improve it/);
 });
 
 test('similarity ignores indentation', () => {

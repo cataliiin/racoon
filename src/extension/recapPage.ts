@@ -45,7 +45,7 @@ export class RecapPage {
       this.#panel.reveal(undefined, false);
       return;
     }
-    const panel = createPage(this.#extensionUri, 'racoon.recap', 'Racoon: Message', 'recap');
+    const panel = createPage(this.#extensionUri, 'racoon.recap', 'Racoon: Review and Send', 'recap');
     this.#panel = panel;
     panel.webview.onDidReceiveMessage((message: FromRecap) => {
       this.#receive(message).catch((error: Error) => {

@@ -68,7 +68,7 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 - Un comentariu nou pe un bloc OK îi retrage aprobarea.
 - După „Aplică direct”, blocul devine OK doar dacă tot ce conține a fost scris de tine; dacă s-a unit cu altă modificare, rămâne de verificat.
 - „Aplică direct” refuză și fișierele nesalvate din editor, cele care nu sunt UTF-8 și linkurile simbolice.
-- În mesaj, codul stă între marcaje ```, ca indentarea lui să ajungă exactă la agent.
+- Mesajul e Markdown, cu comentariile numerotate. Codul stă între marcaje ```, ca indentarea lui să ajungă exactă la agent.
 
 ## Etapa 0: scheletul
 
@@ -210,8 +210,9 @@ Ordinea din listă rămâne ordinea de citire, deci folderele nu sunt mutate în
 - [x] Toate ciornele într-un ecran, editabile, lângă mesajul exact
 - [x] Ciorne păstrate pentru mai târziu, notă generală, opțiuni de formă
 - [x] Copiere fără trimitere, ultimul mesaj copiat din nou, trimitere dată înapoi
+- [x] Previzualizare formatată, construită din aceleași bucăți ca textul copiat, nu din HTML
 
-Ordinea rămâne cea din proiect, iar textul final nu se editează în ecran: altfel n-ar mai corespunde cu ciornele. Pentru asta există „Open as text”.
+Ordinea rămâne cea din proiect, iar textul final nu se editează în ecran: altfel n-ar mai corespunde cu ciornele. Pentru asta există „Edit a copy”.
 
 **Gata când:** ce se copiază este identic cu ce arată ecranul.
 

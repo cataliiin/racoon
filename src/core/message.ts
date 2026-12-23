@@ -30,48 +30,74 @@ export function lineRange(start: number, count: number): string {
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;
 }
 
+/** The message piece by piece: the text and the page that shows it come from the same place. */
+export type MessagePart =
+  /** The number is for the agent's answer; `threadId` tells which draft this starts. */
+  | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
+  | { readonly kind: 'text' | 'comment'; readonly text: string }
+  | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly diff: boolean }
+  | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] }
+  | { readonly kind: 'closing'; readonly text: string };
+
 /** A fence longer than any run of backticks inside, so code cannot close it. */
-function fenced(code: string): string {
+function fenced(code: string, language: string): string {
   const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map((match) => match[0].length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `${fence}\n${code}\n${fence}`;
+  return `${fence}${language}\n${code}\n${fence}`;
 }
 
-function entry({ thread, block, own, anchor }: OutgoingComment, quoted: boolean): string {
-  if (anchor.kind === 'file') return `${anchor.path} (whole file)\nComment: ${thread.comment.trim()}`;
-  const where = [anchor.path, anchor.label, lineRange(anchor.newStart, anchor.newCount)];
-  const parts = [where.filter(Boolean).join(' · ')];
-  if (own) parts.push('(I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.)');
-  else if (!block) parts.push('(This block no longer exists in this form; the code below is what I commented on.)');
-  if (block?.note) parts.push(`Change: ${block.note}`);
+function markdown(part: MessagePart): string {
+  switch (part.kind) {
+    case 'heading': {
+      const title = [part.path && `\`${part.path}\``, part.title].filter(Boolean).join(' · ');
+      return `## ${part.number === null ? '' : `${part.number}. `}${title}`;
+    }
+    case 'text': return part.text;
+    case 'comment': return `**Comment:** ${part.text}`;
+    case 'code': {
+      const language = part.diff ? 'diff' : (/\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
+      return `**${part.title}:**\n${fenced(part.code, language)}`;
+    }
+    case 'list': return part.items.map(({ path, detail }) => `- \`${path}\`${detail}`).join('\n');
+    case 'closing': return `---\n\n${part.text}`;
+  }
+}
 
-  const code = anchor.code.join('\n');
-  const heading = block || own ? 'Current code' : 'Commented code';
+function entry({ thread, block, own, anchor }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+  const { path } = anchor;
+  const comment: MessagePart[] = thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() }];
+  const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
+  if (anchor.kind === 'file') return [heading('whole file'), ...comment];
+
+  const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · '))];
+  const code = (title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, diff });
+  if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
+  else if (!block) parts.push({ kind: 'text', text: 'This code has changed since, or is not among the changes I am looking at now. Below is what I commented on.' });
+  if (block?.note) parts.push({ kind: 'text', text: `Change: ${block.note}` });
+
   // Without a block, or to say what to delete, the code is the only way to tell what is meant.
   const needed = (!block && !own) || thread.code === '';
-  if (anchor.code.length > 0 && (quoted || needed)) parts.push(`${heading}:\n${fenced(code)}`);
-  if (anchor.removed.length > 0 && block?.change === 'removed') {
-    parts.push(`Deleted code:\n${fenced(anchor.removed.join('\n'))}`);
+  if (anchor.code.length > 0 && (quoted || needed)) {
+    code(block || own ? 'Current code' : 'Code I commented on', anchor.code.join('\n'));
   }
-  if (thread.comment.trim() !== '') parts.push(`Comment: ${thread.comment.trim()}`);
-  if (thread.code !== undefined) {
-    const how =
+  if (anchor.removed.length > 0 && block?.change === 'removed') code('Deleted code', anchor.removed.join('\n'));
+  parts.push(...comment);
+  if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.' });
+  else if (thread.code !== undefined) {
+    code(
       thread.mode === 'exact'
-        ? 'use it exactly as is and adapt the rest: calls, tests'
-        : 'sketch: follow the direction, but you may improve the code';
-    parts.push(
-      thread.code === ''
-        ? 'Proposed code: delete the code above.'
-        : `Proposed code (${how}):\n${fenced(thread.code)}`,
+        ? 'Proposed code (use it as written and adapt the rest: calls, tests)'
+        : 'Proposed code (keep the idea, but improve it where you can)',
+      thread.code,
     );
   }
   if (thread.outside?.length) {
     const changes = thread.outside.map(({ line, removed, added }) =>
       [`@@ line ${line} @@`, ...removed.map((text) => `-${text}`), ...added.map((text) => `+${text}`)].join('\n'),
     );
-    parts.push(`It also needs these changes in the same file:\n${fenced(changes.join('\n'))}`);
+    code('It also needs these changes in the same file', changes.join('\n'), true);
   }
-  return parts.join('\n');
+  return parts;
 }
 
 function verifiedList(
@@ -79,27 +105,32 @@ function verifiedList(
   approved: ReadonlySet<string>,
   /** Files with a comment of their own, which may ask for changes anywhere in them. */
   discussed: ReadonlySet<string>,
-): string[] {
+): { path: string; detail: string }[] {
   return snapshot.files.flatMap((file) => {
     const except = discussed.has(file.path) ? ' (unless my comment on the whole file requires it)' : '';
     const done = file.blocks.filter((block) => approved.has(block.id));
     if (done.length === 0) return [];
-    if (done.length === file.blocks.length) return [`${file.path} (all changes)${except}`];
+    if (done.length === file.blocks.length) return [{ path: file.path, detail: ` (all changes)${except}` }];
     const names = done.map(
       (block) => block.label ?? block.note ?? lineRange(block.newStart, block.newCount),
     );
-    return [`${file.path}: ${[...new Set(names)].join(', ')}${except}`];
+    return [{ path: file.path, detail: `: ${[...new Set(names)].join(', ')}${except}` }];
   });
 }
 
-export function composeMessage(
+export function messageParts(
   comments: readonly OutgoingComment[],
   snapshot: Snapshot,
   approved: ReadonlySet<string>,
   form: MessageForm = DEFAULT_FORM,
-): string {
-  const sections = comments.map((comment) => entry(comment, form.code));
-  if (form.note.trim() !== '') sections.unshift(`About the whole change:\n${form.note.trim()}`);
+): MessagePart[] {
+  const parts: MessagePart[] = [];
+  const heading = (title: string) => parts.push({ kind: 'heading', number: null, path: null, title, threadId: null });
+  if (form.note.trim() !== '') {
+    heading('For all changes');
+    parts.push({ kind: 'text', text: form.note.trim() });
+  }
+  parts.push(...comments.flatMap((comment, index) => entry(comment, index + 1, form.code)));
   const verified = !form.verified ? [] : verifiedList(
     snapshot,
     // A block with a comment has its own instructions.
@@ -107,8 +138,15 @@ export function composeMessage(
     new Set(comments.filter(({ anchor }) => anchor.kind === 'file').map(({ anchor }) => anchor.path)),
   );
   if (verified.length > 0) {
-    sections.push(`Do not modify, already verified:\n${verified.map((item) => `- ${item}`).join('\n')}`);
+    heading('Do not modify, already verified');
+    parts.push({ kind: 'list', items: verified });
   }
-  if (form.reply) sections.push(comments.length > 0 ? 'Reply briefly to each comment.' : 'Reply briefly.');
-  return `${sections.join('\n\n')}\n`;
+  if (form.reply) {
+    parts.push({ kind: 'closing', text: comments.length > 0 ? 'Reply briefly to each comment, by its number.' : 'Reply briefly.' });
+  }
+  return parts;
+}
+
+export function composeMessage(...input: Parameters<typeof messageParts>): string {
+  return `${messageParts(...input).map(markdown).join('\n\n')}\n`;
 }

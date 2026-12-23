@@ -18,14 +18,14 @@ Agentul a făcut deja commit? Din „Review From…” alegi primul commit de ve
 
 ## Mesajul pentru agent
 
-Ecranul „Review and Send” are în stânga ciornele, iar în dreapta mesajul exact, care se schimbă pe măsură ce lucrezi.
+Ecranul „Review and Send” are în stânga comentariile, iar în dreapta mesajul, care se schimbă pe măsură ce lucrezi. „Preview” îl arată formatat, „Plain text” arată exact ce se copiază: Markdown, cu comentariile numerotate ca agentul să răspundă pe rând.
 
-- Corectezi comentariile și codul propus direct acolo. Ciornele debifate rămân pentru un mesaj viitor.
-- „Note” se referă la toată modificarea, de exemplu „Run the tests when you are done.”. Cu „Keep for next messages” rămâne și data viitoare.
+- Corectezi comentariile și codul propus direct acolo. Cu „Send later” un comentariu rămâne pentru un mesaj viitor.
+- „Instructions for all changes” se referă la toată modificarea, de exemplu „Run the tests when you are done.”. Cu „Keep for next time” rămâne și data viitoare.
 - Alegi dacă mesajul citează codul actual, enumeră blocurile verificate și cere un răspuns scurt.
-- Vezi ce ai mai cerut și nu s-a schimbat încă; retrimiți sau renunți.
-- „Copy” doar copiază. „Copy and mark as sent” (`Ctrl+Enter`) încheie runda, iar „Undo” transformă comentariile la loc în ciorne, cât timp proiectul e deschis.
-- „Open as text” deschide o copie pe care o poți modifica de mână.
+- Vezi ce ai mai cerut și nu s-a schimbat încă: „Ask again” pune cererea în mesaj, „Drop” renunță la ea.
+- „Copy only” doar copiază. „Copy and mark as sent” (`Ctrl+Enter`) încheie runda, iar „Undo” transformă comentariile la loc în ciorne, cât timp proiectul e deschis.
+- „Edit a copy” deschide o copie pe care o poți modifica de mână.
 
 Pentru o trimitere rapidă, fără ecran, rulează din paleta de comenzi „Racoon: Copy Message and Mark as Sent”.
 

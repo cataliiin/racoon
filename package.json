@@ -82,7 +82,7 @@
       },
       {
         "command": "racoon.showEscaped",
-        "title": "Show Unverified Committed Blocks",
+        "title": "Show Committed Blocks Not Verified Yet",
         "category": "Racoon",
         "icon": "$(warning)"
       },
@@ -190,7 +190,7 @@
       },
       {
         "command": "racoon.comment.resend",
-        "title": "Send Again",
+        "title": "Ask Again",
         "category": "Racoon",
         "icon": "$(redo)"
       },
@@ -214,7 +214,7 @@
       },
       {
         "command": "racoon.comment.dismiss",
-        "title": "Dismiss",
+        "title": "Drop",
         "category": "Racoon",
         "icon": "$(close)"
       },
@@ -225,7 +225,7 @@
       },
       {
         "command": "racoon.write.sketch",
-        "title": "Propose Your Version as a Sketch",
+        "title": "Propose Your Version, Open to Changes",
         "category": "Racoon"
       },
       {
@@ -240,7 +240,7 @@
       },
       {
         "command": "racoon.comment.mode",
-        "title": "Switch Between Exact and Sketch",
+        "title": "Allow Changes to Your Code or Not",
         "category": "Racoon",
         "icon": "$(arrow-swap)"
       },

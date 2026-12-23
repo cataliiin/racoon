@@ -170,10 +170,10 @@ function history(thread: ThreadView): HTMLElement {
       h('span', { class: 'quiet' },
         thread.changed ? 'the code has changed since' : thread.own ? 'about code you wrote' : 'the code has not changed yet'),
       h('span', { class: 'space' }),
-      button('Send again', () => post({ type: 'resend', threadId: thread.id }), {
+      button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link', title: 'Turns it back into a draft, with the current code',
       }),
-      button('Dismiss', () => post({ type: 'discard', threadId: thread.id }), {
+      button('Drop', () => post({ type: 'discard', threadId: thread.id }), {
         key: `dismiss:${thread.id}`, class: 'link', title: 'Hides the comment without approving the block',
       }),
     ),
@@ -194,10 +194,10 @@ function loose(thread: ThreadView): HTMLElement {
       h('strong', {}, draft ? 'Draft' : 'You asked'),
       h('span', { class: 'quiet' }, thread.place),
       h('span', { class: 'space' }),
-      !draft && button('Send again', () => post({ type: 'resend', threadId: thread.id }), {
+      !draft && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link',
       }),
-      button(draft ? 'Delete' : 'Dismiss', () => post({ type: 'discard', threadId: thread.id }), {
+      button(draft ? 'Delete' : 'Drop', () => post({ type: 'discard', threadId: thread.id }), {
         key: `dismiss:${thread.id}`, class: 'link',
       }),
     ),
@@ -224,9 +224,9 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
         'div',
         { class: 'row label' },
         'Your code',
-        h('span', { class: 'quiet' }, exact ? 'for the agent to use exactly as is' : 'a sketch for the agent to improve'),
+        h('span', { class: 'quiet' }, exact ? 'The agent uses it as written' : 'The agent may improve it'),
         h('span', { class: 'space' }),
-        button(exact ? 'Make it a sketch' : 'Use exactly as is', act('switchMode'), { key: `mode:${block.id}`, class: 'link' }),
+        button(exact ? 'Allow changes' : 'Use as written', act('switchMode'), { key: `mode:${block.id}`, class: 'link' }),
         button('Remove code', act('removeCode'), { key: `nocode:${block.id}`, class: 'link' }),
       ),
       proposedCode(draft.code),
@@ -334,9 +334,9 @@ function blockCard(block: BlockView, index: number, count: number): HTMLElement 
       h(
         'div',
         { class: 'warning', attributes: { role: 'status' } },
-        h('span', {}, 'The code has changed since you commented.'),
+        h('span', {}, 'The code changed after you wrote this.'),
         h('span', { class: 'space' }),
-        button('Got it, keep the draft', () => post({ type: 'acknowledge', threadId: draft.id }), {
+        button('Keep comment', () => post({ type: 'acknowledge', threadId: draft.id }), {
           key: `ack:${draft.id}`, class: 'link',
         }),
       ),
@@ -453,8 +453,8 @@ function body(current: PanelState): HTMLElement {
   if (about) main.append(about);
   if (file.loose.length > 0) {
     main.append(
-      h('h2', {}, 'Comments without a block'),
-      h('p', { class: 'quiet' }, 'The code they were about was rewritten, moved, or is no longer in the list.'),
+      h('h2', {}, 'Comments on code not shown here'),
+      h('p', { class: 'quiet' }, 'The code was rewritten, or it is not among the changes you are reviewing now.'),
       ...file.loose.map(loose),
     );
   }

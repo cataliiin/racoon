@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { highlightLines, type Token } from '../core/highlight.ts';
-import { lineRange } from '../core/message.ts';
+import { lineRange, type MessagePart } from '../core/message.ts';
 import { allBlocks, type Block, type DiffLine, type FileChange, type Thread } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob } from '../git/snapshot.ts';
 import type {
-  BlockView, FileView, LineView, PanelState, RecapState, Span, ThreadView,
+  BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
 import type { ReviewSession } from './session.ts';
 
@@ -215,8 +215,25 @@ export async function panelState(
   };
 }
 
+function partView(part: MessagePart): PartView {
+  if (part.kind !== 'code') return part;
+  const { title, code, path, diff } = part;
+  const colors = diff ? null : highlightLines(path, code.replaceAll('\r', ''));
+  return {
+    kind: 'code',
+    title,
+    lines: code.replaceAll('\r', '').split('\n').map((text, index): LineView => ({
+      kind: !diff ? 'context' : text.startsWith('+') ? 'added' : text.startsWith('-') ? 'removed' : 'gap',
+      oldNo: null,
+      newNo: null,
+      spans: spansOf(text, colors?.[index], undefined),
+    })),
+  };
+}
+
 export function recapState(session: ReviewSession): RecapState {
   const { form, lastSent } = session;
+  const empty = session.leaving.length === 0 && form.note.trim() === '';
   return {
     error: session.error,
     note: form.note,
@@ -247,10 +264,11 @@ export function recapState(session: ReviewSession): RecapState {
     unanswered: session.unanswered.map((thread) => ({
       id: thread.id,
       place: [thread.track.path, thread.track.label].filter(Boolean).join(' · '),
-      comment: thread.comment.trim() || 'Proposed code',
+      comment: thread.comment.trim() || 'Your proposed code',
     })),
     toReview: allBlocks(session.snapshot).filter((block) => session.status(block) === 'needs_review').length,
-    message: session.leaving.length > 0 || form.note.trim() !== '' ? session.preview() : '',
+    message: empty ? '' : session.preview(),
+    parts: empty ? [] : session.previewParts().map(partView),
     last: lastSent ? { ...lastSent, canTakeBack: session.canTakeBack } : null,
   };
 }

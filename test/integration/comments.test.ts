@@ -27,10 +27,10 @@ async function afterSending(t: TestContext) {
 
 test('one full round: comment, send, agent edits, review again', async (t) => {
   const { project, session, clipboard } = await afterSending(t);
-  assert.match(clipboard, /^a\.ts · two\(\) · lines \d+-\d+\nCurrent code:\n```\n/);
-  assert.match(clipboard, /Comment: separă validarea/);
-  assert.match(clipboard, /Do not modify, already verified:\n- a\.ts: one\(\)/);
-  assert.match(clipboard, /Reply briefly to each comment\.\n$/);
+  assert.match(clipboard, /^## 1\. `a\.ts` · two\(\) · lines \d+-\d+\n\n\*\*Current code:\*\*\n```ts\n/);
+  assert.match(clipboard, /Comment:\*\* separă validarea/);
+  assert.match(clipboard, /## Do not modify, already verified\n\n- `a\.ts`: one\(\)/);
+  assert.match(clipboard, /Reply briefly to each comment, by its number\.\n$/);
   assert.deepEqual(statuses(session), ['one():ok', 'two():sent', 'three():needs_review']);
 
   project.edit('a.ts', 'x("two")', 'validate("two")');
@@ -170,7 +170,7 @@ test('tracking: a block split without a clear successor goes to file level', asy
   await session.refresh();
   assert.equal(blocks(session).length, 2);
   assert.deepEqual(session.looseThreads('a.txt').map((thread) => thread.comment), ['prea mult']);
-  assert.match(session.preview(), /This block no longer exists/);
+  assert.match(session.preview(), /This code has changed since/);
 });
 
 test('text written while the block changes is never lost', async (t) => {

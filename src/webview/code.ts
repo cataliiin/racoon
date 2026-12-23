@@ -5,7 +5,7 @@ import { h } from './dom.ts';
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /([\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff])/;
 
-function codeText(text: string): (Node | string)[] {
+export function codeText(text: string): (Node | string)[] {
   return text.split(INVISIBLE).filter(Boolean).map((part) => {
     if (!INVISIBLE.test(part)) return part;
     const code = part.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');

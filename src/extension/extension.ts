@@ -324,12 +324,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       let result = await current.send(deliver);
       if (result.kind === 'ignored') {
         const count = result.threads.length;
-        const resend = { title: 'Send Again' };
+        const resend = { title: 'Ask Again' };
         const drop = { title: 'Drop' };
         const answer = await vscode.window.showWarningMessage(
           count === 1
-            ? 'A comment you sent was not acted on. Send it again or drop it?'
-            : `${count} comments you sent were not acted on. Send them again or drop them?`,
+            ? 'You asked for a change before, but the code is still the same. Ask again?'
+            : `You asked for ${count} changes before, but the code is still the same. Ask again?`,
           {
             modal: true,
             detail: result.threads
