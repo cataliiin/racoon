@@ -30,9 +30,9 @@ Un test verifică automat că `core`, `git` și `session` nu importă `vscode`.
 
 ## Etapa 0: scheletul
 
-- [ ] TypeScript în mod strict, împachetare cu esbuild, teste cu `node --test`
-- [ ] Extensie minimă, cu o listă goală în bara laterală
-- [ ] Scripturi: `build`, `typecheck`, `test`, `test:e2e`, `package`
+- [x] TypeScript în mod strict, împachetare cu esbuild, teste cu `node --test`
+- [x] Extensie minimă, cu o listă goală în bara laterală
+- [x] Scripturi: `build`, `typecheck`, `test`, `test:e2e`, `package`
 
 **Gata când:** extensia pornește într-un VS Code real, iar toate scripturile trec.
 

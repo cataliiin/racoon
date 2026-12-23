@@ -1,0 +1,94 @@
+// Runs the e2e suite inside a real VS Code, isolated from the user's profile.
+// Set VSCODE_PATH to choose the executable; otherwise the installed one is used.
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const TIMEOUT_MS = 90_000;
+
+function findVSCode() {
+  if (process.env.VSCODE_PATH) return process.env.VSCODE_PATH;
+  if (process.platform === 'win32') {
+    const found = execFileSync('where.exe', ['code.cmd'], { encoding: 'utf8' });
+    const launcher = found.split(/\r?\n/)[0];
+    const executable = path.join(path.dirname(launcher), '..', 'Code.exe');
+    if (existsSync(executable)) return executable;
+  }
+  throw new Error('VS Code not found. Set VSCODE_PATH to its executable.');
+}
+
+const root = path.resolve(import.meta.dirname, '..');
+const temp = await mkdtemp(path.join(tmpdir(), 'racoon-e2e-'));
+const workspace = path.join(temp, 'workspace');
+const resultFile = path.join(temp, 'result.json');
+let failed = true;
+
+try {
+  await mkdir(workspace);
+  await writeFile(path.join(workspace, 'order.ts'), 'export const total = 0;\n');
+  execFileSync('git', ['init', '-q'], { cwd: workspace });
+
+  // An inherited value would make Code.exe start as plain Node.
+  const env = { ...process.env, RACOON_E2E_RESULT: resultFile };
+  for (const key of Object.keys(env)) {
+    if (key === 'ELECTRON_RUN_AS_NODE' || key.startsWith('VSCODE_')) delete env[key];
+  }
+
+  const child = spawn(
+    findVSCode(),
+    [
+      workspace,
+      `--extensionDevelopmentPath=${root}`,
+      `--extensionTestsPath=${path.join(root, 'dist', 'e2e', 'index.js')}`,
+      `--user-data-dir=${path.join(temp, 'user')}`,
+      `--extensions-dir=${path.join(temp, 'extensions')}`,
+      '--disable-extensions',
+      '--disable-updates',
+      '--disable-workspace-trust',
+      '--disable-telemetry',
+      '--skip-welcome',
+      '--skip-release-notes',
+      '--verbose',
+    ],
+    { env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let output = '';
+  const exitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`VS Code did not finish within ${TIMEOUT_MS / 1000}s.`));
+    }, TIMEOUT_MS);
+    const collect = (chunk) => {
+      output += chunk;
+      // VS Code would wait 30s for its installer before giving up.
+      if (output.includes('vscode-updating is held')) {
+        clearTimeout(timer);
+        child.kill();
+        reject(new Error('VS Code has a pending update. Restart it, then run the tests again.'));
+      }
+    };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+
+  // The suite must report explicitly: a clean exit alone does not prove it ran.
+  if (!existsSync(resultFile)) {
+    throw new Error(`No test result (exit code ${exitCode}).\n${output.slice(-3000)}`);
+  }
+  const { version, results } = JSON.parse(await readFile(resultFile, 'utf8'));
+  console.log(`VS Code ${version}`);
+  for (const { name, error } of results) console.log(error ? `✖ ${name}\n${error}` : `✔ ${name}`);
+  failed = exitCode !== 0 || results.length === 0 || results.some((result) => result.error);
+} finally {
+  await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(
+    (error) => console.warn(`Could not remove ${temp}: ${error.message}`),
+  );
+}
+process.exitCode = failed ? 1 : 0;

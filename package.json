@@ -1,0 +1,67 @@
+{
+  "name": "racoon",
+  "displayName": "Racoon",
+  "description": "Verifică bloc cu bloc codul scris de un agent AI.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "racoon-dev",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "files": [
+    "dist/extension.js",
+    "media"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Racoon rulează Git în proiect, deci are nevoie de un workspace de încredere."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "racoon",
+          "title": "Racoon",
+          "icon": "media/racoon.svg"
+        }
+      ]
+    },
+    "views": {
+      "racoon": [
+        {
+          "id": "racoon.changes",
+          "name": "Modificări",
+          "contextualTitle": "Racoon"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "racoon.changes",
+        "contents": "Racoon nu citește încă modificările din proiect. Lista de fișiere și blocuri vine în etapa 1."
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "test:e2e": "node scripts/build.mjs --e2e && node scripts/e2e.mjs",
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
+    "vscode:prepublish": "npm run typecheck && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "1.100.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
