@@ -1,0 +1,70 @@
+# Racoon
+
+Extensie VS Code cu care verifici, bloc cu bloc, codul scris de un agent AI. Tu citești și decizi; Racoon ține minte ce ai verificat și adună observațiile tale într-un singur mesaj pentru agent.
+
+Interfața e în engleză. Rulează local: fără server, fără cheie API. Codul ajunge la agent doar când lipești tu mesajul în chat.
+
+## Cum lucrezi
+
+1. Agentul modifică proiectul, iar blocurile schimbate apar în bara laterală, la Racoon.
+2. Citești fiecare bloc: `A` dă OK și trece la următorul, `C` comentează, `E` scrie varianta ta de cod, `O` deschide fișierul, `J` și `K` merg la blocul anterior și următor.
+   `F` comentează tot fișierul, pentru observații care nu țin de un singur bloc.
+3. „Review and Send” arată tot ce pleacă la agent. De acolo copiezi mesajul și îl lipești în chat.
+4. După ce agentul modifică, revin la verificat doar blocurile schimbate, cu ce ai cerut afișat deasupra.
+
+Agentul a făcut deja commit? Din „Review From…” alegi primul commit de verificat.
+
+## Mesajul pentru agent
+
+Ecranul „Review and Send” are în stânga ciornele, iar în dreapta mesajul exact, care se schimbă pe măsură ce lucrezi.
+
+- Corectezi comentariile și codul propus direct acolo. Ciornele debifate rămân pentru un mesaj viitor.
+- „Note” se referă la toată modificarea, de exemplu „Run the tests when you are done.”. Cu „Keep for next messages” rămâne și data viitoare.
+- Alegi dacă mesajul citează codul actual, enumeră blocurile verificate și cere un răspuns scurt.
+- Vezi ce ai mai cerut și nu s-a schimbat încă; retrimiți sau renunți.
+- „Copy” doar copiază. „Copy and mark as sent” (`Ctrl+Enter`) încheie runda, iar „Undo” transformă comentariile la loc în ciorne, cât timp proiectul e deschis.
+- „Open as text” deschide o copie pe care o poți modifica de mână.
+
+Pentru o trimitere rapidă, fără ecran, rulează din paleta de comenzi „Racoon: Copy Message and Mark as Sent”.
+
+## Lista din stânga
+
+„View as Tree” și „View as List” schimbă între foldere și lista simplă de fișiere.
+
+Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă OK la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, cu clic dreapta, „Undo OK”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „OK All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
+
+## Direct în editor
+
+Din bara listei, „Review in the Editor” mută verificarea în editorul obișnuit: fișierul întreg, cu blocurile evidențiate și acțiunile deasupra fiecăruia. „Review in the Racoon Panel” te aduce înapoi. Ciornele și stările sunt aceleași în ambele.
+
+| Taste (pe macOS, `Ctrl+Alt` în loc de `Alt`) | Acțiune |
+| --- | --- |
+| `Alt+A` | OK, apoi blocul următor |
+| `Alt+C` | Comentează; `Ctrl+Enter` salvează ciorna |
+| `Alt+P` | Scrii varianta ta, în fișierul real |
+| `Alt+Enter` | Trimite varianta ta ca propunere pentru agent |
+| `Ctrl+S` | Scrie varianta ta direct în fișier, fără agent |
+| `Alt+O` | Compară cu versiunea veche |
+| `Alt+J` / `Alt+K` | Blocul anterior / următor |
+
+Cât timp scrii o variantă, ai culorile și IntelliSense-ul obișnuite. „Propose to Agent” o păstrează ca ciornă și aduce fișierul la loc; „Write to File” o salvează și marchează blocul OK. Dacă ai și un comentariu, pleacă la agent cu referire la codul nou.
+
+Sub bloc vezi ce schimbă propunerea ta: verde ce adaugi, roșu ce scoți.
+
+Un bloc scris de tine apare ca „Edited by you”. „Undo” aduce înapoi codul dinainte, după ce confirmi; comentariile rămân.
+
+Săgețile de deasupra fiecărui bloc și cele din dreapta sus sar între blocuri. În josul ferestrei ai și `↑ Block 2/5 · File 1/3 ↓`; un clic pe poziție deschide lista tuturor blocurilor. Lista din stânga evidențiază blocul la care ești. Compararea cu versiunea veche și comentariul pe tot fișierul sunt în dreapta sus.
+
+Fișierele șterse și cele binare se deschid tot în panou.
+
+## Dezvoltare
+
+| Comandă | Ce face |
+| --- | --- |
+| `npm run typecheck` | Verifică tipurile |
+| `npm test` | Teste pentru logică, pe repo-uri Git temporare |
+| `npm run test:e2e` | Extensia într-un VS Code real, cu profil separat |
+| `npm run ui` | Panoul în browser, cu un proiect de probă |
+| `npm run package` | Creează fișierul `.vsix` |
+
+Planul și deciziile sunt în `docs/PLAN.md`.
