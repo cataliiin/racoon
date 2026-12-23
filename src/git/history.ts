@@ -12,8 +12,13 @@ export interface Commit {
   hash: string;
   parent: string | null;
   subject: string;
+  author: string;
   /** ISO 8601. */
   date: string;
+  /** Size of the change, compared with the first parent. */
+  files: number;
+  added: number;
+  removed: number;
 }
 
 /** Null when the folder is not inside a Git working tree. */
@@ -61,10 +66,23 @@ export async function countCommits(root: string, base: string | null): Promise<n
 
 export async function recentCommits(root: string, limit: number): Promise<Commit[]> {
   const output = await gitText(root, [
-    'log', '--first-parent', '-z', `--max-count=${limit}`, '--format=%H%x1f%P%x1f%s%x1f%cI',
+    'log', '--first-parent', '-m', '--shortstat', '--no-ext-diff', '--no-show-signature', '--no-color',
+    `--max-count=${limit}`, '--format=%x1e%H%x1f%P%x1f%s%x1f%an%x1f%cI%x1f',
   ]);
-  return output.split('\0').filter(Boolean).map((record) => {
-    const [hash = '', parents = '', subject = '', date = ''] = record.split('\x1f');
-    return { hash, parent: parents.split(' ')[0] || null, subject, date };
+  return output.split('\x1e').slice(1).map((record) => {
+    const [hash = '', parents = '', subject = '', author = '', date = '', stat = ''] = record.split('\x1f');
+    const count = (pattern: RegExp) => Number(pattern.exec(stat)?.[1] ?? 0);
+    return {
+      hash, parent: parents.split(' ')[0] || null, subject, author, date,
+      files: count(/(\d+) files? changed/), added: count(/(\d+) insertion/), removed: count(/(\d+) deletion/),
+    };
   });
+}
+
+/** Where the commits that were not pushed yet start. Null without an upstream branch. */
+export async function unpushedBase(root: string): Promise<string | null> {
+  const upstream = '@{upstream}';
+  if (!(await succeeds(root, ['rev-parse', '--verify', '--quiet', upstream]))) return null;
+  if (!(await succeeds(root, ['merge-base', 'HEAD', upstream]))) return null;
+  return gitText(root, ['merge-base', 'HEAD', upstream]);
 }
