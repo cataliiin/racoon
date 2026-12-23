@@ -1,0 +1,141 @@
+import type { OutsideChange } from './proposal.ts';
+
+export type LineKind = 'context' | 'added' | 'removed';
+
+export interface DiffLine {
+  readonly kind: LineKind;
+  readonly text: string;
+  readonly oldNo?: number;
+  readonly newNo?: number;
+}
+
+export type ChangeKind = 'added' | 'modified' | 'removed';
+export type FileStatus = 'added' | 'modified' | 'deleted';
+
+export interface Block {
+  /** Changes whenever the text or the place changes. */
+  readonly id: string;
+  readonly path: string;
+  /** `meta` blocks describe changes without lines: renames, binaries, modes. */
+  readonly kind: 'code' | 'meta';
+  readonly change: ChangeKind;
+  /** Enclosing declaration, when it can be told from the text. */
+  readonly label: string | null;
+  readonly note?: string;
+  readonly oldStart: number;
+  readonly oldCount: number;
+  readonly newStart: number;
+  readonly newCount: number;
+  readonly lines: readonly DiffLine[];
+  /** Hash of the exact bytes shown in the block. */
+  readonly fingerprint: string;
+  /** Content hashes of the whole file, before and after. Empty when unknown. */
+  readonly oldBlob: string;
+  readonly newBlob: string;
+  /** The block is a part of a file that does not exist in the base. */
+  readonly inNewFile: boolean;
+}
+
+export interface FileChange {
+  readonly path: string;
+  readonly oldPath?: string;
+  readonly status: FileStatus;
+  readonly oldBlob: string;
+  readonly newBlob: string;
+  readonly generated: boolean;
+  /** The current version can be shown in full, as text. */
+  readonly readable: boolean;
+  /** The file on disk can be edited safely: regular, UTF-8 text. */
+  readonly editable: boolean;
+  readonly blocks: readonly Block[];
+}
+
+export interface Snapshot {
+  /** The tree the working files are compared with. */
+  readonly base: string;
+  readonly files: readonly FileChange[];
+}
+
+export type BlockStatus = 'needs_review' | 'draft' | 'sent' | 'ok';
+
+/** What a comment remembers about its block, to find it again later. */
+export interface Anchor {
+  readonly path: string;
+  readonly label: string | null;
+  /** `file`: the comment is about the whole file, not about one block. */
+  readonly kind: 'code' | 'meta' | 'file';
+  readonly fingerprint: string;
+  readonly oldBlob: string;
+  readonly newBlob: string;
+  readonly oldStart: number;
+  readonly oldCount: number;
+  readonly newStart: number;
+  readonly newCount: number;
+  readonly inNewFile: boolean;
+  readonly code: readonly string[];
+  readonly removed: readonly string[];
+}
+
+export type ProposalMode = 'exact' | 'sketch';
+
+export interface Thread {
+  readonly id: string;
+  state: 'draft' | 'sent';
+  comment: string;
+  code?: string;
+  /** What the proposed code needs changed elsewhere in the file. */
+  outside?: readonly OutsideChange[];
+  /** The user wrote this version of the block, so the agent is not expected to change it. */
+  own?: boolean;
+  mode: ProposalMode;
+  /** A draft the user keeps for a later message. */
+  held?: boolean;
+  /** The block as it was when the comment was written or sent. */
+  origin: Anchor;
+  /** The block as last seen; follows the code from version to version. */
+  track: Anchor;
+}
+
+export function currentCode(block: Block): string[] {
+  return block.lines.filter((line) => line.kind !== 'removed').map((line) => line.text);
+}
+
+export function anchorOf(block: Block): Anchor {
+  return {
+    path: block.path,
+    label: block.label,
+    kind: block.kind,
+    fingerprint: block.fingerprint,
+    oldBlob: block.oldBlob,
+    newBlob: block.newBlob,
+    oldStart: block.oldStart,
+    oldCount: block.oldCount,
+    newStart: block.newStart,
+    newCount: block.newCount,
+    inNewFile: block.inNewFile,
+    code: currentCode(block),
+    removed: block.lines.filter((line) => line.kind === 'removed').map((line) => line.text),
+  };
+}
+
+export function fileAnchor(file: FileChange): Anchor {
+  return {
+    path: file.path,
+    label: null,
+    kind: 'file',
+    fingerprint: file.newBlob || file.blocks.map((block) => block.fingerprint).join(' '),
+    oldBlob: file.oldBlob,
+    newBlob: file.newBlob,
+    oldStart: 0,
+    oldCount: 0,
+    newStart: 0,
+    newCount: 0,
+    inNewFile: file.status === 'added',
+    code: [],
+    removed: [],
+  };
+}
+
+export function allBlocks(snapshot: Snapshot): Block[] {
+  return snapshot.files.flatMap((file) => file.blocks);
+}

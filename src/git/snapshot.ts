@@ -1,0 +1,89 @@
+import { isUtf8 } from 'node:buffer';
+import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { arrangeFiles, buildFile, type FileOnDisk } from '../core/blocks.ts';
+import { parseDiff, type RawFile } from '../core/parseDiff.ts';
+import type { Snapshot } from '../core/types.ts';
+import { git, gitText } from './git.ts';
+import type { Repository } from './history.ts';
+
+// Set explicitly, so the user's own diff settings cannot change the result.
+const DIFF = [
+  '-c', 'core.quotePath=false', '-c', 'core.safecrlf=false', '-c', 'core.fsmonitor=false',
+  'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--full-index',
+  '--unified=3', '--inter-hunk-context=0', '--diff-algorithm=histogram', '--indent-heuristic',
+  '--find-renames', '--ignore-submodules=none', '--submodule=short', '-O/dev/null',
+  '--src-prefix=a/', '--dst-prefix=b/',
+];
+
+const MAX_TEXT = 5_000_000;
+
+async function readDisk(root: string, file: RawFile): Promise<FileOnDisk> {
+  const missing = { text: null, editable: false };
+  if (file.deleted || file.binary) return missing;
+  try {
+    const target = path.join(root, file.newPath);
+    const info = await lstat(target);
+    if (!info.isFile() || info.size > MAX_TEXT) return missing;
+    const content = await readFile(target);
+    return { text: content.toString('utf8'), editable: isUtf8(content) };
+  } catch {
+    // Gone since the diff was made; the next refresh will see it.
+    return missing;
+  }
+}
+
+/**
+ * Compares a commit or tree with the files on disk, untracked ones included.
+ * Untracked files are registered in a temporary copy of the index, so Git treats
+ * them like all others while the user's own index stays as it is.
+ */
+export async function readSnapshot(repository: Repository, base: string): Promise<Snapshot> {
+  const { root, gitDir } = repository;
+  const temp = await mkdtemp(path.join(tmpdir(), 'racoon-'));
+  try {
+    const index = path.join(temp, 'index');
+    await copyFile(path.join(gitDir, 'index'), index).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    const env = { GIT_INDEX_FILE: index };
+
+    const untracked = (
+      await git(root, ['ls-files', '--others', '--exclude-standard', '-z'], { env })
+    )
+      .toString('utf8')
+      .split('\0')
+      // Names ending in a slash are repositories nested in this one.
+      .filter((name) => name !== '' && !name.endsWith('/'));
+    if (untracked.length > 0) {
+      await git(
+        root,
+        [
+          '-c', 'core.safecrlf=false', '-c', 'core.fsmonitor=false', 'add', '--intent-to-add',
+          '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul',
+        ],
+        { env: { ...env, GIT_LITERAL_PATHSPECS: '1' }, input: untracked.join('\0') },
+      );
+    }
+
+    const output = await git(root, [...DIFF, base, '--'], { env });
+    const raw = parseDiff(output.toString('latin1'));
+    const files = await Promise.all(
+      raw.map(async (file) => buildFile(file, await readDisk(root, file))),
+    );
+    return { base, files: arrangeFiles(files) };
+  } finally {
+    await rm(temp, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** The old version of a file, for syntax colors. */
+export async function readBlob(root: string, blob: string): Promise<string | null> {
+  if (!blob || /^0+$/.test(blob)) return null;
+  try {
+    return await gitText(root, ['cat-file', 'blob', blob]);
+  } catch {
+    return null;
+  }
+}
