@@ -46,7 +46,7 @@ const tests: Record<string, () => Promise<string | void>> = {
   },
 
   'the review page loads under its content security policy': async () => {
-    await vscode.commands.executeCommand('racoon.review');
+    await api.panel.open('order.ts');
     await until(() => api.panel.ready, 'the page script has started');
   },
 
@@ -98,6 +98,8 @@ const tests: Record<string, () => Promise<string | void>> = {
       const [node] = api.changesView.selection;
       return node?.kind === 'block' ? node.block.label : node?.path;
     };
+    const session = api.session()!;
+    session.withdrawApproval(blockId('calcTotal()'));
     await vscode.commands.executeCommand('racoon.changes.focus');
     await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
     await until(() => selected() === 'saveOrder()', 'the block at the cursor is selected');
@@ -108,6 +110,19 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until(() => selected() === 'validate()', 'it follows the panel too');
     await vscode.window.showTextDocument(vscode.Uri.file(order));
     await until(() => selected() === 'calcTotal()', 'and the editor again');
+
+    // What is OK moves to its own list, and back.
+    await vscode.commands.executeCommand('racoon.ok.focus');
+    await until(() => api.okView.visible, 'the OK list is open');
+    session.approve(blockId('calcTotal()'));
+    await until(() => {
+      const [node] = api.okView.selection;
+      return node?.kind === 'block' && node.block.label === 'calcTotal()';
+    }, 'the block is shown in the OK list');
+    session.withdrawApproval(blockId('calcTotal()'));
+    await until(() => selected() === 'calcTotal()', 'the block is back in the first list');
+    session.approve(blockId('calcTotal()'));
+    await vscode.window.showTextDocument(vscode.Uri.file(order));
     await vscode.commands.executeCommand('racoon.nextBlock');
   },
 
@@ -309,14 +324,14 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.equal(statuses()[1], 'saveOrder():sent');
   },
 
-  'a commit is noticed and unread blocks are not lost': async () => {
+  'a commit empties the list and its blocks can still be reviewed': async () => {
     const session = api.session()!;
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
     assert.deepEqual(git('status', '--short').trim().split(/\s*\n\s*/), ['M order.ts', '?? validate.ts']);
     git('add', '-A');
     git('commit', '-qm', 'agent');
-    await until(() => session.hasEscaped, 'the commit is noticed');
-    await vscode.commands.executeCommand('racoon.showEscaped');
+    await until(() => statuses().length === 0, 'the commit is noticed');
+    await session.setScope({ kind: 'since', base: git('rev-parse', 'HEAD~1').trim() });
     assert.equal(session.scopeLabel, 'Last commit');
     assert.equal(statuses()[0], 'calcTotal():ok');
     assert.equal(statuses()[2], 'validate():needs_review');

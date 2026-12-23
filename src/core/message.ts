@@ -30,12 +30,15 @@ export function lineRange(start: number, count: number): string {
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;
 }
 
+/** `outside` is written as a diff; the others are plain code. */
+export type CodeRole = 'current' | 'deleted' | 'proposed' | 'outside';
+
 /** The message piece by piece: the text and the page that shows it come from the same place. */
 export type MessagePart =
   /** The number is for the agent's answer; `threadId` tells which draft this starts. */
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
   | { readonly kind: 'text' | 'comment'; readonly text: string }
-  | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly diff: boolean }
+  | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly role: CodeRole }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] }
   | { readonly kind: 'closing'; readonly text: string };
 
@@ -55,7 +58,7 @@ function markdown(part: MessagePart): string {
     case 'text': return part.text;
     case 'comment': return `**Comment:** ${part.text}`;
     case 'code': {
-      const language = part.diff ? 'diff' : (/\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
+      const language = part.role === 'outside' ? 'diff' : (/\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
       return `**${part.title}:**\n${fenced(part.code, language)}`;
     }
     case 'list': return part.items.map(({ path, detail }) => `- \`${path}\`${detail}`).join('\n');
@@ -70,7 +73,7 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 
   const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · '))];
-  const code = (title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, diff });
+  const code = (role: CodeRole, title: string, text: string) => parts.push({ kind: 'code', title, code: text, path, role });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
   else if (!block) parts.push({ kind: 'text', text: 'This code has changed since, or is not among the changes I am looking at now. Below is what I commented on.' });
   if (block?.note) parts.push({ kind: 'text', text: `Change: ${block.note}` });
@@ -78,13 +81,14 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   // Without a block, or to say what to delete, the code is the only way to tell what is meant.
   const needed = (!block && !own) || thread.code === '';
   if (anchor.code.length > 0 && (quoted || needed)) {
-    code(block || own ? 'Current code' : 'Code I commented on', anchor.code.join('\n'));
+    code('current', block || own ? 'Current code' : 'Code I commented on', anchor.code.join('\n'));
   }
-  if (anchor.removed.length > 0 && block?.change === 'removed') code('Deleted code', anchor.removed.join('\n'));
+  if (anchor.removed.length > 0 && block?.change === 'removed') code('deleted', 'Deleted code', anchor.removed.join('\n'));
   parts.push(...comment);
   if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.' });
   else if (thread.code !== undefined) {
     code(
+      'proposed',
       thread.mode === 'exact'
         ? 'Proposed code (use it as written and adapt the rest: calls, tests)'
         : 'Proposed code (keep the idea, but improve it where you can)',
@@ -95,7 +99,7 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
     const changes = thread.outside.map(({ line, removed, added }) =>
       [`@@ line ${line} @@`, ...removed.map((text) => `-${text}`), ...added.map((text) => `+${text}`)].join('\n'),
     );
-    code('It also needs these changes in the same file', changes.join('\n'), true);
+    code('outside', 'It also needs these changes in the same file', changes.join('\n'));
   }
   return parts;
 }

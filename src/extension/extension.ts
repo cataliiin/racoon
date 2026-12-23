@@ -6,7 +6,7 @@ import type { Block, Thread } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
 import { listedPaths, titleOf } from '../session/viewModel.ts';
-import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node } from './changesView.ts';
+import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node, OK_VIEW_ID, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
 import { ReviewPanel } from './panel.ts';
@@ -16,6 +16,7 @@ import { pickScope } from './scopePicker.ts';
 
 export interface RacoonApi {
   readonly changesView: vscode.TreeView<Node>;
+  readonly okView: vscode.TreeView<Node>;
   readonly panel: ReviewPanel;
   readonly recap: RecapPage;
   readonly editors: EditorReview;
@@ -35,8 +36,10 @@ let current: ReviewSession | null = null;
 
 export function activate(context: vscode.ExtensionContext): RacoonApi {
   const layout = context.workspaceState.get<Layout>('layout', 'tree');
-  const provider = new ChangesProvider(layout);
+  const provider = new ChangesProvider('open', layout);
+  const okProvider = new ChangesProvider('ok', layout);
   const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider, canSelectMany: true });
+  const okView = vscode.window.createTreeView(OK_VIEW_ID, { treeDataProvider: okProvider, canSelectMany: true });
 
   // The list follows the block being read, in either place.
   let reading: Node | null = null;
@@ -52,13 +55,14 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     revealing = true;
     // It fails when the list changes meanwhile, so it gets a few more tries.
     for (let failures = 0; failures < 5; ) {
-      // Revealing in a hidden list would open the sidebar.
-      if (!reading || !view.visible) break;
-      const key = reading.kind === 'block' ? reading.block.id : reading.path;
+      const list = !reading ? null : provider.has(reading) ? view : okProvider.has(reading) ? okView : null;
+      // Revealing in a hidden list would open it.
+      if (!reading || !list?.visible) break;
+      const key = `${list === okView}:${reading.kind === 'block' ? reading.block.id : reading.path}`;
       if (key === revealed) break;
       revealed = key;
       try {
-        await view.reveal(reading, { select: true, focus: false });
+        await list.reveal(reading, { select: true, focus: false });
       } catch {
         failures += 1;
         revealed = '';
@@ -118,19 +122,20 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   async function setLayout(next: Layout): Promise<void> {
     void vscode.commands.executeCommand('setContext', 'racoon.layout', next);
     provider.setLayout(next);
+    okProvider.setLayout(next);
     revealed = '';
     follow();
     await context.workspaceState.update('layout', next);
   }
 
   /** The rows a list command is about: the selection, when the row is a part of it. */
-  function rowsOf(node?: Node, selected?: readonly Node[]): readonly Node[] {
-    const selection = selected ?? view.selection;
+  function rowsOf(list: vscode.TreeView<Node>, node?: Node, selected?: readonly Node[]): readonly Node[] {
+    const selection = selected ?? list.selection;
     return !node ? selection : selection.includes(node) ? selection : [node];
   }
 
-  function blocksOf(rows: readonly Node[]): Block[] {
-    const blocks = rows.flatMap((row) => provider.blocksOf(row));
+  function blocksOf(rows: readonly Node[], from: ChangesProvider): Block[] {
+    const blocks = rows.flatMap((row) => from.blocksOf(row));
     return [...new Map(blocks.map((block) => [block.id, block])).values()].filter((block) => !editors.isWriting(block));
   }
 
@@ -268,7 +273,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (next) await show(next, where);
       else if (where === 'editor') {
         void vscode.window.setStatusBarMessage(
-          current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is verified.',
+          current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is OK.',
           6000,
         );
       }
@@ -407,22 +412,22 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   function render(): void {
     provider.show(current);
+    okProvider.show(current);
     const { done, total } = current?.progress() ?? { done: 0, total: 0 };
     const drafts = current?.drafts.length ?? 0;
     view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done}/${total}` : ''}` : '';
+    okView.description = done > 0 ? String(done) : '';
     view.badge =
       total > done ? { value: total - done, tooltip: `${total - done} ${total - done === 1 ? 'block is' : 'blocks are'} not OK yet` } : undefined;
     const lines = [
       current?.error,
-      current?.hasEscaped && 'A commit took unverified blocks off the list.',
-      total > 0 && done === total && '✓ Everything is verified.',
+      total > 0 && done === total && '✓ Everything is OK.',
     ].filter(Boolean);
     view.message = lines.join('\n');
     for (const [key, value] of Object.entries({
       state: current ? 'ready' : 'none',
       hasDrafts: drafts > 0,
       hasGenerated: current?.snapshot.files.some((file) => file.generated && file.blocks.some((block) => current?.status(block) !== 'ok')) ?? false,
-      hasEscaped: current?.hasEscaped ?? false,
       empty: current !== null && current.loaded && total === 0,
     })) {
       void vscode.commands.executeCommand('setContext', `racoon.${key}`, value);
@@ -431,6 +436,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     comments.update();
     void panel.update();
     recap.update();
+    // A block that has just become OK is now in the other list.
+    follow();
   }
 
   async function step(by: 1 | -1, from: unknown): Promise<void> {
@@ -475,24 +482,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   let moving: NodeJS.Timeout | undefined;
-  let announced = false;
-  function announceEscaped(): void {
-    if (!current?.hasEscaped) {
-      announced = false;
-      return;
-    }
-    if (announced) return;
-    announced = true;
-    const show = 'Show Them';
-    const ignore = 'Ignore';
-    void vscode.window
-      .showWarningMessage('A commit took blocks you have not verified off the list.', show, ignore)
-      .then((answer) => {
-        if (answer === show) return current?.showEscaped();
-        if (answer === ignore) current?.ignoreEscaped();
-        return undefined;
-      });
-  }
 
   /** Runs a command and tells the user when it fails, instead of failing silently. */
   function command(id: string, run: (...args: never[]) => unknown): vscode.Disposable {
@@ -523,7 +512,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         const session = new ReviewSession(repository, state, store);
         current = session;
         context.subscriptions.push(
-          { dispose: session.onChange(() => { render(); announceEscaped(); }) },
+          { dispose: session.onChange(render) },
           ...watch(session),
         );
         await session.refresh();
@@ -538,6 +527,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   context.subscriptions.push(
     view,
+    okView,
+    okView.onDidChangeVisibility(({ visible }) => {
+      revealed = '';
+      if (visible) follow();
+    }),
+    vscode.window.registerFileDecorationProvider(rowColors),
     view.onDidChangeVisibility(({ visible }) => {
       revealed = '';
       if (visible) follow();
@@ -598,6 +593,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         void vscode.window.showInformationMessage('Open a file from the list first.');
         return;
       }
+      if (current?.isFileOk(file.path) && !current.fileThreads(file.path).some((thread) => thread.state === 'draft')) {
+        void vscode.window.setStatusBarMessage('This file is OK. Undo the OK first.', 4000);
+        return;
+      }
       const inEditor = editor && editors.fileOf(editor.document.uri) === file;
       if (!fitsEditor(file) || (surface === 'panel' && !inEditor)) {
         await panel.commentOnFile(file.path);
@@ -624,16 +623,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.comment.apply', onThread((id) => actions.apply(id))),
     command('racoon.comment.removeCode', onThread(actions.removeCode)),
     command('racoon.comment.mode', onThread(actions.switchMode)),
-    command('racoon.review', actions.review),
     command('racoon.withdraw', async (node: Node) => {
       if (node.kind === 'block') await actions.undo(node.block.id);
     }),
     command('racoon.list.ok', (node?: Node, selected?: Node[]) => {
-      const rows = rowsOf(node, selected);
-      return approveAll(blocksOf(rows), nameOf(rows));
+      const rows = rowsOf(view, node, selected);
+      return approveAll(blocksOf(rows, provider), nameOf(rows));
     }),
     command('racoon.list.undo', (node?: Node, selected?: Node[]) => {
-      current?.withdrawAll(blocksOf(rowsOf(node, selected)));
+      current?.withdrawAll(blocksOf(rowsOf(okView, node, selected), okProvider));
     }),
     command('racoon.list.okGenerated', () => {
       const files = current?.snapshot.files.filter((file) => file.generated) ?? [];
@@ -652,13 +650,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.send', actions.send),
     command('racoon.recap', actions.recap),
     command('racoon.pickScope', actions.pickScope),
-    command('racoon.showEscaped', () => current?.showEscaped()),
     command('racoon.refresh', () => (current ? current.refresh() : start())),
   );
 
   void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
-  return { changesView: view, panel, recap, editors, edits, started: start(), session: () => current };
+  return { changesView: view, okView, panel, recap, editors, edits, started: start(), session: () => current };
 }
 
 /** Refreshes the list when files or commits change. */

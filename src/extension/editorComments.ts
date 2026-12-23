@@ -53,10 +53,11 @@ export class EditorComments {
       // A new provider makes VS Code ask for the ranges again.
       this.#controller.commentingRangeProvider = {
         provideCommentingRanges: (document) => {
-          if (!this.#editors.fileOf(document.uri)) return null;
+          const file = this.#editors.fileOf(document.uri);
+          if (!file) return null;
           this.#rangesAsked?.();
           const ranges = this.#editors.placed(document).filter(({ block }) => open(block)).map(({ block }) => this.#editors.rangeOf(block)!);
-          return { enableFileComments: true, ranges };
+          return { enableFileComments: file.blocks.length === 0 || file.blocks.some(open), ranges };
         },
       };
     }

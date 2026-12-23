@@ -48,10 +48,6 @@ export interface ReviewState {
   /** The note of the message stays for the next ones too. */
   keepNote?: boolean;
   lastSent?: SentMessage;
-  /** The last commit seen, or null before the first one. Undefined: never looked. */
-  lastHead?: string | null;
-  /** Where unread blocks were committed out of the uncommitted list. */
-  escapedFrom?: string;
 }
 
 interface StoredState extends Omit<ReviewState, 'approvals'> {

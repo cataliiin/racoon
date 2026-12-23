@@ -374,7 +374,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
   const slash = file ? file.path.lastIndexOf('/') + 1 : 0;
   const bar = h('div', { class: 'bar' });
   bar.style.width = `${current.total > 0 ? (100 * current.done) / current.total : 0}%`;
-  const count = `${current.done} of ${current.total} verified`;
+  const count = `${current.done} of ${current.total} OK`;
   return h(
     'header',
     {},
@@ -403,7 +403,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
     current.total > 0 && h(
       'div',
       { class: 'progress', attributes: {
-        role: 'progressbar', 'aria-label': 'Verified blocks', 'aria-valuetext': count,
+        role: 'progressbar', 'aria-label': 'Blocks that are OK', 'aria-valuetext': count,
         'aria-valuemin': '0', 'aria-valuemax': String(current.total), 'aria-valuenow': String(current.done),
       } },
       bar,
@@ -416,7 +416,7 @@ function footer(current: PanelState): HTMLElement {
   return h(
     'footer',
     { class: 'row' },
-    h('span', { class: 'count' }, `${current.done} of ${current.total} verified`),
+    h('span', { class: 'count' }, `${current.done} of ${current.total} OK`),
     h('span', { class: 'quiet keys' }, h('kbd', {}, 'J'), h('kbd', {}, 'K'), ' between blocks'),
     h('span', { class: 'space' }),
     button(
@@ -447,7 +447,7 @@ function body(current: PanelState): HTMLElement {
     return main;
   }
   if (current.total > 0 && current.done === current.total) {
-    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is verified.'));
+    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is OK.'));
   }
   const about = fileCard(file);
   if (about) main.append(about);

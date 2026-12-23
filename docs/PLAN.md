@@ -98,7 +98,6 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 - [x] OK reține amprenta textului și locul din cod
 - [x] La orice nepotrivire, blocul redevine `needs_review`
 - [x] OK se aplică pe textul afișat; dacă fișierul s-a schimbat între timp, aprobarea e refuzată
-- [x] Avertizare când un commit scoate din „Modificări necomise” blocuri neverificate
 - [x] Salvare locală în spațiul de stocare al extensiei, în afara proiectului
 
 ### Interfața
@@ -178,7 +177,7 @@ Diferență față de panou: textul dintr-o căsuță de comentariu din editor d
 
 - [x] `J` merge înapoi, `K` înainte
 - [x] Lista din stânga evidențiază blocul curent, din editor sau din panou
-- [x] Fiecare stare are un singur semn: linia colorată pe carduri, bulina în listă
+- [x] Fiecare stare are un singur semn: linia colorată pe carduri, pictograma blocului în listă; fișierele și folderele gata au doar numele verde
 - [x] Deasupra blocului rămân doar poziția, OK, comentariul și codul propus
 - [x] Navigare între blocuri în bara de jos
 
@@ -200,6 +199,7 @@ Un card plutitor peste cod nu e posibil: VS Code ține meniul acela (`editor/con
 - [x] Ierarhie de foldere sau listă simplă, ținută minte pe proiect
 - [x] OK pe fișier, folder, selecție sau toate fișierele generate, cu „Undo”
 - [x] Ciornele netrimise nu se pierd: blocurile lor sunt sărite
+- [x] Ce e OK stă într-o secțiune separată, pliabilă, în josul barei laterale
 
 Ordinea din listă rămâne ordinea de citire, deci folderele nu sunt mutate înaintea fișierelor.
 
@@ -207,7 +207,7 @@ Ordinea din listă rămâne ordinea de citire, deci folderele nu sunt mutate în
 
 ## Etapa 11: recapitularea mesajului
 
-- [x] Toate ciornele într-un ecran, editabile, lângă mesajul exact
+- [x] O singură listă: mesajul formatat, cu ciornele editabile și acțiunile lor chiar în el
 - [x] Ciorne păstrate pentru mai târziu, notă generală, opțiuni de formă
 - [x] Copiere fără trimitere, ultimul mesaj copiat din nou, trimitere dată înapoi
 - [x] Previzualizare formatată, construită din aceleași bucăți ca textul copiat, nu din HTML

@@ -283,8 +283,15 @@ export class EditorReview {
     const here = file && this.blockAt(editor.document, editor.selection.active.line);
     // For the context menu: what is OK offers only to take the OK back.
     void vscode.commands.executeCommand('setContext', 'racoon.blockOk', here !== undefined && session?.status(here) === 'ok');
+    void vscode.commands.executeCommand('setContext', 'racoon.fileOk', file !== undefined && session?.isFileOk(file.path));
+    const drafts = session?.drafts.length ?? 0;
+    // Always in sight: the buttons above the list only show up under the mouse.
+    send.text = `$(send) Review and Send (${drafts})`;
+    send.tooltip = `Racoon: ${drafts === 1 ? '1 draft' : `${drafts} drafts`} for the agent`;
+    if (drafts > 0) send.show();
+    else send.hide();
     if (!session || !file) {
-      for (const item of Object.values(this.#bar)) item.hide();
+      for (const item of [previous, position, next]) item.hide();
       return;
     }
     const files = listedPaths(session);
@@ -298,12 +305,7 @@ export class EditorReview {
       `${done} of ${total} OK in this file`,
       'Click to choose a block',
     ].filter(Boolean).join('\n');
-    const drafts = session.drafts.length;
-    send.text = `$(send) Send ${drafts}`;
-    send.tooltip = `Review and send ${drafts === 1 ? '1 draft' : `${drafts} drafts`}`;
     for (const item of [previous, position, next]) item.show();
-    if (drafts > 0) send.show();
-    else send.hide();
     this.#reading(block ?? null, file);
   }
 

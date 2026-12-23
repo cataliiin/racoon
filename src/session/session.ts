@@ -102,25 +102,9 @@ export class ReviewSession {
     return this.#state.scope;
   }
 
-  /** Unread blocks left the list through a commit and were not looked at yet. */
-  get hasEscaped(): boolean {
-    return this.#state.escapedFrom !== undefined;
-  }
-
   async setScope(scope: Scope): Promise<void> {
     this.#state.scope = scope;
-    delete this.#state.escapedFrom;
     await this.refresh();
-  }
-
-  async showEscaped(): Promise<void> {
-    const base = this.#state.escapedFrom;
-    if (base !== undefined) await this.setScope({ kind: 'since', base });
-  }
-
-  ignoreEscaped(): void {
-    delete this.#state.escapedFrom;
-    this.#changed();
   }
 
   /** Requests made while a refresh is running share a single follow-up. */
@@ -147,12 +131,9 @@ export class ReviewSession {
       }
       const snapshot = await readSnapshot(this.repository, base);
       const scopeLabel = await this.#describeScope(scope, head);
-      const escaped = await this.#findEscaped(scope, head, snapshot);
       // The scope may have been switched while Git was working.
       if (scope !== this.#state.scope) return this.#refresh();
 
-      if (escaped) this.#state.escapedFrom ??= this.#state.lastHead ?? emptyTree;
-      this.#state.lastHead = head;
       const { approved, approvals } = reconcile(this.#state.approvals, snapshot);
       const ids = new Set(allBlocks(snapshot).map((block) => block.id));
       const previous = allBlocks(this.snapshot);
@@ -186,25 +167,6 @@ export class ReviewSession {
     const count = await countCommits(root, base);
     if (count === 0) return 'Uncommitted changes';
     return count === 1 ? 'Last commit' : `Last ${count} commits`;
-  }
-
-  /** Tells whether a commit took unread blocks out of the uncommitted list. */
-  async #findEscaped(scope: Scope, head: string | null, now: Snapshot): Promise<boolean> {
-    const { lastHead } = this.#state;
-    if (scope.kind !== 'uncommitted' || lastHead === undefined || !head || head === lastHead) {
-      return false;
-    }
-    const { root, emptyTree } = this.repository;
-    if (lastHead !== null) {
-      if (!(await objectExists(root, lastHead)) || !(await isAncestor(root, lastHead, head))) {
-        return false;
-      }
-    }
-    const before = await readSnapshot(this.repository, lastHead ?? emptyTree);
-    const { approved } = reconcile(this.#state.approvals, before);
-    const key = (block: Block) => `${block.path}\0${block.newStart}\0${block.fingerprint}`;
-    const visible = new Set(allBlocks(now).map(key));
-    return allBlocks(before).some((block) => !approved.has(block.id) && !visible.has(key(block)));
   }
 
   #locateThreads(): void {
@@ -251,6 +213,12 @@ export class ReviewSession {
     return this.#state.threads.filter(
       ({ track }) => track.kind === 'file' && (path === undefined || track.path === path),
     );
+  }
+
+  /** Every block of the file is OK. */
+  isFileOk(path: string): boolean {
+    const blocks = this.findFile(path)?.blocks ?? [];
+    return blocks.length > 0 && blocks.every((block) => this.status(block) === 'ok');
   }
 
   blockOf(thread: Thread): Block | undefined {

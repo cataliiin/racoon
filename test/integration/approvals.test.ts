@@ -82,10 +82,8 @@ test('approvals survive a commit and a different starting point', async (t) => {
   project.commit('agent');
   await session.refresh();
   assert.equal(blocks(session).length, 0);
-  assert.equal(session.hasEscaped, true, 'unread blocks were committed');
 
-  await session.showEscaped();
-  assert.deepEqual(session.scope, { kind: 'since', base: start });
+  await session.setScope({ kind: 'since', base: start });
   assert.equal(session.scopeLabel, 'Last commit');
   assert.deepEqual(statuses(session), [
     'one():ok', 'two():needs_review', 'fresh():ok', 'other():needs_review',
@@ -98,29 +96,6 @@ test('approvals survive a commit and a different starting point', async (t) => {
   assert.equal(session.scopeLabel, 'Last 2 commits');
   assert.equal(session.status(block(session, 'later()')), 'needs_review');
   assert.equal(session.status(block(session, 'one()')), 'ok');
-});
-
-test('committing only verified blocks raises no warning', async (t) => {
-  const project = new Project(t);
-  project.write('a.ts', fn('one'));
-  project.commit('start');
-  project.edit('a.ts', 'step3', 'x');
-  const session = await project.open();
-  approveAll(session);
-  project.commit('reviewed');
-  await session.refresh();
-  assert.equal(session.hasEscaped, false);
-});
-
-test('unread commits made while the editor was closed are noticed', async (t) => {
-  const project = new Project(t);
-  project.write('a.ts', fn('one'));
-  project.commit('start');
-  const first = await project.open();
-  await first.flush();
-  project.edit('a.ts', 'step3', 'x');
-  project.commit('agent');
-  assert.equal((await project.open()).hasEscaped, true);
 });
 
 test('new files: every function is its own block and keeps its approval', async (t) => {

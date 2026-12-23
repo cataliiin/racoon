@@ -12,13 +12,13 @@ Interfața e în engleză. Rulează local: fără server, fără cheie API. Codu
 3. „Review and Send” arată tot ce pleacă la agent. De acolo copiezi mesajul și îl lipești în chat.
 4. După ce agentul modifică, revin la verificat doar blocurile schimbate, cu ce ai cerut afișat deasupra.
 
-Un bloc OK e încheiat: ca să-l comentezi sau să propui cod, dai întâi „Undo”.
+Un bloc OK e încheiat: ca să-l comentezi sau să propui cod, dai întâi „Undo”. La fel și un fișier în care totul e OK.
 
-Agentul a făcut deja commit? Din „Review From…” alegi primul commit de verificat.
+Agentul a făcut deja commit? Din „Review From…” alegi primul commit de verificat; tot ce urmează după el intră în listă. Sus vezi ce vei verifica, iar „Everything not pushed yet” ia dintr-un clic toate commiturile netrimise pe server.
 
 ## Mesajul pentru agent
 
-Ecranul „Review and Send” are în stânga comentariile, iar în dreapta mesajul, care se schimbă pe măsură ce lucrezi. „Preview” îl arată formatat, „Plain text” arată exact ce se copiază: Markdown, cu comentariile numerotate ca agentul să răspundă pe rând.
+Ecranul „Review and Send” are în dreapta mesajul formatat, pe care îl modifici chiar acolo, iar în stânga instrucțiunile generale, opțiunile, ce ai lăsat pe mai târziu și ultimul mesaj. „Plain text” arată exact ce se copiază: Markdown, cu comentariile numerotate ca agentul să răspundă pe rând.
 
 - Corectezi comentariile și codul propus direct acolo. Cu „Send later” un comentariu rămâne pentru un mesaj viitor.
 - „Instructions for all changes” se referă la toată modificarea, de exemplu „Run the tests when you are done.”. Cu „Keep for next time” rămâne și data viitoare.
@@ -31,9 +31,11 @@ Pentru o trimitere rapidă, fără ecran, rulează din paleta de comenzi „Raco
 
 ## Lista din stânga
 
+Un pătrat galben înseamnă bloc de citit: `+` nou, `−` șters, `•` modificat. Ce e OK se mută în secțiunea „OK”, din josul barei laterale, pe care o poți plia. Un fișier verificat pe jumătate apare în ambele, fiecare cu blocurile lui; când totul din el e OK, numele se face verde.
+
 „View as Tree” și „View as List” schimbă între foldere și lista simplă de fișiere.
 
-Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă OK la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, cu clic dreapta, „Undo OK”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „OK All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
+Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă OK la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, din secțiunea „OK”, cu „Undo OK”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „OK All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
 
 ## Direct în editor
 

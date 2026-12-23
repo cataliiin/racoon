@@ -152,7 +152,7 @@ test('tracking: comments follow their block through a commit', async (t) => {
   project.commit('agent');
   await session.refresh();
   assert.equal(session.looseThreads().length, 2);
-  await session.showEscaped();
+  await session.setScope({ kind: 'since', base: project.git('rev-parse', 'HEAD~1').trim() });
   assert.equal(session.looseThreads().length, 0);
   assert.deepEqual(statuses(session), ['one():ok', 'two():sent', 'three():draft']);
 });

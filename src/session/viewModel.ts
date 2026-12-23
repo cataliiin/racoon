@@ -176,7 +176,7 @@ async function fileView(session: ReviewSession, highlighter: Highlighter, file: 
       : null,
     blocks,
     comments: session.fileThreads(file.path).map((thread) => threadView(session, thread)),
-    canComment: true,
+    canComment: !session.isFileOk(file.path),
     loose: session.looseThreads(file.path).map((thread) => threadView(session, thread)),
   };
 }
@@ -217,11 +217,13 @@ export async function panelState(
 
 function partView(part: MessagePart): PartView {
   if (part.kind !== 'code') return part;
-  const { title, code, path, diff } = part;
+  const { title, code, path, role } = part;
+  const diff = role === 'outside';
   const colors = diff ? null : highlightLines(path, code.replaceAll('\r', ''));
   return {
     kind: 'code',
     title,
+    role,
     lines: code.replaceAll('\r', '').split('\n').map((text, index): LineView => ({
       kind: !diff ? 'context' : text.startsWith('+') ? 'added' : text.startsWith('-') ? 'removed' : 'gap',
       oldNo: null,
