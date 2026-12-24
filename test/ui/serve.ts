@@ -7,6 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { effectiveKeys, keyLabel } from '../../src/core/keybindings.ts';
+import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
@@ -154,7 +156,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
   }
   const state = await panelState(session, highlighter, shown);
   shown = state.file?.path ?? null;
-  return [{ type: 'state', state }, ...(focus ? [{ type: 'focus' as const, blockId: focus }] : [])];
+  return [...(message.type === 'ready' ? [{ type: 'hints' as const, hints: HINTS }] : []), { type: 'state', state }, ...(focus ? [{ type: 'focus' as const, blockId: focus }] : [])];
 }
 
 const THEMES = {
@@ -162,12 +164,27 @@ const THEMES = {
   light: `--vscode-editor-background:#fff;--vscode-foreground:#3b3b3b;--vscode-descriptionForeground:#6b6b6b;--vscode-panel-border:#e5e5e5;--vscode-sideBarSectionHeader-background:#f8f8f8;--vscode-button-background:#005fb8;--vscode-button-foreground:#fff;--vscode-button-hoverBackground:#0258a8;--vscode-button-secondaryBackground:#e5e5e5;--vscode-button-secondaryForeground:#3b3b3b;--vscode-button-secondaryHoverBackground:#ccc;--vscode-textLink-foreground:#005fb8;--vscode-focusBorder:#005fb8;--vscode-input-background:#fff;--vscode-input-foreground:#3b3b3b;--vscode-input-border:#cecece;--vscode-input-placeholderForeground:#767676;--vscode-diffEditor-insertedLineBackground:#9bb95533;--vscode-diffEditor-removedLineBackground:#ff000033;--vscode-diffEditor-insertedTextBackground:#9ccc2c40;--vscode-diffEditor-removedTextBackground:#ff000033;--vscode-editorLineNumber-foreground:#6e7681;--vscode-textCodeBlock-background:#f8f8f8;--vscode-charts-yellow:#bf8803;--vscode-charts-blue:#1a85ff;--vscode-charts-green:#388a34;--vscode-charts-purple:#652d90;--vscode-gitDecoration-addedResourceForeground:#587c0c;--vscode-gitDecoration-deletedResourceForeground:#ad0707;`,
 };
 
+const { contributes } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8'));
+const keys = effectiveKeys(contributes.keybindings, [], false);
+const HINTS = Object.fromEntries(Object.entries(SHORTCUTS)
+  .filter(([action, command]) => action !== 'send' && keys.has(command))
+  .map(([action, command]) => [action, keyLabel(keys.get(command)!, false)]));
+
 const SHIM = `
 const post = async (message) => {
   const response = await fetch('/message', { method: 'POST', body: JSON.stringify(message) });
   for (const reply of await response.json()) window.postMessage(reply, '*');
 };
 let queue = Promise.resolve();
+// VS Code matches the keys; here the defaults are enough.
+const hints = ${JSON.stringify(HINTS)};
+document.addEventListener('keydown', (event) => {
+  const key = [event.ctrlKey && 'Ctrl', event.shiftKey && 'Shift', event.altKey && 'Alt', event.key.length === 1 ? event.key.toUpperCase() : event.key].filter(Boolean).join('+');
+  const action = Object.keys(hints).find((name) => hints[name] === key);
+  if (!action) return;
+  event.preventDefault();
+  window.postMessage({ type: 'key', action }, '*');
+});
 window.agent = () => post({ type: 'agent' });
 window.acquireVsCodeApi = () => ({ postMessage: (message) => { queue = queue.then(() => post(message)); } });
 `;

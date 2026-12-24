@@ -30,7 +30,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 export function button(
   label: string,
   onClick: () => void,
-  options: { key: string; class?: string; shortcut?: string; title?: string; disabled?: boolean },
+  options: { key: string; class?: string; shortcut?: string | undefined; title?: string; disabled?: boolean },
 ): HTMLButtonElement {
   const element = h(
     'button',

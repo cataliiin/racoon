@@ -1,3 +1,5 @@
+import type { Hints, KeyAction } from './shortcuts.ts';
+
 /** Messages between the extension and the review panel. */
 
 export type Status = 'needs_review' | 'draft' | 'sent' | 'ok';
@@ -67,6 +69,10 @@ export interface FileView {
   readonly loose: readonly ThreadView[];
 }
 
+interface HintsMessage { readonly type: 'hints'; readonly hints: Hints }
+
+interface FocusMessage { readonly type: 'focused'; readonly on: boolean }
+
 export interface PanelState {
   readonly scope: string;
   readonly error: string | null;
@@ -79,6 +85,9 @@ export interface PanelState {
 }
 
 export type ToPanel =
+  | HintsMessage
+  /** A shortcut was pressed while the page had the focus. */
+  | { readonly type: 'key'; readonly action: KeyAction }
   | { readonly type: 'state'; readonly state: PanelState }
   /** Moves the focus to a block of the file shown last. */
   | { readonly type: 'focus'; readonly blockId: string }
@@ -90,6 +99,7 @@ export type ToPanel =
   | { readonly type: 'colors'; readonly blockId: string; readonly code: string; readonly lines: readonly (readonly (readonly [string, string])[])[] };
 
 export type ToExtension =
+  | FocusMessage
   /** The block being read has changed. */
   | { type: 'active'; blockId: string }
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
@@ -157,9 +167,13 @@ export interface RecapState {
   } | null;
 }
 
-export type ToRecap = { readonly type: 'recap'; readonly state: RecapState };
+export type ToRecap =
+  | { readonly type: 'recap'; readonly state: RecapState }
+  | HintsMessage
+  | { readonly type: 'key'; readonly action: KeyAction };
 
 export type FromRecap =
+  | FocusMessage
   | { readonly type: 'ready' | 'copy' | 'send' | 'openText' | 'copyLast' | 'takeBack' | 'review' }
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'hold'; readonly threadId: string; readonly held: boolean }

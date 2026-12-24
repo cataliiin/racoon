@@ -2,7 +2,9 @@ import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
 import { colorsOf, Highlighter, listedPaths, panelState } from '../session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
+import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
+import type { Shortcuts } from './shortcuts.ts';
 
 export interface PanelActions {
   /** The block being read, also when the page is shown again. */
@@ -24,6 +26,7 @@ export class ReviewPanel {
   readonly #extensionUri: vscode.Uri;
   readonly #session: () => ReviewSession | null;
   readonly #actions: PanelActions;
+  readonly #shortcuts: Shortcuts;
   readonly #highlighter = new Highlighter();
   #panel: vscode.WebviewPanel | null = null;
   #path: string | null = null;
@@ -32,16 +35,19 @@ export class ReviewPanel {
   #write: string | null = null;
   #active: string | null = null;
   #ready = false;
+  #focused = false;
   #version = 0;
 
   constructor(
     extensionUri: vscode.Uri,
     session: () => ReviewSession | null,
     actions: PanelActions,
+    shortcuts: Shortcuts,
   ) {
     this.#extensionUri = extensionUri;
     this.#session = session;
     this.#actions = actions;
+    this.#shortcuts = shortcuts;
   }
 
   /** True once the page has loaded and asked for its content. */
@@ -51,6 +57,24 @@ export class ReviewPanel {
 
   get visible(): boolean {
     return this.#panel?.visible ?? false;
+  }
+
+  /** True while keys pressed by the user are about this page. */
+  get focused(): boolean {
+    return this.#focused;
+  }
+
+  press(action: KeyAction): void {
+    this.#post({ type: 'key', action });
+  }
+
+  showHints(): void {
+    if (this.#ready) this.#post({ type: 'hints', hints: this.#shortcuts.hints() });
+  }
+
+  #setFocused(on: boolean): void {
+    this.#focused = on;
+    void vscode.commands.executeCommand('setContext', 'racoon.panelFocused', on);
   }
 
   /** Opens the file with the comment about all of it ready to be written. */
@@ -110,21 +134,28 @@ export class ReviewPanel {
       });
     });
     panel.onDidChangeViewState(() => {
+      if (!panel.active) this.#setFocused(false);
       if (panel.active && this.#active) this.#actions.reading(this.#active);
     });
     panel.onDidDispose(() => {
       this.#active = null;
       this.#panel = null;
       this.#ready = false;
+      this.#setFocused(false);
     });
   }
 
   async #receive(message: ToExtension): Promise<void> {
+    if (message.type === 'focused') {
+      this.#setFocused(message.on);
+      return;
+    }
     const session = this.#session();
     if (!session) return;
     switch (message.type) {
       case 'ready':
         this.#ready = true;
+        this.showHints();
         return this.update();
       case 'active':
         this.#active = message.blockId;

@@ -238,6 +238,17 @@ Un commit nou închide revenirile făcute înainte de el, ca și celelalte deciz
 
 **Gata când:** după revenire și „Undo”, fișierul e identic, octet cu octet.
 
+## Etapa 13: setări și scurtături editabile
+
+- [x] Setările folosesc pagina VS Code, deschisă filtrat din meniul `…` al listei
+- [x] Scurtăturile sunt comenzi VS Code și în panou, deci se schimbă din Keyboard Shortcuts, o singură dată pentru ambele locuri
+- [x] Scurtăturile se pot opri toate, iar afișarea lor se poate ascunde
+- [x] Fișierele se deschid peste panou sau alături
+
+O extensie nu poate întreba VS Code ce taste a ales utilizatorul. Racoon citește `keybindings.json` doar ca să le afișeze; pe o mașină la distanță și în profilurile VS Code separate, butoanele arată tastele implicite.
+
+**Gata când:** o tastă schimbată merge în panou și apare pe buton fără repornire.
+
 ## Folosire pe un proiect real
 
 Toate etapele sunt construite; urmează perioada de probă, cu Claude Code. De urmărit:

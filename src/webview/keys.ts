@@ -1,16 +1,18 @@
-const mac = navigator.platform.startsWith('Mac');
-
-/** The letter pressed together with Alt, as in the editor; on macOS with Control and Option. */
-export function altLetter(event: KeyboardEvent, shift = false): string | null {
-  // AltGr, which types characters, also reports Control.
-  if (!event.altKey || event.metaKey || event.shiftKey !== shift || event.ctrlKey !== mac || event.isComposing) return null;
-  if (/^[a-z]$/i.test(event.key)) return event.key.toLowerCase();
-  return /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase() ?? null;
+/**
+ * Shortcuts are commands of VS Code, so the user can change them there. It sees the
+ * keys pressed in our pages too, and only has to know when they have the focus.
+ */
+export function reportFocus(report: (focused: boolean) => void): void {
+  window.addEventListener('focus', () => report(true));
+  window.addEventListener('blur', () => report(false));
+  report(document.hasFocus());
 }
 
-export function altKey(letter: string): string {
-  return mac ? `⌃⌥${letter.replace('Shift+', '⇧')}` : `Alt+${letter}`;
-}
+let held = false;
+document.addEventListener('keydown', (event) => (held = event.repeat), true);
+document.addEventListener('keyup', () => (held = false), true);
 
-export const FINISH_KEY = mac ? '⌥⏎' : 'Alt+Enter';
-export const WRITE_KEY = mac ? '⌘S' : 'Ctrl+S';
+/** A key kept down must not decide about one block after another. */
+export function isHeld(): boolean {
+  return held;
+}

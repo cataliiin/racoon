@@ -141,7 +141,7 @@
       },
       {
         "command": "racoon.block.undo",
-        "title": "Undo OK or Edit of This Block",
+        "title": "Undo the Last Decision or the One About This Block",
         "category": "Racoon"
       },
       {
@@ -311,6 +311,21 @@
         "command": "racoon.block.deleteDraft",
         "title": "Delete Draft of This Block",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.block.open",
+        "title": "Open Block in Editor",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.settings",
+        "title": "Settings",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.shortcuts",
+        "title": "Keyboard Shortcuts",
+        "category": "Racoon"
       }
     ],
     "menus": {
@@ -359,6 +374,16 @@
           "command": "racoon.list.okGenerated",
           "when": "view == racoon.changes && racoon.hasGenerated",
           "group": "2_bulk"
+        },
+        {
+          "command": "racoon.settings",
+          "when": "view == racoon.changes",
+          "group": "9_settings@1"
+        },
+        {
+          "command": "racoon.shortcuts",
+          "when": "view == racoon.changes",
+          "group": "9_settings@2"
         }
       ],
       "view/item/context": [
@@ -567,6 +592,10 @@
         {
           "command": "racoon.block.deleteDraft",
           "when": "racoon.inReview"
+        },
+        {
+          "command": "racoon.block.open",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -742,102 +771,120 @@
         "command": "racoon.block.ok",
         "key": "alt+a",
         "mac": "ctrl+alt+a",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.block.comment",
         "key": "alt+c",
         "mac": "ctrl+alt+c",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.block.propose",
         "key": "alt+p",
         "mac": "ctrl+alt+p",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.block.compare",
         "key": "alt+o",
         "mac": "ctrl+alt+o",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && editorTextFocus && racoon.inReview"
       },
       {
         "command": "racoon.nextBlock",
         "key": "alt+k",
         "mac": "ctrl+alt+k",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.previousBlock",
         "key": "alt+j",
         "mac": "ctrl+alt+j",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.write.propose",
         "key": "alt+enter",
-        "when": "editorTextFocus && racoon.writing"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.writing)"
       },
       {
         "command": "racoon.list.ok",
         "key": "alt+a",
         "mac": "ctrl+alt+a",
-        "when": "focusedView == racoon.changes"
+        "when": "config.racoon.shortcuts.enabled && focusedView == racoon.changes"
       },
       {
         "command": "racoon.block.revert",
         "key": "alt+x",
         "mac": "ctrl+alt+x",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.commentFile",
         "key": "alt+w",
         "mac": "ctrl+alt+w",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.block.undo",
         "key": "alt+u",
         "mac": "ctrl+alt+u",
-        "when": "editorTextFocus && (racoon.inReview || racoon.hasReverted)"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && (racoon.inReview || racoon.hasReverted))"
       },
       {
         "command": "racoon.nextFile",
         "key": "alt+shift+k",
         "mac": "ctrl+alt+shift+k",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.previousFile",
         "key": "alt+shift+j",
         "mac": "ctrl+alt+shift+j",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
       },
       {
         "command": "racoon.write.cancel",
         "key": "alt+q",
         "mac": "ctrl+alt+q",
-        "when": "editorTextFocus && racoon.writing"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.writing)"
       },
       {
         "command": "racoon.recap",
         "key": "alt+m",
         "mac": "ctrl+alt+m",
-        "when": "racoon.hasDrafts && (editorTextFocus || focusedView == racoon.changes || focusedView == racoon.ok)"
+        "when": "config.racoon.shortcuts.enabled && racoon.hasDrafts && (racoon.panelFocused || editorTextFocus || focusedView == racoon.changes || focusedView == racoon.ok)"
       },
       {
         "command": "racoon.list.undo",
         "key": "alt+u",
         "mac": "ctrl+alt+u",
-        "when": "focusedView == racoon.ok"
+        "when": "config.racoon.shortcuts.enabled && focusedView == racoon.ok"
       },
       {
         "command": "racoon.block.deleteDraft",
         "key": "alt+d",
         "mac": "ctrl+alt+d",
-        "when": "editorTextFocus && racoon.inReview"
+        "when": "config.racoon.shortcuts.enabled && (racoon.panelFocused || editorTextFocus && racoon.inReview)"
+      },
+      {
+        "command": "racoon.block.open",
+        "key": "alt+o",
+        "mac": "ctrl+alt+o",
+        "when": "config.racoon.shortcuts.enabled && racoon.panelFocused"
+      },
+      {
+        "command": "racoon.write.file",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "config.racoon.shortcuts.enabled && racoon.panelFocused"
+      },
+      {
+        "command": "racoon.send",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "config.racoon.shortcuts.enabled && racoon.recapFocused"
       }
     ],
     "submenus": [
@@ -848,6 +895,41 @@
     ],
     "configurationDefaults": {
       "comments.openView": "never"
+    },
+    "configuration": {
+      "title": "Racoon",
+      "properties": {
+        "racoon.openInEditor": {
+          "order": 1,
+          "type": "string",
+          "enum": [
+            "fullWidth",
+            "beside"
+          ],
+          "enumItemLabels": [
+            "Full Width",
+            "Beside the Panel"
+          ],
+          "enumDescriptions": [
+            "In a new tab, over the Racoon panel.",
+            "In a split, with the Racoon panel still in sight."
+          ],
+          "default": "fullWidth",
+          "description": "Where a file goes when you open it from the Racoon panel."
+        },
+        "racoon.shortcuts.showHints": {
+          "order": 2,
+          "type": "boolean",
+          "default": true,
+          "description": "Show the shortcuts on buttons and in tooltips."
+        },
+        "racoon.shortcuts.enabled": {
+          "order": 3,
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."
+        }
+      }
     }
   },
   "scripts": {

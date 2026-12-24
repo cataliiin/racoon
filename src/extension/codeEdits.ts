@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { Shortcuts } from './shortcuts.ts';
 import { placeBlocks } from '../core/placeBlocks.ts';
 import { readWritten, type Region, shiftRegion, type Written } from '../core/proposal.ts';
 import type { Block } from '../core/types.ts';
@@ -37,6 +38,7 @@ export class CodeEdits {
   readonly #lensesChanged = new vscode.EventEmitter<void>();
   readonly #style: vscode.TextEditorDecorationType;
   readonly #disposables: vscode.Disposable[];
+  readonly #shortcuts: Shortcuts;
   #edit: CodeEdit | null = null;
 
   constructor(
@@ -46,11 +48,13 @@ export class CodeEdits {
     adopted: (result: Adopted) => void,
     /** Called when the file is again what it was before the user started. */
     restored: (uri: vscode.Uri) => void,
+    shortcuts: Shortcuts,
   ) {
     this.#session = session;
     this.#editors = editors;
     this.#adopted = adopted;
     this.#restored = restored;
+    this.#shortcuts = shortcuts;
     this.#style = vscode.window.createTextEditorDecorationType({
       isWholeLine: true,
       borderStyle: 'solid',
@@ -61,6 +65,7 @@ export class CodeEdits {
       overviewRulerLane: vscode.OverviewRulerLane.Center,
     });
     this.#disposables = [
+      shortcuts.onChange(() => this.#lensesChanged.fire()),
       this.#lensesChanged,
       this.#style,
       vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
@@ -385,11 +390,12 @@ export class CodeEdits {
     const edit = this.#edit;
     if (document !== edit?.document) return [];
     const start = document.positionAt(edit.region.start);
-    const mac = process.platform === 'darwin';
+    // Saving is a key of VS Code; the others are ours.
+    const save = this.#shortcuts.hint('done') && (process.platform === 'darwin' ? ' (⌘S)' : ' (Ctrl+S)');
     return [
-      { title: 'Propose to Agent', command: 'racoon.write.propose', tooltip: `The agent gets your code; the file goes back to what it was (${mac ? '⌥⏎' : 'Alt+Enter'})` },
-      { title: 'Write to File', command: 'racoon.write.file', tooltip: `Saves your code now, without the agent; you can still comment on it (${mac ? '⌘S' : 'Ctrl+S'})` },
-      { title: 'Cancel', command: 'racoon.write.cancel', tooltip: `Drops your version (${mac ? '⌃⌥Q' : 'Alt+Q'})` },
+      { title: 'Propose to Agent', command: 'racoon.write.propose', tooltip: this.#shortcuts.tip('The agent gets your code; the file goes back to what it was', 'done') },
+      { title: 'Write to File', command: 'racoon.write.file', tooltip: `Saves your code now, without the agent; you can still comment on it${save}` },
+      { title: 'Cancel', command: 'racoon.write.cancel', tooltip: this.#shortcuts.tip('Drops your version', 'cancel') },
     ].map((command) => new vscode.CodeLens(new vscode.Range(start, start), command));
   }
 }

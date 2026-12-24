@@ -3,7 +3,9 @@ import type { Thread } from '../core/types.ts';
 import type { ReviewSession } from '../session/session.ts';
 import { recapState } from '../session/viewModel.ts';
 import type { FromRecap, ToRecap } from '../shared/protocol.ts';
+import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
+import type { Shortcuts } from './shortcuts.ts';
 
 export interface RecapActions {
   copy(): Promise<void>;
@@ -22,13 +24,16 @@ export class RecapPage {
   readonly #extensionUri: vscode.Uri;
   readonly #session: () => ReviewSession | null;
   readonly #actions: RecapActions;
+  readonly #shortcuts: Shortcuts;
   #panel: vscode.WebviewPanel | null = null;
   #ready = false;
+  #focused = false;
 
-  constructor(extensionUri: vscode.Uri, session: () => ReviewSession | null, actions: RecapActions) {
+  constructor(extensionUri: vscode.Uri, session: () => ReviewSession | null, actions: RecapActions, shortcuts: Shortcuts) {
     this.#extensionUri = extensionUri;
     this.#session = session;
     this.#actions = actions;
+    this.#shortcuts = shortcuts;
   }
 
   /** True once the page has loaded and asked for its content. */
@@ -38,6 +43,27 @@ export class RecapPage {
 
   get active(): boolean {
     return this.#panel?.active ?? false;
+  }
+
+  get focused(): boolean {
+    return this.#focused;
+  }
+
+  press(action: KeyAction): void {
+    this.#post({ type: 'key', action });
+  }
+
+  showHints(): void {
+    if (this.#ready) this.#post({ type: 'hints', hints: this.#shortcuts.hints() });
+  }
+
+  #post(message: ToRecap): void {
+    void this.#panel?.webview.postMessage(message);
+  }
+
+  #setFocused(on: boolean): void {
+    this.#focused = on;
+    void vscode.commands.executeCommand('setContext', 'racoon.recapFocused', on);
   }
 
   open(): void {
@@ -52,7 +78,11 @@ export class RecapPage {
         void vscode.window.showErrorMessage(`Racoon: ${error.message}`);
       });
     });
+    panel.onDidChangeViewState(() => {
+      if (!panel.active) this.#setFocused(false);
+    });
     panel.onDidDispose(() => {
+      this.#setFocused(false);
       this.#panel = null;
       this.#ready = false;
     });
@@ -61,8 +91,7 @@ export class RecapPage {
   update(): void {
     const session = this.#session();
     if (!this.#panel || !this.#ready || !session) return;
-    const message: ToRecap = { type: 'recap', state: recapState(session) };
-    void this.#panel.webview.postMessage(message);
+    this.#post({ type: 'recap', state: recapState(session) });
   }
 
   dispose(): void {
@@ -70,12 +99,17 @@ export class RecapPage {
   }
 
   async #receive(message: FromRecap): Promise<void> {
+    if (message.type === 'focused') {
+      this.#setFocused(message.on);
+      return;
+    }
     const session = this.#session();
     if (!session) return;
     const thread = 'threadId' in message ? session.drafts.find((draft) => draft.id === message.threadId) : undefined;
     switch (message.type) {
       case 'ready':
         this.#ready = true;
+        this.showHints();
         return this.update();
       case 'comment': return session.editDraft(message.threadId, message.comment);
       case 'hold': return session.hold(message.threadId, message.held);

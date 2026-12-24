@@ -1,3 +1,5 @@
+import type { Hints } from '../shared/shortcuts.ts';
+import { isHeld, reportFocus } from './keys.ts';
 import type { FromRecap, PartView, RecapItem, RecapState, ToRecap } from '../shared/protocol.ts';
 import { codeText, proposedCode } from './code.ts';
 import { button, h, swap, textarea } from './dom.ts';
@@ -7,6 +9,7 @@ declare function acquireVsCodeApi(): { postMessage(message: FromRecap): void };
 const vscode = acquireVsCodeApi();
 const post = (message: FromRecap): void => vscode.postMessage(message);
 const app = document.getElementById('app')!;
+let hints: Hints = {};
 let state: RecapState | null = null;
 /** Shows the message as text, exactly as it gets copied. */
 let plain = false;
@@ -278,7 +281,7 @@ function render(): void {
         key: 'copy', disabled: empty, title: 'Copies the message. Your comments stay here as drafts.',
       }),
       button('Copy and mark as sent', () => post({ type: 'send' }), {
-        key: 'send', class: 'primary', shortcut: 'Ctrl+Enter', disabled: empty,
+        key: 'send', class: 'primary', shortcut: hints.send, disabled: empty,
         title: 'Copies the message and starts a new round. You can undo it.',
       })),
   );
@@ -287,7 +290,15 @@ function render(): void {
 }
 
 window.addEventListener('message', (event: MessageEvent<ToRecap>) => {
-  if (event.data.type !== 'recap') return;
+  if (event.data.type === 'hints') {
+    ({ hints } = event.data);
+    if (state) render();
+    return;
+  }
+  if (event.data.type === 'key') {
+    if (event.data.action === 'send' && !isHeld() && state && state.message !== '') post({ type: 'send' });
+    return;
+  }
   if (JSON.stringify(event.data.state) === JSON.stringify(state)) return;
   const sent = isFresh(event.data.state) && event.data.state.last?.at !== state?.last?.at;
   state = event.data.state;
@@ -295,10 +306,5 @@ window.addEventListener('message', (event: MessageEvent<ToRecap>) => {
   if (sent) window.scrollTo(0, 0);
 });
 
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.repeat || event.isComposing) return;
-  event.preventDefault();
-  if (state && state.message !== '') post({ type: 'send' });
-});
-
+reportFocus((on) => post({ type: 'focused', on }));
 post({ type: 'ready' });

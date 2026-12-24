@@ -15,7 +15,7 @@ Un bloc OK e încheiat: ca să-l comentezi sau să propui cod, dai întâi „Un
 
 ## Taste
 
-Aceleași în panoul Racoon și în editor, chiar și în timp ce scrii. Pe macOS, `Ctrl+Alt` în loc de `Alt`.
+Aceleași în panoul Racoon și în editor, chiar și în timp ce scrii. Pe macOS, `Ctrl+Alt` în loc de `Alt`. Le schimbi sau le scoți din meniul `…` al listei, „Keyboard Shortcuts”; o schimbare e valabilă în ambele locuri, iar butoanele arată tasta ta. Pe Windows și Linux evită `Alt` cu `F`, `E`, `S`, `V`, `G`, `R`, `T` sau `H`: deschid meniurile VS Code.
 
 | Taste | Acțiune |
 | --- | --- |
@@ -40,6 +40,16 @@ Cât timp scrii o variantă de cod:
 | `Alt+Q` | Renunță la ce ai scris acum; în panou, `Alt+U` o aduce înapoi |
 | `Alt+O` | Din panou, continuă în editorul VS Code |
 | `Ctrl+Enter` | Într-un comentariu: gata, ciorna e salvată |
+
+## Setări
+
+Din meniul `…` al listei, „Settings” deschide setările Racoon din VS Code:
+
+| Setare | Ce face | Implicit |
+| --- | --- | --- |
+| `racoon.openInEditor` | Fișierul deschis din panou apare peste panou sau alături, în paralel | peste panou |
+| `racoon.shortcuts.showHints` | Arată tastele pe butoane și în explicații | da |
+| `racoon.shortcuts.enabled` | Pornește sau oprește toate scurtăturile Racoon | da |
 
 ## Codul vechi înapoi
 

@@ -4,6 +4,8 @@ import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
 import { allBlocks, type Block, type Thread } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
+import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
+import { Shortcuts } from './shortcuts.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
 import { listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
@@ -51,7 +53,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider.list('open'), canSelectMany: true });
   const okView = vscode.window.createTreeView(OK_VIEW_ID, { treeDataProvider: provider.list('ok'), canSelectMany: true });
 
-  const alt = process.platform === 'darwin' ? '⌃⌥' : 'Alt+';
+  const shortcuts = new Shortcuts(context);
   const decisions: Decision[] = [];
 
   // The list follows the block being read, in either place.
@@ -89,10 +91,22 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   const editors = new EditorReview(
     () => current,
     (block, file) => follow({ path: file.path, ...(block && { blockId: block.id }) }),
+    shortcuts,
   );
   const comments = new EditorComments(() => current, editors);
-  const edits = new CodeEdits(() => current, editors, (result) => void afterWriting(result), (uri) => comments.redraw(uri));
+  const edits = new CodeEdits(() => current, editors, (result) => void afterWriting(result), (uri) => comments.redraw(uri), shortcuts);
   let surface = context.workspaceState.get<Surface>('surface', 'panel');
+
+  /** Where files opened from the panel go. */
+  function besidePanel(): vscode.ViewColumn {
+    const place = vscode.workspace.getConfiguration('racoon').get('openInEditor');
+    return place === 'beside' ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active;
+  }
+
+  function undoHint(): string {
+    const key = shortcuts.hint('undo');
+    return key && `${key} brings it back.`;
+  }
 
   /** Shows a block; what an editor cannot show, such as a deleted file, goes to the panel. */
   async function show(block: Block, where = surface): Promise<void> {
@@ -254,7 +268,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
     async propose(blockId: string): Promise<void> {
       const block = current?.findBlock(blockId);
-      if (block && current?.status(block) !== 'ok') await edits.start(block, vscode.ViewColumn.Beside);
+      if (block && current?.status(block) !== 'ok') await edits.start(block, besidePanel());
     },
 
     /** Writes code where the user reads: in the panel or in the editor. */
@@ -298,7 +312,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         void vscode.window
           .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted: nothing else was in it'}.`, 'Undo')
           .then((answer) => (answer === 'Undo' ? actions.undoRevert(record.id) : undefined));
-      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${alt}U brings it back.`, 5000);
+      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the OK section.'}`, 5000);
       const next = session.nextToReview(Math.max(position, 0));
       if (next) await show(next, where);
     },
@@ -365,7 +379,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const thread = current?.discard(threadId);
       if (thread?.state !== 'draft') return;
       decisions.push({ path: thread.track.path, id: thread.id, thread });
-      void vscode.window.setStatusBarMessage(`$(trash) Draft deleted. ${alt}U brings it back.`, 5000);
+      void vscode.window.setStatusBarMessage(`$(trash) Draft deleted. ${undoHint()}`, 5000);
     },
 
     async approve(blockId: string, where: Surface = 'panel'): Promise<void> {
@@ -399,14 +413,14 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const gone = current?.reverted().find(({ id }) => id === blockId);
       if (current && gone && gone.kind !== 'deleted') {
         await vscode.window.showTextDocument(vscode.Uri.file(path.join(current.repository.root, gone.block.path)), {
-          viewColumn: vscode.ViewColumn.Beside, preview: true, selection: new vscode.Range(gone.line, 0, gone.line, 0),
+          viewColumn: besidePanel(), preview: true, selection: new vscode.Range(gone.line, 0, gone.line, 0),
         });
         return;
       }
       const block = current?.findBlock(blockId);
       if (!current || !block) return;
       if (block.kind === 'code' && fitsEditor(current.findFile(block.path))) {
-        await editors.open(block, vscode.ViewColumn.Beside);
+        await editors.open(block, besidePanel());
         return;
       }
       const uri = vscode.Uri.file(path.join(current.repository.root, block.path));
@@ -415,7 +429,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       try {
         // `vscode.open` also handles images and other binary files.
         await vscode.commands.executeCommand('vscode.open', uri, {
-          viewColumn: vscode.ViewColumn.Beside,
+          viewColumn: besidePanel(),
           preview: true,
           selection: new vscode.Range(line, 0, line, 0),
         });
@@ -530,8 +544,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     },
   };
 
-  const panel = new ReviewPanel(context.extensionUri, () => current, actions);
-  const recap = new RecapPage(context.extensionUri, () => current, actions);
+  const panel = new ReviewPanel(context.extensionUri, () => current, actions, shortcuts);
+  const recap = new RecapPage(context.extensionUri, () => current, actions, shortcuts);
 
   function render(): void {
     provider.show(current);
@@ -604,6 +618,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     };
   }
 
+  /** A command with a shortcut that also works in the panel, where the page knows what it is about. */
+  function shared(action: KeyAction, run: (...args: never[]) => unknown): vscode.Disposable {
+    return command(SHORTCUTS[action], (...args: never[]) =>
+      args.length === 0 && panel.focused ? panel.press(action) : run(...args));
+  }
+
   let moving: NodeJS.Timeout | undefined;
 
   /** Runs a command and tells the user when it fails, instead of failing silently. */
@@ -649,6 +669,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   context.subscriptions.push(
+    shortcuts,
+    shortcuts.onChange(() => {
+      panel.showHints();
+      recap.showHints();
+    }),
     view,
     okView,
     okView.onDidChangeVisibility(({ visible }) => {
@@ -684,13 +709,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     command('racoon.useEditor', () => setSurface('editor')),
     command('racoon.usePanel', () => setSurface('panel')),
-    command('racoon.nextFile', () => editors.stepFile(1)),
-    command('racoon.previousFile', () => editors.stepFile(-1)),
-    command('racoon.nextBlock', (from?: unknown) => step(1, from)),
-    command('racoon.previousBlock', (from?: unknown) => step(-1, from)),
+    shared('nextFile', () => editors.stepFile(1)),
+    shared('previousFile', () => editors.stepFile(-1)),
+    shared('next', (from?: unknown) => step(1, from)),
+    shared('previous', (from?: unknown) => step(-1, from)),
     command('racoon.goToBlock', goToBlock),
-    command('racoon.block.ok', onFinished((block) => actions.approve(block.id, 'editor'))),
-    command('racoon.block.revert', onOpen((block) => actions.revert(block.id, 'editor'))),
+    shared('ok', onFinished((block) => actions.approve(block.id, 'editor'))),
+    shared('revert', onOpen((block) => actions.revert(block.id, 'editor'))),
     command('racoon.undoRevert', (item: Node | string) =>
       actions.undoRevert(typeof item === 'string' ? item : item.kind === 'reverted' ? item.item.id : '')),
     ...(['change', 'own'] as const).map((change) =>
@@ -699,7 +724,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         if (node?.kind === 'block') await actions.revert(node.block.id, surface);
         else await vscode.commands.executeCommand('racoon.block.revert');
       })),
-    command('racoon.block.undo', async (argument?: unknown) => {
+    shared('undo', async (argument?: unknown) => {
       if (argument === undefined) {
         const here = editors.target(undefined);
         const gone = here ? undefined : editors.revertedHere();
@@ -709,11 +734,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       }
       await onFinished((block) => actions.undo(block.id))(argument);
     }),
-    command('racoon.block.deleteDraft', onFinished((block, session) => {
+    shared('deleteDraft', onFinished((block, session) => {
       const draft = session.threadsOf(block).find((thread) => thread.state === 'draft');
       if (draft) actions.discard(draft.id);
     })),
-    command('racoon.block.comment', onOpen(async (block) => {
+    shared('comment', onOpen(async (block) => {
       if (editors.isWriting(block)) {
         void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
         return;
@@ -721,16 +746,17 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       await editors.open(block);
       await comments.write(block);
     })),
-    command('racoon.block.propose', onOpen((block) => edits.start(block))),
-    command('racoon.write.propose', () => edits.propose()),
-    command('racoon.write.file', () => edits.write()),
-    command('racoon.write.cancel', () => edits.cancel()),
+    shared('propose', onOpen((block) => edits.start(block))),
+    shared('done', () => edits.propose()),
+    shared('write', () => edits.write()),
+    shared('cancel', () => edits.cancel()),
+    command('racoon.block.open', () => panel.press('open')),
     command('racoon.block.compare', onBlock(async (block, session) => {
       if (session.findFile(block.path)?.status === 'added') {
         void vscode.window.setStatusBarMessage('This file is new; there is no old version.', 4000);
       } else await editors.compare(block);
     })),
-    command('racoon.commentFile', async (argument?: Node | vscode.Uri) => {
+    shared('commentFile', async (argument?: Node | vscode.Uri) => {
       const editor = vscode.window.activeTextEditor;
       const name =
         argument && 'kind' in argument ? argument.path : editor && editors.fileOf(editor.document.uri)?.path;
@@ -793,8 +819,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     command('racoon.viewAsTree', () => setLayout('tree')),
     command('racoon.viewAsList', () => setLayout('list')),
-    command('racoon.send', actions.send),
-    command('racoon.recap', actions.recap),
+    command('racoon.send', () => (recap.focused ? recap.press('send') : actions.send())),
+    command('racoon.settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`)),
+    command('racoon.shortcuts', () => vscode.commands.executeCommand('workbench.action.openGlobalKeybindings', `@ext:${context.extension.id}`)),
+    shared('recap', actions.recap),
     command('racoon.pickScope', actions.pickScope),
     command('racoon.refresh', () => (current ? current.refresh() : start())),
   );

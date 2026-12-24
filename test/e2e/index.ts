@@ -129,6 +129,27 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.nextBlock');
   },
 
+  'a file opens over the panel, or beside it when the user prefers so': async () => {
+    const settings = vscode.workspace.getConfiguration('racoon');
+    const openFromPanel = async () => {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      await api.panel.open('order.ts', blockId('saveOrder()'));
+      await until(() => api.panel.ready, 'the panel is loaded');
+      // The page needs a moment to know which block is active.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await vscode.commands.executeCommand('racoon.block.open');
+      await until(() => vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('order.ts') === true, 'the file is open');
+      return vscode.window.tabGroups.all.length;
+    };
+    assert.equal(await openFromPanel(), 1);
+    await settings.update('openInEditor', 'beside', vscode.ConfigurationTarget.Global);
+    try {
+      assert.equal(await openFromPanel(), 2);
+    } finally {
+      await settings.update('openInEditor', undefined, vscode.ConfigurationTarget.Global);
+    }
+  },
+
   'a whole file is marked OK from the list, and back': async () => {
     const session = api.session()!;
     const before = statuses();

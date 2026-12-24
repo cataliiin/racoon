@@ -4,6 +4,7 @@ import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.
 import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
 import { readBlob } from '../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
+import type { Shortcuts } from './shortcuts.ts';
 import { listedPaths, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
@@ -49,6 +50,7 @@ export class EditorReview {
     session: () => ReviewSession | null,
     /** Called with the block at the cursor, or none when it is between blocks. */
     reading: (block: Block | null, file: FileChange) => void,
+    shortcuts: Shortcuts,
   ) {
     this.#session = session;
     this.#reading = reading;
@@ -73,22 +75,27 @@ export class EditorReview {
       backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'),
     });
     this.#removedStyle = vscode.window.createTextEditorDecorationType({});
-    const alt = process.platform === 'darwin' ? '⌃⌥' : 'Alt+';
-    const item = (id: string, name: string, priority: number, command: string, text = '', tooltip = '') => {
+    const item = (id: string, name: string, priority: number, command: string, text = '') => {
       const created = vscode.window.createStatusBarItem(`racoon.${id}`, vscode.StatusBarAlignment.Left, priority);
       Object.assign(created, {
-        name: `Racoon: ${name}`, command, text, tooltip,
-        accessibilityInformation: tooltip ? { label: tooltip } : undefined,
+        name: `Racoon: ${name}`, command, text,
+        accessibilityInformation: text ? { label: name } : undefined,
       });
       return created;
     };
     this.#bar = {
-      previous: item('previous', 'Previous Block', 104, 'racoon.previousBlock', '$(arrow-up)', `Previous block (${alt}J)`),
+      previous: item('previous', 'Previous Block', 104, 'racoon.previousBlock', '$(arrow-up)'),
       position: item('position', 'Position in Review', 103, 'racoon.goToBlock'),
-      next: item('next', 'Next Block', 102, 'racoon.nextBlock', '$(arrow-down)', `Next block (${alt}K)`),
+      next: item('next', 'Next Block', 102, 'racoon.nextBlock', '$(arrow-down)'),
       send: item('send', 'Review and Send', 101, 'racoon.recap'),
     };
+    const showKeys = () => {
+      this.#bar.previous.tooltip = shortcuts.tip('Previous block', 'previous');
+      this.#bar.next.tooltip = shortcuts.tip('Next block', 'next');
+    };
+    showKeys();
     this.#disposables = [
+      shortcuts.onChange(showKeys),
       ...Object.values(this.#bar),
       vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
         if (textEditor === vscode.window.activeTextEditor) this.#updateStatus();
