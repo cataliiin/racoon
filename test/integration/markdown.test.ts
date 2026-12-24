@@ -21,10 +21,10 @@ test('blocks of Markdown files come formatted too, each with its own part of the
   const session = await project.open();
   const highlighter = new Highlighter();
   const look = async (name: string, context?: number) =>
-    (await panelState(session, highlighter, name, context)).file!.blocks.map(({ preview }) => preview && {
+    (await panelState(session, highlighter, name, context)).file!.blocks.map(({ preview }) => preview && 'parts' in preview ? {
       hidden: preview.hidden,
       parts: preview.parts.map(({ change, cells }) => `${change}: ${cells.flat().map(({ text }) => text).join('')}`),
-    });
+    } : null);
 
   const [first, second] = await look('README.md');
   assert.deepEqual(first, { hidden: 0, parts: ['same: Title', 'removed: The old way.', 'added: The new way.', 'same: Paragraph 0.'] });

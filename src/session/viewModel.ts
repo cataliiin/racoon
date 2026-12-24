@@ -2,6 +2,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
+  import { isTable, readTable, type Table, tableChange } from '../core/csv.ts';
 import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
 import { readArchive } from '../core/archives.ts';
 import { readFont } from '../core/fonts.ts';
@@ -65,6 +66,7 @@ type Colors = readonly (readonly Token[])[] | null;
 export class Highlighter {
   readonly #colors = new Map<string, Colors>();
   readonly #documents = new Map<string, Document | null>();
+  readonly #tables = new Map<string, Table | 'damaged' | null>();
 
   colors(session: ReviewSession, file: FileChange): Promise<{ before: Colors; after: Colors }> {
     return this.#both(session, file, this.#colors, (name, code) => highlightLines(name, code.replaceAll('\r\n', '\n')));
@@ -72,6 +74,10 @@ export class Highlighter {
 
   documents(session: ReviewSession, file: FileChange): Promise<{ before: Document | null; after: Document | null }> {
     return this.#both(session, file, this.#documents, (_, source) => readMarkdown(source));
+  }
+
+  tables(session: ReviewSession, file: FileChange): Promise<{ before: Table | 'damaged' | null; after: Table | 'damaged' | null }> {
+    return this.#both(session, file, this.#tables, (name, source) => readTable(name, source) ?? 'damaged');
   }
 
   async #both<T>(
@@ -281,12 +287,17 @@ async function fileView(
   const old = context > CONTEXT_LINES ? await readBlob(session.repository.root, file.oldBlob) : null;
   const oldLines = old ? old.split('\n') : [];
   const documents = isMarkdown(file.path) ? await highlighter.documents(session, file) : null;
+  const tables = isTable(file.path) ? await highlighter.tables(session, file) : null;
+  const previewOf = (lines: readonly DiffLine[]): BlockView['preview'] => {
+    if (documents) return documentChange(documents.before ?? [], documents.after ?? [], lines);
+    if (!tables || tables.before === 'damaged' || tables.after === 'damaged') return null;
+    return tableChange(tables.before, tables.after, lines);
+  };
   const shownLines = (block: Block): Pick<BlockView, 'lines' | 'preview'> => {
     const { above, lines, below } = contextAround(block, file.blocks, oldLines, context);
     return {
       lines: [above, lines, below].flatMap((part) => linesOf(part, before, after)),
-      preview: documents && lines.length > 0
-        ? documentChange(documents.before ?? [], documents.after ?? [], [...above, ...lines, ...below]) : null,
+      preview: lines.length > 0 ? previewOf([...above, ...lines, ...below]) : null,
     };
   };
   const blocks = file.blocks.map((block): BlockView => ({

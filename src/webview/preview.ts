@@ -2,6 +2,7 @@ import type { ShownPart, TextPart } from '../core/markdown.ts';
 import type { BlockView } from '../shared/protocol.ts';
 import { codeText } from './code.ts';
 import { h } from './dom.ts';
+import { tableView } from './table.ts';
 
 function textPart({ text, styles, href, mark }: TextPart): HTMLElement {
   const isImage = styles.includes('image');
@@ -41,10 +42,7 @@ function spoken(element: HTMLElement, change: ShownPart['change']): HTMLElement 
   return element;
 }
 
-/** The text of a block the way its readers will see it. */
-export function blockPreview({ id, title, preview, added, removed }: BlockView): HTMLElement {
-  const { parts, hidden } = preview!;
-  const alone = parts.every((part) => part.change === parts[0]!.change);
+function documentView(parts: readonly ShownPart[]): HTMLElement[] {
   const children: HTMLElement[] = [];
   let group: ShownPart['kind'] | null = null;
   let last: ShownPart | undefined;
@@ -65,6 +63,15 @@ export function blockPreview({ id, title, preview, added, removed }: BlockView):
     }
     last = part;
   }
+  return children;
+}
+
+/** The text of a block the way its readers will see it. */
+export function blockPreview({ id, title, preview, added, removed }: BlockView): HTMLElement {
+  const { hidden } = preview!;
+  const pieces = 'rows' in preview! ? preview.rows : preview!.parts;
+  const alone = pieces.every(({ change }) => change === pieces[0]!.change);
+  const children = 'rows' in preview! ? [tableView(preview)] : documentView(preview!.parts);
   const lines = hidden === 1 ? '1 changed line makes' : `${hidden} changed lines make`;
   return h('div', {
     class: `prose scroll${alone ? ' single' : ''}`, key: `diff:${id}`,

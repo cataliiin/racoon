@@ -87,6 +87,16 @@ Markdown files have one more view, **Preview**: headings, lists, tables and code
 - A changed link or image shows its address. For the others, hold the mouse over them. Links do not open from here and images are not loaded.
 - Racoon remembers **Preview** apart from the other views, so other files keep the view you chose for code.
 
+#### CSV
+
+CSV and TSV files also have a **Preview**: the rows of the block as a table, with the line of each row on the left and the names of the columns on top, wherever the block is in the file.
+
+- In a changed row only the changed cells are marked, the old value before the new one: `10 → 12`.
+- An added or deleted column is marked as a column, so its rows do not all look changed. A renamed column shows both names.
+- What a table does not show, such as other quotes or another separator, is counted under it, and **Changes** has the details.
+- The first row gives the names only when none of its cells is a number.
+- When a quote in the file never ends, there is no **Preview**, because nobody can tell where the cells are.
+
 #### Images
 
 The card of an image shows the image itself, with its size. When there is an older version, the same four ways apply:
@@ -283,7 +293,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
-| `racoon.previewMarkdown` | off | Show Markdown files as formatted text in the panel |
+| `racoon.previewMarkdown` | off | Show Markdown files as formatted text and CSV files as tables in the panel |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

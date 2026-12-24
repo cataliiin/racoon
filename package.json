@@ -1103,7 +1103,7 @@
           "order": 6,
           "type": "boolean",
           "default": false,
-          "description": "Show Markdown files as formatted text in the Racoon panel, with the changes marked. The Preview button at the top of the panel changes it too."
+          "description": "Show Markdown files as formatted text and CSV files as tables in the Racoon panel, with the changes marked. The Preview button at the top of the panel changes it too."
         },
         "racoon.shortcuts.showHints": {
           "order": 7,

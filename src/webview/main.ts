@@ -612,7 +612,7 @@ const VIEWS: Record<View, readonly [label: string, title: string]> = {
   sideBySide: ['Side by side', 'The old code on the left, the new code on the right'],
   new: ['New', 'Only the code as it is after the change'],
   old: ['Old', 'Only the code as it was before the change'],
-  preview: ['Preview', 'The formatted text, with the changes marked'],
+  preview: ['Preview', 'The text or the table the way it is meant to be seen, with the changes marked'],
 };
 
 function preview(file: FileView): HTMLElement {

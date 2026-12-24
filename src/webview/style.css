@@ -255,6 +255,15 @@ code {
 .prose hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
 .prose table { margin: 6px 20px 6px calc(20px + var(--depth, 0) * 20px); border-collapse: collapse; }
 .prose th, .prose td { padding: 4px 12px; border: 1px solid var(--line); text-align: left; }
+.prose .values { font-size: 0.95em; }
+.values th, .values td { max-width: 48ch; overflow-wrap: anywhere; white-space: pre-wrap; vertical-align: top; }
+.values .row-line { border-color: transparent var(--line) transparent transparent; text-align: right; font-variant-numeric: tabular-nums; }
+.values del, .values .cell-removed { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.values ins, .values .cell-added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--good)); text-decoration: none; }
+.values .cell-removed { text-decoration: line-through; }
+.values .cell-added { background: var(--vscode-diffEditor-insertedLineBackground, rgb(70 150 70 / 18%)); }
+.values .cell-removed { background: var(--vscode-diffEditor-removedLineBackground, rgb(200 60 60 / 18%)); }
+.values .cell-changed { background: rgb(128 128 128 / 18%); }
 .prose > .code-box, .prose > .html-box {
   width: max-content;
   min-width: calc(100% - 40px - var(--depth, 0) * 20px);
