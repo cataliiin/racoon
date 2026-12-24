@@ -29,7 +29,8 @@ export async function findRepository(folder: string): Promise<Repository | null>
     const emptyTree = await gitText(root, ['hash-object', '-t', 'tree', '--stdin']);
     return { root, gitDir, emptyTree };
   } catch (error) {
-    if (error instanceof GitError && error.exitCode === 128) return null;
+    // A folder of another user is a repository too; Git says how to allow it.
+    if (error instanceof GitError && error.exitCode === 128 && !error.message.includes('dubious ownership')) return null;
     throw error;
   }
 }

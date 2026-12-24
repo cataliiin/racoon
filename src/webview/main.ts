@@ -790,7 +790,9 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
 
   let run: HTMLElement | null = null;
   let last = -1;
-  const endOf = (part: BlockView) => part.firstLine + part.lines.filter((line) => line.kind !== 'removed').length;
+  // Lines left out of a very long file are not unchanged ones.
+  const endOf = (part: BlockView) => (part.lines.at(-1)?.kind === 'gap' ? Infinity
+    : part.firstLine + part.lines.filter((line) => line.kind !== 'removed').length);
   for (const part of shown) {
     const index = parts.indexOf(part);
     if (!run || index !== last + 1) {

@@ -10,7 +10,7 @@ export class GitError extends Error {
   }
 }
 
-export interface GitOptions {
+interface GitOptions {
   input?: string;
   env?: Record<string, string>;
 }
@@ -19,19 +19,22 @@ export interface GitOptions {
 export function git(cwd: string, args: readonly string[], options: GitOptions = {}): Promise<Buffer> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // Inherited values could point to another repository.
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete env[key];
+  for (const key of [
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_COMMON_DIR', 'GIT_NAMESPACE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  ]) delete env[key];
   Object.assign(env, { LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }, options.env);
 
   return new Promise((resolve, reject) => {
     const child = spawn('git', args, { cwd, env, windowsHide: true });
     const output: Buffer[] = [];
-    let errors = '';
+    const problems: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => (errors += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => problems.push(chunk));
     child.on('error', (error) => reject(new GitError(`Git could not start: ${error.message}`, null)));
     child.on('close', (code) => {
       if (code === 0) resolve(Buffer.concat(output));
-      else reject(new GitError(errors.trim() || `git ${args[0]} failed (code ${code})`, code));
+      else reject(new GitError(Buffer.concat(problems).toString('utf8').trim() || `git ${args[0]} failed (code ${code})`, code));
     });
     // Git may exit before reading its input; the exit code tells the story.
     child.stdin.on('error', () => {});

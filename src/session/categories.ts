@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { matchEach } from '../git/ignore.ts';
 import { DEFAULT_CATEGORIES, NEW_RULES } from './defaultCategories.ts';
+import { replaceFile } from './replaceFile.ts';
 
 export interface Category {
   readonly id: string;
@@ -78,7 +79,7 @@ export class Categories {
   write(id: string, rules: string): Promise<void> {
     return this.#alone(async () => {
       // It may have been deleted while its rules were still being typed.
-      if ((await this.#read()).some((entry) => entry.id === id)) await this.#replace(this.fileOf(id), rules);
+      if ((await this.#read()).some((entry) => entry.id === id)) await replaceFile(this.fileOf(id), rules);
     });
   }
 
@@ -92,7 +93,7 @@ export class Categories {
     return this.#alone(async () => {
       const original = defaultOf(id);
       if (!original) return;
-      await this.#replace(this.fileOf(id), original.rules);
+      await replaceFile(this.fileOf(id), original.rules);
       const written = hashOf(original.rules);
       await this.#save((await this.#read()).map((entry) => (entry.id === id ? { ...entry, written } : entry)));
     });
@@ -110,7 +111,7 @@ export class Categories {
       const taken = new Set([OTHER.id, ...DEFAULT_CATEGORIES.map(({ id }) => id), ...entries.map(({ id }) => id)]);
       let id = base;
       for (let number = 2; taken.has(id); number++) id = `${base}-${number}`;
-      await this.#replace(this.fileOf(id), NEW_RULES);
+      await replaceFile(this.fileOf(id), NEW_RULES);
       await this.#save([...entries, { id, name: clean }]);
       return { id, name: clean };
     });
@@ -155,7 +156,7 @@ export class Categories {
     return this.#alone(async () => {
       const entries = await this.#read();
       if (entries.some(({ id }) => id === entry.id)) return;
-      await this.#replace(this.fileOf(entry.id), rules);
+      await replaceFile(this.fileOf(entry.id), rules);
       entries.splice(index, 0, entry);
       await this.#save(entries);
     });
@@ -166,7 +167,7 @@ export class Categories {
     return this.#alone(async () => {
       const entries = await this.#read();
       const missing = DEFAULT_CATEGORIES.filter(({ id }) => !entries.some((entry) => entry.id === id));
-      for (const { id, rules } of missing) await this.#replace(this.fileOf(id), rules);
+      for (const { id, rules } of missing) await replaceFile(this.fileOf(id), rules);
       await this.#save([...entries, ...missing.map(({ id, name, rules }) => ({ id, name, written: hashOf(rules) }))]);
     });
   }
@@ -178,7 +179,7 @@ export class Categories {
       // An exception for the same thing has no reason to stay.
       const kept = lines.filter((line) => !added.includes(line) && !added.some((rule) => line === `!${rule}`));
       while (kept.at(-1) === '') kept.pop();
-      await this.#replace(this.fileOf(id), `${[...kept, ...added].join('\n')}\n`);
+      await replaceFile(this.fileOf(id), `${[...kept, ...added].join('\n')}\n`);
     });
   }
 
@@ -237,7 +238,7 @@ export class Categories {
   async #start(): Promise<Entry[]> {
     const entries: Entry[] = [];
     for (const { id, name, rules } of DEFAULT_CATEGORIES) {
-      if ((await this.rules(id)) === '') await this.#replace(this.fileOf(id), rules);
+      if ((await this.rules(id)) === '') await replaceFile(this.fileOf(id), rules);
       entries.push({ id, name, written: hashOf(rules) });
     }
     await this.#save(entries);
@@ -252,7 +253,7 @@ export class Categories {
       const written = original && hashOf(original.rules);
       if (!original || !entry.written || entry.written === written) return entry;
       if (hashOf(await this.rules(entry.id)) !== entry.written) return entry;
-      await this.#replace(this.fileOf(entry.id), original.rules);
+      await replaceFile(this.fileOf(entry.id), original.rules);
       changed = true;
       return { ...entry, written: written! };
     }));
@@ -261,24 +262,6 @@ export class Categories {
   }
 
   #save(categories: readonly Entry[]): Promise<void> {
-    return this.#replace(this.#index, `${JSON.stringify({ version: 1, categories }, null, 2)}\n`);
-  }
-
-  /** As a whole, so that another window never reads half a file. */
-  async #replace(file: string, content: string): Promise<void> {
-    await mkdir(this.folder, { recursive: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    await writeFile(temp, content, 'utf8');
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await rename(temp, file);
-        return;
-      } catch (error) {
-        // On Windows an antivirus may hold the file for a moment.
-        const { code } = error as NodeJS.ErrnoException;
-        if (attempt === 5 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 40 * attempt));
-      }
-    }
+    return replaceFile(this.#index, `${JSON.stringify({ version: 1, categories }, null, 2)}\n`);
   }
 }

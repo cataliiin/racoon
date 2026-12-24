@@ -13,7 +13,7 @@ export function imageType(path: string): string | null {
 /** Differences nobody can see, such as those from saving a photo again. */
 const TOLERANCE = 12;
 
-export interface ImageDifference {
+interface ImageDifference {
   /** One for each cell of the grid laid over the image, row by row: 1 where something changed. */
   readonly cells: Uint8Array;
   readonly columns: number;

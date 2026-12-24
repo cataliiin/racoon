@@ -7,7 +7,7 @@ import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
 import type { Shortcuts } from './shortcuts.ts';
 
-export interface RecapActions {
+interface RecapActions {
   copy(): Promise<void>;
   send(): Promise<void>;
   /** Opens the message as a normal document, to change it by hand. */

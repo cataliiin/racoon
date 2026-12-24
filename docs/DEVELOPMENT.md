@@ -161,7 +161,8 @@ These shaped the interface, and are worth knowing before you try to change it:
 | A change is missing from the list | Tests on real repositories: no commits, renames, conflicts, unusual file names, CRLF |
 | A comment lands on the wrong block | It moves only to a clear match, and otherwise stays with the file |
 | Too much to read | Visible progress, keyboard navigation, generated files last, ignore rules |
-| Slow updates in a large repository | One refresh at a time; measure before optimizing |
+| Slow updates in a large repository | One refresh at a time; files and blocks are looked up by name; measure before optimizing |
+| One odd file stops the whole list | Unreadable and huge files get a block that says so, and `test/integration/sturdy.test.ts` covers them |
 
 ## Scope
 

@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { matchIgnored } from '../git/ignore.ts';
+import { replaceFile } from './replaceFile.ts';
 
 const FIRST_LINES = `# What matches these rules moves to "Ignored" and does not need a review.
 # They are written like in .gitignore, are only yours and stay outside the project.
@@ -55,9 +55,8 @@ export class IgnoreRules {
     }
   }
 
-  async write(text: string): Promise<void> {
-    await mkdir(path.dirname(this.file), { recursive: true });
-    await writeFile(this.file, text, 'utf8');
+  write(text: string): Promise<void> {
+    return replaceFile(this.file, text);
   }
 
   /** Makes sure there is a file to open, with the explanations of this version. */

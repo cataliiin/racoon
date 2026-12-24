@@ -10,6 +10,12 @@ export interface PlacedBlock {
 
 const plain = (line: string) => line.replace(/^\ufeff/, '').replace(/\r$/, '');
 
+/** Whether these are the lines the blocks were read from. */
+export function areInPlace(blocks: readonly Block[], lines: readonly string[]): boolean {
+  return blocks.every((block) => block.kind !== 'code' ||
+    currentCode(block).every((line, index) => plain(lines[block.newStart - 1 + index] ?? '') === plain(line)));
+}
+
 const MAX_CANDIDATES = 8;
 
 /**
@@ -63,7 +69,7 @@ export function placeBlocks(blocks: readonly Block[], lines: readonly string[]):
   return placed;
 }
 
-export interface RemovedRun {
+interface RemovedRun {
   /** Offset, inside the block, of the current line that follows the deletion. */
   readonly offset: number;
   readonly lines: readonly string[];

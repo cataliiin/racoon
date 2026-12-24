@@ -1,4 +1,4 @@
-import { align } from './align.ts';
+import { alignAll } from './align.ts';
 import { similarity } from './tracking.ts';
 import type { Anchor, Block, DiffLine } from './types.ts';
 
@@ -94,7 +94,7 @@ export function readNotebook(lines: readonly FileLine[]): NotebookLines | null {
   };
 }
 
-export const sourceOf = (cell: Json) => textOf(cell['source']);
+const sourceOf = (cell: Json) => textOf(cell['source']);
 
 /** All that a cell says, apart from when it ran and how it was saved. */
 function meaningOf(cell: Json): string {
@@ -122,7 +122,7 @@ function hasSettings(cell: Json): boolean {
   return Object.keys(rest).length > 0 || (isObject(metadata) && Object.keys(metadata).length > 0);
 }
 
-export type CellStep = readonly [old: number | null, now: number | null];
+type CellStep = readonly [old: number | null, now: number | null];
 
 /** Pairs the cells of two versions, by their place in each. */
 export function pairCells(before: readonly CellLines[], after: readonly CellLines[]): CellStep[] {
@@ -148,7 +148,7 @@ export function pairCells(before: readonly CellLines[], after: readonly CellLine
     while (next < added.length) steps.push([null, added[next++]!.index]);
     [removed, added] = [[], []];
   };
-  for (const [from, to] of align(old, now, ({ type, source }) => JSON.stringify([type, source])) ?? [...old.map((cell) => [cell, null] as const), ...now.map((cell) => [null, cell] as const)]) {
+  for (const [from, to] of alignAll(old, now, ({ type, source }) => JSON.stringify([type, source]))) {
     if (from && to) {
       flush();
       steps.push([from.index, to.index]);
@@ -181,7 +181,7 @@ export function isCell({ path, label, kind }: Pick<Block | Anchor, 'path' | 'lab
 }
 
 /** Reads a cell back from all its lines. */
-export function parseCell(lines: readonly string[]): Json | null {
+function parseCell(lines: readonly string[]): Json | null {
   try {
     const cell: unknown = JSON.parse(lines.join('\n').trimEnd().replace(/,$/, ''));
     return isObject(cell) ? cell : null;
@@ -264,10 +264,10 @@ function versionsOf<T>(old: T | null, now: T | null, isSame: boolean): Versions<
 }
 
 /** Lines that turn one text into the other, counted from 1. */
-export function lineChanges(before: readonly string[], after: readonly string[]): DiffLine[] {
+function lineChanges(before: readonly string[], after: readonly string[]): DiffLine[] {
   const numbered = (lines: readonly string[]) => lines.map((text, index) => ({ text, no: index + 1 }));
   const [old, now] = [numbered(before), numbered(after)];
-  const steps = align(old, now, ({ text }) => text) ?? [...old.map((line) => [line, null] as const), ...now.map((line) => [null, line] as const)];
+  const steps = alignAll(old, now, ({ text }) => text);
   const lines: DiffLine[] = [];
   let added: DiffLine[] = [];
   for (const [from, to] of steps) {

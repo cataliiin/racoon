@@ -161,7 +161,7 @@ function commentOf(path: string): { line?: string; block?: { open: string; close
   return { line: '//' };
 }
 
-export interface CodeEditorOptions {
+interface CodeEditorOptions {
   readonly path: string;
   readonly label: string;
   /** The block as it is in the file. */

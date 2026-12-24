@@ -1,7 +1,8 @@
+import { align } from './align.ts';
 import { type Block, type FileChange, type Snapshot } from './types.ts';
 
 /** An approved change to an existing file, tied to its exact place. */
-export interface HunkApproval {
+interface HunkApproval {
   base: string;
   oldBlob: string;
   oldStart: number;
@@ -11,7 +12,7 @@ export interface HunkApproval {
 }
 
 /** New files have no old version to point at, so the order of blocks is kept. */
-export interface NewFileApproval {
+interface NewFileApproval {
   base: string;
   blocks: { fingerprint: string; ok: boolean }[];
 }
@@ -43,36 +44,6 @@ function hunkApproval(block: Block, base: string): HunkApproval {
   return { base, oldBlob, oldStart, newBlob, newStart, fingerprint };
 }
 
-/** Pairs of indexes that keep their relative order (longest common subsequence). */
-function align(before: readonly string[], after: readonly string[]): Map<number, number> {
-  const pairs = new Map<number, number>();
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) {
-    pairs.set(start, start);
-    start++;
-  }
-  const a = before.slice(start);
-  const b = after.slice(start);
-  // Refusing to match is always safe: the blocks just have to be read again.
-  if (a.length * b.length > 4_000_000) return pairs;
-  const width = b.length + 1;
-  const best = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      best[i * width + j] =
-        a[i] === b[j]
-          ? best[(i + 1) * width + j + 1]! + 1
-          : Math.max(best[(i + 1) * width + j]!, best[i * width + j + 1]!);
-    }
-  }
-  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
-    if (a[i] === b[j]) pairs.set(start + i++, start + j++);
-    else if (best[(i + 1) * width + j]! >= best[i * width + j + 1]!) i++;
-    else j++;
-  }
-  return pairs;
-}
-
 function countOf(values: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -89,16 +60,19 @@ function carryNewFile(previous: NewFileApproval, blocks: readonly Block[]): bool
   const countBefore = countOf(before);
   const countAfter = countOf(after);
   const ok = after.map(() => false);
-  for (const [from, to] of align(before, after)) {
-    const fingerprint = after[to]!;
+  // Refusing to match is always safe: the blocks just have to be read again.
+  const places = (all: readonly string[]) => all.map((fingerprint, index) => ({ fingerprint, index }));
+  for (const [from, to] of align(places(before), places(after), ({ fingerprint }) => fingerprint) ?? []) {
+    if (!from || !to) continue;
+    const { fingerprint } = to;
     // With a copy added or removed there is no telling which one was read.
     if (countBefore.get(fingerprint) !== countAfter.get(fingerprint)) continue;
-    ok[to] = previous.blocks[from]!.ok;
+    ok[to.index] = previous.blocks[from.index]!.ok;
   }
   return ok;
 }
 
-export interface Reconciled {
+interface Reconciled {
   /** Ids of the blocks that are still exactly what was approved. */
   approved: Set<string>;
   /** The approvals worth keeping, moved to their current place. */
@@ -156,19 +130,18 @@ export function reconcile(previous: Approvals, snapshot: Snapshot): Reconciled {
 /** Records or withdraws an approval. The approvals must be reconciled already. */
 export function setApproved(
   approvals: Approvals,
-  snapshot: Snapshot,
+  base: string,
+  file: FileChange,
   block: Block,
   ok: boolean,
 ): void {
-  const file = snapshot.files.find((candidate) => candidate.path === block.path);
-  if (!file) return;
   const record = approvals.get(block.path) ?? { hunks: [] };
   approvals.set(block.path, record);
 
   if (block.inNewFile) {
     const blocks = newFileBlocks(file);
     record.newFile ??= {
-      base: snapshot.base,
+      base,
       blocks: blocks.map(({ fingerprint }) => ({ fingerprint, ok: false })),
     };
     const entry = record.newFile.blocks[blocks.findIndex(({ id }) => id === block.id)];
@@ -176,5 +149,5 @@ export function setApproved(
     return;
   }
   record.hunks = record.hunks.filter((approval) => !matches(approval, block));
-  if (ok) record.hunks.push(hunkApproval(block, snapshot.base));
+  if (ok) record.hunks.push(hunkApproval(block, base));
 }

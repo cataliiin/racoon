@@ -1,5 +1,5 @@
 import MarkdownIt from 'markdown-it';
-import { align } from './align.ts';
+import { align, alignAll } from './align.ts';
 import type { DiffLine } from './types.ts';
 
 /** Text with one look. `mark` tells that it differs from the other version. */
@@ -249,7 +249,7 @@ export function documentChange(before: Document, after: Document, lines: readonl
   const [oldAt, newAt] = [finder(before), finder(after)];
   const old = [...new Set(lines.flatMap((line) => (line.kind === 'added' ? [] : oldAt(line.oldNo) ?? [])))];
   const now = [...new Set(lines.flatMap((line) => (line.kind === 'removed' ? [] : newAt(line.newNo) ?? [])))];
-  const steps = align(old, now, lookOf) ?? [...old.map((part) => [part, null] as const), ...now.map((part) => [null, part] as const)];
+  const steps = alignAll(old, now, lookOf);
 
   const parts: ShownPart[] = [];
   const visible = new Set<PlacedPart>();

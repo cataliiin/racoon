@@ -19,7 +19,7 @@ export interface TableCell {
   readonly was?: string;
 }
 
-export interface TableRow {
+interface TableRow {
   readonly change: CellChange;
   /** In the new file, or in the old one when it was removed. */
   readonly line: number;

@@ -1,5 +1,5 @@
 /** The categories everyone starts with. Rules that were not edited follow the ones here. */
-export interface DefaultCategory {
+interface DefaultCategory {
   readonly id: string;
   readonly name: string;
   readonly rules: string;

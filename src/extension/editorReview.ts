@@ -493,9 +493,10 @@ export class EditorReview {
       blocks[status].push(this.#range(item));
       if (status === 'ok') continue;
       const current = block.lines.filter((line) => line.kind !== 'removed');
-      current.forEach((line, index) => {
-        if (line.kind === 'added') added.push(new vscode.Range(start + index, 0, start + index, 0));
-      });
+      for (let index = 0, first = 0; index < current.length; index++) {
+        if (current[index]!.kind !== 'added') first = index + 1;
+        else if (current[index + 1]?.kind !== 'added') added.push(new vscode.Range(start + first, 0, start + index, 0));
+      }
       for (const run of removedRuns(block)) {
         const line = Math.min(start + Math.min(run.offset, Math.max(count - 1, 0)), editor.document.lineCount - 1);
         const hover = new vscode.MarkdownString('Old code');

@@ -55,7 +55,7 @@ export function documentSide(parts: readonly ShownPart[], side: Side): (ShownPar
   return versionOf(parts.map((part) => numbered(part, side)), side);
 }
 
-export interface Pair { readonly old: readonly ShownPart[]; readonly new: readonly ShownPart[] }
+interface Pair { readonly old: readonly ShownPart[]; readonly new: readonly ShownPart[] }
 
 /** Both versions, piece next to piece. Tables and code stay whole, so that they are drawn as one. */
 export function documentPairs(parts: readonly ShownPart[]): Pair[] {

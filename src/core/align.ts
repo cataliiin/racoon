@@ -26,3 +26,8 @@ export function align<T>(a: readonly T[], b: readonly T[], keyOf: (item: T) => s
   for (let left = tail; left > 0; left--) steps.push([a.at(-left)!, b.at(-left)!]);
   return steps;
 }
+
+/** Like `align`; for lists that are too long, everything old goes and everything new comes. */
+export function alignAll<T>(a: readonly T[], b: readonly T[], keyOf: (item: T) => string): (readonly [T | null, T | null])[] {
+  return align(a, b, keyOf) ?? [...a.map((item) => [item, null] as const), ...b.map((item) => [null, item] as const)];
+}

@@ -2,13 +2,13 @@ import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
 import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, mediaOf } from '../session/viewModel.ts';
 import { type CodeView, isCodeView } from '../shared/codeView.ts';
-import type { ToExtension, ToPanel } from '../shared/protocol.ts';
+import type { PanelState, ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
 import type { Shortcuts } from './shortcuts.ts';
 import { noMore, stopsAtOk } from './editorReview.ts';
 
-export interface PanelActions {
+interface PanelActions {
   /** The block being read, also when the page is shown again. */
   reading(blockId: string): void;
   approve(blockId: string): Promise<void>;
@@ -49,6 +49,8 @@ export class ReviewPanel {
   #ready = false;
   #focused = false;
   #version = 0;
+  /** The file that could not be shown last time. */
+  #failed: string | null | undefined;
   #view = preferredView();
   #preview = prefersPreview();
   /** Choices made in the page that are still on their way to the settings. */
@@ -141,7 +143,18 @@ export class ReviewPanel {
     // Written by hand, the setting can hold anything.
     const asked = Number(vscode.workspace.getConfiguration('racoon').get('contextLines'));
     const context = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), 50) : undefined;
-    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view, this.#preview);
+    let state: PanelState;
+    try {
+      state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view, this.#preview);
+    } catch (error) {
+      // Said once for each file: this runs again after every change.
+      if (this.#failed !== this.#path) {
+        void vscode.window.showErrorMessage(`Racoon could not show ${this.#path ?? 'the review'}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      this.#failed = this.#path;
+      return;
+    }
+    this.#failed = undefined;
     // A newer update has started in the meantime.
     if (version !== this.#version || !this.#panel) return;
     this.#path = state.file?.path ?? this.#path;

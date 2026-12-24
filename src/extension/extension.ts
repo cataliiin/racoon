@@ -925,7 +925,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     });
   }
 
-  async function start(): Promise<void> {
+  let starting: Promise<void> | null = null;
+
+  /** Two at once would leave two reviews writing the same file. */
+  function start(): Promise<void> {
+    starting ??= openReview().finally(() => (starting = null));
+    return starting;
+  }
+
+  async function openReview(): Promise<void> {
     void vscode.commands.executeCommand('setContext', 'racoon.state', 'loading');
     try {
       for (const folder of vscode.workspace.workspaceFolders ?? []) {

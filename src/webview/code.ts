@@ -15,7 +15,7 @@ export function codeText(text: string): (Node | string)[] {
 }
 
 /** `side`: the line is shown among those of one version only. */
-export function codeLine(line: LineView, side?: 'new' | 'old'): HTMLElement {
+function codeLine(line: LineView, side?: 'new' | 'old'): HTMLElement {
   const sign = line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ' ';
   return h(
     'div',

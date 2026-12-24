@@ -35,7 +35,7 @@ export function lineRange(start: number, count: number): string {
 }
 
 /** `outside` is written as a diff; the others are plain code. */
-export type CodeRole = 'current' | 'deleted' | 'proposed' | 'outside';
+type CodeRole = 'current' | 'deleted' | 'proposed' | 'outside';
 
 /** The message piece by piece: the text and the page that shows it come from the same place. */
 export type MessagePart =

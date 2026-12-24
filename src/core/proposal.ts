@@ -1,3 +1,4 @@
+import { align } from './align.ts';
 import type { Block, DiffLine } from './types.ts';
 
 /** A change the user made in the same file, away from the block: an import, for example. */
@@ -34,45 +35,27 @@ export function linesOf(text: string): string[] {
 
 /** The parts that differ, in order. `from` is added to the line numbers. */
 function changedParts(before: readonly string[], after: readonly string[], from: number): OutsideChange[] {
-  let head = 0;
-  while (head < before.length && head < after.length && before[head] === after[head]) head++;
-  let tail = 0;
-  while (
-    tail < before.length - head && tail < after.length - head &&
-    before[before.length - 1 - tail] === after[after.length - 1 - tail]
-  ) tail++;
-  const a = before.slice(head, before.length - tail);
-  const b = after.slice(head, after.length - tail);
-  if (a.length === 0 && b.length === 0) return [];
-  const start = from + head + 1;
-  // Far too much to compare line by line: one large part is still correct.
-  if (a.length * b.length > 4_000_000) return [{ line: start, removed: a, added: b }];
-
-  const width = b.length + 1;
-  const common = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      common[i * width + j] =
-        a[i] === b[j]
-          ? common[(i + 1) * width + j + 1]! + 1
-          : Math.max(common[(i + 1) * width + j]!, common[i * width + j + 1]!);
-    }
+  const steps = align(before, after, (line) => line);
+  if (!steps) {
+    // Far too much to compare line by line: one large part is still correct.
+    let head = 0;
+    while (head < before.length && head < after.length && before[head] === after[head]) head++;
+    let tail = 0;
+    while (tail < Math.min(before.length, after.length) - head && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+    return [{ line: from + head + 1, removed: before.slice(head, before.length - tail), added: after.slice(head, after.length - tail) }];
   }
-  const parts: OutsideChange[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      i++;
-      j++;
-      continue;
-    }
-    const [fromA, fromB] = [i, j];
-    while ((i < a.length || j < b.length) && !(i < a.length && j < b.length && a[i] === b[j])) {
-      if (j >= b.length || (i < a.length && common[(i + 1) * width + j]! >= common[i * width + j + 1]!)) i++;
-      else j++;
-    }
-    parts.push({ line: start + fromA, removed: a.slice(fromA, i), added: b.slice(fromB, j) });
+  const parts: { line: number; removed: string[]; added: string[] }[] = [];
+  let line = from + 1;
+  let open = false;
+  for (const [old, now] of steps) {
+    const isSame = old !== null && now !== null;
+    if (!isSame && !open) parts.push({ line, removed: [], added: [] });
+    open = !isSame;
+    if (old !== null) line++;
+    if (isSame) continue;
+    const part = parts.at(-1)!;
+    if (old !== null) part.removed.push(old);
+    if (now !== null) part.added.push(now);
   }
   return parts;
 }

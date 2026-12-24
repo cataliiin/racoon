@@ -1,10 +1,10 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { readFile, rename } from 'node:fs/promises';
 import type { Approvals, FileApprovals } from '../core/approvals.ts';
 import type { MessageForm } from '../core/message.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { Swap } from '../core/revert.ts';
 import type { Block, Thread } from '../core/types.ts';
+import { replaceFile } from './replaceFile.ts';
 
 /** A block whose current text was written by the user. */
 export interface OwnBlock {
@@ -14,7 +14,7 @@ export interface OwnBlock {
   readonly edit?: OwnEdit;
 }
 
-export interface OwnEdit {
+interface OwnEdit {
   /** Hash of the file right after the edit; line numbers hold as long as it is the same. */
   readonly file: string;
   /** The first line of the block when the edit was made. */
@@ -83,6 +83,8 @@ export function emptyState(): ReviewState {
 export class Store {
   readonly #file: string;
   #pending: string | null = null;
+  /** What the file holds; most refreshes change nothing worth writing again. */
+  #saved: string | null = null;
   #writing: Promise<void> = Promise.resolve();
 
   constructor(file: string) {
@@ -121,21 +123,10 @@ export class Store {
 
   async #write(): Promise<void> {
     const content = this.#pending;
-    if (content === null) return;
     this.#pending = null;
-    await mkdir(path.dirname(this.#file), { recursive: true });
-    const temp = `${this.#file}.tmp`;
-    await writeFile(temp, content, 'utf8');
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await rename(temp, this.#file);
-        return;
-      } catch (error) {
-        // On Windows an antivirus may hold the file for a moment.
-        const { code } = error as NodeJS.ErrnoException;
-        if (attempt === 5 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 40 * attempt));
-      }
-    }
+    if (content === null || content === this.#saved) return;
+    this.#saved = null;
+    await replaceFile(this.#file, content);
+    this.#saved = content;
   }
 }

@@ -36,6 +36,8 @@ export interface RawFile {
   oldBlob: string;
   newBlob: string;
   hunks: RawHunk[];
+  /** Git could not open it, for example because another program keeps it for itself. */
+  unreadable?: true;
 }
 
 const ESCAPES: Record<string, string> = {

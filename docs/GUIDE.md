@@ -418,5 +418,8 @@ Either the block changed since you wrote your version, the file has unsaved chan
 **A block I marked Ok is back.**
 Its text or its place changed, or Racoon could not tell identical blocks apart. It prefers asking again to showing unread code as Ok.
 
+**A file has no lines to read.**
+Another program may be keeping it for itself, or it is over 20 MB. Racoon still lists it, so that you know it changed. In very long files the panel shows the first 20,000 lines; open the file in the editor for the rest.
+
 **Racoon does not start.**
 It runs Git in your project, so the workspace has to be trusted. Virtual workspaces are not supported. In a window with several folders, it uses the first one with a Git repository.

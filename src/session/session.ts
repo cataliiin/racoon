@@ -22,7 +22,7 @@ import { type Categories, type Category, OTHER, type Sorted } from './categories
 import type { IgnoreRules } from './ignoreRules.ts';
 import type { OwnBlock, Reverted, ReviewState, Scope, SentMessage, Store } from './store.ts';
 
-export interface DraftInput {
+interface DraftInput {
   comment: string;
   /** Undefined: no code is proposed. */
   code?: string | undefined;
@@ -34,13 +34,13 @@ export interface DraftInput {
   base?: Block | undefined;
 }
 
-export type SendResult =
+type SendResult =
   | { kind: 'nothing' }
   /** These were sent before and their blocks have not changed since. */
   | { kind: 'ignored'; threads: Thread[] }
   | { kind: 'sent'; count: number; message: string };
 
-export type ApplyResult = 'applied' | 'review' | 'changed' | 'unsupported' | 'missing';
+type ApplyResult = 'applied' | 'review' | 'changed' | 'unsupported' | 'missing';
 
 /** The outcome of writing the user's code: all of it verified, or mixed with unread changes. */
 export interface Adopted {
@@ -51,7 +51,7 @@ export interface Adopted {
   readonly own: OwnBlock;
 }
 
-export type RevertResult = 'reverted' | 'changed' | 'unsupported';
+type RevertResult = 'reverted' | 'changed' | 'unsupported';
 
 /** A reverted block with the line where its old code is now, from 0. */
 export interface RevertedBlock {
@@ -67,7 +67,7 @@ export interface RevertedBlock {
 const MAX_REVERTED = 200;
 
 /** `partly`: the changes made elsewhere in the file with it are still there. */
-export type UndoResult = 'restored' | 'partly' | 'changed';
+type UndoResult = 'restored' | 'partly' | 'changed';
 
 export class ReviewSession {
   readonly repository: Repository;
@@ -98,7 +98,9 @@ export class ReviewSession {
   #whereabouts: ReadonlyMap<string, Whereabouts> = new Map();
   /** Blocks of the previous list, still on screen while a new one arrives. */
   #recent = new Map<string, Block>();
-  #approved: ReadonlySet<string> = new Set();
+  #approved = new Set<string>();
+  /** To find files and blocks of the review by name; made again for each snapshot. */
+  #index: { snapshot: Snapshot; blocks: Map<string, Block>; files: Map<string, FileChange> } | null = null;
   #reverted: readonly RevertedBlock[] = [];
   /** Takes the last message back; only while the project stays open. */
   #takeBack: (() => void) | null = null;
@@ -174,7 +176,9 @@ export class ReviewSession {
       const snapshot = await readSnapshot(this.repository, base);
       const scopeLabel = await this.#describeScope(scope, head);
       const [found] = await Promise.all([this.#look(snapshot), this.#match(snapshot), this.#sort(snapshot)]);
-      // The scope may have been switched while Git was working.
+      const reverted = await this.#findReverted(base);
+      // The scope may have been switched while Git was working. From here on nothing waits, so
+      // whatever the user decides is about the old list or the new one, never about half of each.
       if (scope !== this.#state.scope) return this.#refresh();
 
       const { approved, approvals } = reconcile(this.#state.approvals, snapshot);
@@ -191,7 +195,7 @@ export class ReviewSession {
       this.#state.approvals = approvals;
       const texts = new Set(allBlocks(snapshot).map((block) => `${block.path}\0${block.fingerprint}`));
       this.#state.own = this.#state.own?.filter((item) => texts.has(`${item.path}\0${item.fingerprint}`)) ?? [];
-      this.#reverted = await this.#findReverted();
+      this.#reverted = reverted;
       this.#locateThreads();
       this.error = null;
       this.loaded = true;
@@ -319,12 +323,24 @@ export class ReviewSession {
 
   // --- Looking things up ---
 
+  #indexed() {
+    const { snapshot } = this;
+    if (this.#index?.snapshot !== snapshot) {
+      this.#index = {
+        snapshot,
+        blocks: new Map(allBlocks(snapshot).map((block) => [block.id, block])),
+        files: new Map(snapshot.files.map((file) => [file.path, file])),
+      };
+    }
+    return this.#index;
+  }
+
   findBlock(id: string): Block | undefined {
-    return allBlocks(this.snapshot).find((block) => block.id === id);
+    return this.#indexed().blocks.get(id);
   }
 
   findFile(path: string): FileChange | undefined {
-    return this.snapshot.files.find((file) => file.path === path);
+    return this.#indexed().files.get(path);
   }
 
   threadsOf(block: Block): Thread[] {
@@ -484,10 +500,9 @@ export class ReviewSession {
    * nobody was asked about the draft.
    */
   approveAll(blocks: readonly Block[]): { approved: Block[]; drafted: Block[]; undo: () => void } {
-    const listed = new Set(allBlocks(this.snapshot).map((block) => block.id));
-    const open = blocks.filter((block) => listed.has(block.id) && this.status(block) !== 'ok');
+    const open = blocks.filter((block) => this.findBlock(block.id) && this.status(block) !== 'ok');
     const drafted = open.filter((block) => this.status(block) === 'draft');
-    const approved = open.filter((block) => !drafted.includes(block));
+    const approved = open.filter((block) => this.status(block) !== 'draft');
     const closed = new Set(approved.flatMap((block) => this.threadsOf(block)));
     this.#state.threads = this.#state.threads.filter((thread) => !closed.has(thread));
     for (const block of approved) this.#setApproved(block, true);
@@ -519,11 +534,10 @@ export class ReviewSession {
   }
 
   #setApproved(block: Block, ok: boolean): void {
-    setApproved(this.#state.approvals, this.snapshot, block, ok);
-    const approved = new Set(this.#approved);
-    if (ok) approved.add(block.id);
-    else approved.delete(block.id);
-    this.#approved = approved;
+    const file = this.findFile(block.path);
+    if (file) setApproved(this.#state.approvals, this.snapshot.base, file, block, ok);
+    if (ok) this.#approved.add(block.id);
+    else this.#approved.delete(block.id);
   }
 
   findThread(id: string): Thread | undefined {
@@ -831,14 +845,15 @@ export class ReviewSession {
     const leaving = ignored === 'resend' ? [...drafts, ...unanswered] : drafts;
     const outgoing = this.#outgoing(leaving);
     const message = composeMessage(outgoing, this.snapshot, this.#approved, form, this.#takenBack);
-    const written = new Map(leaving.map((thread) => [thread, JSON.stringify([thread.comment, thread.code])]));
+    const textOf = ({ comment, code, outside }: Thread) => JSON.stringify([comment, code, outside]);
+    const written = new Map(leaving.map((thread) => [thread, textOf(thread)]));
     await deliver(message);
 
     const sent = new Set<Thread>();
     const before = new Map(leaving.map((thread) => [thread, { state: thread.state, origin: thread.origin }]));
     for (const { thread, anchor } of outgoing) {
       // Edited while the message was being delivered: that version did not leave.
-      if (JSON.stringify([thread.comment, thread.code]) !== written.get(thread)) continue;
+      if (textOf(thread) !== written.get(thread)) continue;
       thread.state = 'sent';
       thread.origin = anchor;
       sent.add(thread);
@@ -1163,8 +1178,8 @@ export class ReviewSession {
   }
 
   /** The reverted blocks that can still be brought back. */
-  async #findReverted(): Promise<RevertedBlock[]> {
-    const items = (this.#state.reverted ?? []).filter(({ base }) => base === this.#everything.base);
+  async #findReverted(current: string): Promise<RevertedBlock[]> {
+    const items = (this.#state.reverted ?? []).filter(({ base }) => base === current);
     const files = new Map<string, Promise<Buffer | null>>();
     const found: RevertedBlock[] = [];
     for (const { id, block, kind, swap, file, own } of items) {

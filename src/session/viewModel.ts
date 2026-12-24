@@ -1,9 +1,9 @@
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
+import { isTable, readTable, type Table, tableChange } from '../core/csv.ts';
 import { fileParts } from '../core/extend.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
-  import { isTable, readTable, type Table, tableChange } from '../core/csv.ts';
 import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
 import { readArchive } from '../core/archives.ts';
 import { readFont } from '../core/fonts.ts';
@@ -12,6 +12,7 @@ import { lineRange, type MessagePart } from '../core/message.ts';
 import { type CellChange, cellChange, cellSource, isCell, isNotebook, notebookLanguage } from '../core/notebook.ts';
 import { allBlocks, type Anchor, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import { isOnePiece } from '../core/onePiece.ts';
+import { areInPlace } from '../core/placeBlocks.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
@@ -113,6 +114,8 @@ export class Highlighter {
       const key = `${name}\0${blob}`;
       if (!cache.has(key)) {
         const text = await read();
+        // Written again since it was compared: what is here now is not this version.
+        if (text !== null && blob === file.newBlob && !areInPlace(file.blocks, text.split('\n'))) return null;
         if (cache.size > 40) cache.clear();
         cache.set(key, text === null ? null : parse(name, text));
       }
@@ -315,6 +318,9 @@ export async function mediaOf(
   return { old: before && packed(before.content), new: after };
 }
 
+/** Lines the panel can show for one file and still move freely. */
+const MAX_LINES = 20_000;
+
 async function fileView(
   session: ReviewSession, highlighter: Highlighter, file: FileChange, context: number,
 ): Promise<FileView> {
@@ -329,7 +335,16 @@ async function fileView(
     if (!tables || tables.before === 'damaged' || tables.after === 'damaged') return null;
     return tableChange(tables.before, tables.after, lines);
   };
+  let room = MAX_LINES;
   const shownLines = (block: Block): Pick<BlockView, 'lines' | 'preview'> => {
+    if (block.lines.length > room) {
+      const hidden = block.lines.length - room;
+      const lines = linesOf(block.lines.slice(0, room), before, after);
+      room = 0;
+      const text = `⋯ ${hidden} more ${hidden === 1 ? 'line' : 'lines'}, too many to show here. Open the file in the editor to read them.`;
+      return { lines: [...lines, { kind: 'gap', oldNo: null, newNo: null, spans: [[text, '', false]] }], preview: null };
+    }
+    room -= block.lines.length;
     // A section is shown whole, so that the file can be read from top to bottom.
     const { above, lines, below } = file.rewritten ? { above: [], lines: block.lines, below: [] }
       : contextAround(block, file.blocks, oldLines, context);
@@ -360,7 +375,7 @@ async function fileView(
     change: changeOf(block),
     status: session.status(block),
     // The preview tells more than that it is a binary file.
-    note: (mediaType(file.path) ? block.note?.split(' · ').filter((note) => !note.includes('inary file')).join(' · ') : block.note) || null,
+    note: (mediaType(file.path) ? block.note?.split(' · ').filter((note) => !/inary file|too large to show/.test(note)).join(' · ') : block.note) || null,
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   cellLabel, type CellLines, compareCells, endsWithComma, type FileLine, isNotebook, type NotebookLines, pairCells, readNotebook,
 } from './notebook.ts';
-import { align } from './align.ts';
+import { alignAll } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { enclosingLabel, type Segment, splitNewFile } from './symbols.ts';
 import { similarity } from './tracking.ts';
@@ -12,11 +12,16 @@ const GENERATED =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|go\.sum|flake\.lock|packages\.lock\.json)$|\.min\.(?:js|css)$|\.(?:js|css)\.map$|\.snap$/;
 
 function hash(...parts: readonly (string | number)[]): string {
+  return hashAll(parts);
+}
+
+/** For lists of any length: too many arguments would fill the stack. */
+function hashAll(parts: readonly (string | number)[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 }
 
 function fingerprintOf(lines: readonly RawLine[]): string {
-  return hash(...lines.map((line) => `${line.kind[0]}${line.noNewline ? '\\' : ' '}${line.raw}`));
+  return hashAll(lines.map((line) => `${line.kind[0]}${line.noNewline ? '\\' : ' '}${line.raw}`));
 }
 
 function changeOf(lines: readonly RawLine[]): ChangeKind {
@@ -89,14 +94,16 @@ function newFileBlocks(hunk: RawHunk, context: Context): Block[] {
 }
 
 /** Everything about a file that has no lines to show still needs a block. */
-function metaNote(raw: RawFile): string | null {
+function metaNote(raw: RawFile, isLarge: boolean): string | null {
+  if (raw.unreadable) return `${raw.added ? 'New file' : 'File'} that cannot be read now. Another program may be using it.`;
   const notes: string[] = [];
   if (raw.renamed) notes.push(`Renamed from ${raw.oldPath}`);
   if (raw.oldMode && raw.newMode) notes.push(`Permissions: ${raw.oldMode} → ${raw.newMode}`);
   if (raw.added && raw.newMode !== '100644') notes.push(`New special file (mode ${raw.newMode})`);
   if (raw.binary) {
     notes.push(
-      raw.added ? 'New binary file' : raw.deleted ? 'Binary file deleted' : 'Binary file changed',
+      isLarge ? `${raw.added ? 'New file' : 'File changed'}, too large to show`
+      : raw.added ? 'New binary file' : raw.deleted ? 'Binary file deleted' : 'Binary file changed',
     );
   } else if (raw.hunks.length === 0 && notes.length === 0) {
     notes.push(raw.added ? 'New empty file' : raw.deleted ? 'Empty file deleted' : 'File changed');
@@ -124,6 +131,8 @@ export interface FileOnDisk {
   /** Null when the content is not available as text. */
   text: string | null;
   editable: boolean;
+  /** Over the size from which Git no longer looks for lines. */
+  isLarge?: boolean;
 }
 
 /** Both versions of a file, from the old one and the changes. Null when they do not fit. */
@@ -147,7 +156,7 @@ function bothVersions(raw: RawFile, oldText: string | null): { old: FileLine[]; 
 /** What a part of a file became, line by line. */
 function partLines(old: readonly FileLine[], now: readonly FileLine[]): RawLine[] {
   const keyOf = ({ raw, noNewline }: FileLine) => `${noNewline ? '\\' : ' '}${raw}`;
-  const steps = align(old, now, keyOf) ?? [...old.map((line) => [line, null] as const), ...now.map((line) => [null, line] as const)];
+  const steps = alignAll(old, now, keyOf);
   return steps.map(([from, to]) => ({ kind: from && to ? 'context' : from ? 'removed' : 'added', ...(to ?? from)! }));
 }
 
@@ -276,9 +285,7 @@ function pairSections(
     while (next < added.length) steps.push([[], added[next++]!]);
     [removed, added] = [[], []];
   };
-  const pairs = align(old, now, ({ label }) => label ?? '') ??
-    [...old.map((from) => [from, null] as const), ...now.map((to) => [null, to] as const)];
-  for (const [from, to] of pairs) {
+  for (const [from, to] of alignAll(old, now, ({ label }) => label ?? '')) {
     if (from && to) {
       flush();
       steps.push([[from], to]);
@@ -334,7 +341,7 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   const path = raw.deleted ? raw.oldPath : raw.newPath;
   const context = { path, oldBlob: raw.oldBlob, newBlob: raw.newBlob };
   const fileLines = disk.text?.split('\n') ?? null;
-  const note = metaNote(raw);
+  const note = metaNote(raw, disk.isLarge ?? false);
   const blocks: Block[] = note ? [metaBlock(raw, context, note)] : [];
   const cells = isNotebook(path) ? notebookBlocks(raw, context, oldText) : null;
   const sections = isRewritten(raw, disk.text) ? rewrittenBlocks(raw, context, oldText) : null;
