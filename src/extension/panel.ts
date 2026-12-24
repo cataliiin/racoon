@@ -22,7 +22,6 @@ export interface PanelActions {
   goToCode(threadId: string): Promise<void>;
   recap(): Promise<void>;
   pickScope(): Promise<void>;
-  pickFilter(): void;
 }
 
 function preferredView(): CodeView {
@@ -255,7 +254,6 @@ export class ReviewPanel {
       case 'apply': return this.#actions.apply(message.threadId);
       case 'recap': return this.#actions.recap();
       case 'scope': return this.#actions.pickScope();
-      case 'filter': return this.#actions.pickFilter();
       case 'clearFilter': return session.setFilter([]);
       case 'nextFile': return this.#step(session, 1);
       case 'previousFile': return this.#step(session, -1);

@@ -251,11 +251,11 @@ An open request stays until you choose, even after you send other messages. `Alt
 
 ## Filtering by kind of file
 
-When a change mixes code with documentation, data and images, you can look at one kind at a time. Choose the filter button on the **Changes** row or at the top of the panel, then tick one or more categories. The list follows every tick, and with nothing ticked you see all files.
+When a change mixes code with documentation, data and images, you can look at one kind at a time. Choose the filter button on the **Changes** row, then tick one or more categories. The list follows every tick, and with nothing ticked you see all files.
 
 While a filter is on:
 
-- The first row of the list names the categories and says how many blocks are hidden. Its `×` shows all files again, and so does the one in the panel.
+- The first row of the list names the categories and says how many blocks are hidden. Its `×` shows all files again.
 - Moving to the next block or file stays inside the filter. When nothing is left there, Racoon says how much is still hidden.
 - **Ok All Generated Files** and **Undo All Ok** touch only the files you see.
 - Your progress still counts everything. Oks, comments and the message for the agent stay as they are.

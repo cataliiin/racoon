@@ -473,7 +473,6 @@ export async function panelState(
     fileIndex: shown === null ? 0 : paths.indexOf(shown),
     fileCount: paths.length,
     filter: filterView(session),
-    canFilter: session.categories.length > 0 && all.length > 0,
     hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
     hasNext: fileNextTo(session, shown, 1, withOk) !== null,
     withOk,

@@ -145,7 +145,6 @@ export interface PanelState {
   readonly fileIndex: number;
   readonly fileCount: number;
   readonly filter: FilterView | null;
-  readonly canFilter: boolean;
   /** There is a file to go to, before or after this one. */
   readonly hasPrevious: boolean;
   readonly hasNext: boolean;
@@ -183,7 +182,7 @@ export type ToExtension =
   | { readonly type: 'view'; readonly view: CodeView }
   | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'media'; readonly path: string; readonly version: string }
-  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'filter' | 'clearFilter' | 'nextFile' | 'previousFile' }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'clearFilter' | 'nextFile' | 'previousFile' }
   /** Changes a draft that has no block. */
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }

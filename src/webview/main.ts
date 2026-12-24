@@ -699,24 +699,8 @@ function withKey(text: string, key: string | undefined): string {
   return key ? `${text} (${key})` : text;
 }
 
-/** An icon while everything is shown; the names of the categories, and a way out, while not. */
-function filterButtons({ filter }: PanelState): HTMLElement {
-  const choose = button('', () => post({ type: 'filter' }), {
-    key: 'filter', class: filter ? 'filter on' : 'filter',
-    title: filter ? `Only these files: ${filter.label}. Click to change.` : 'Show only some kinds of files',
-  });
-  if (!filter) {
-    choose.setAttribute('aria-label', 'Filter files');
-    return choose;
-  }
-  choose.append(h('span', { class: 'filter-name' }, filter.label));
-  return h('div', { class: 'filtered' }, choose, clearFilter('clear-filter', 'cross'));
-}
-
-function clearFilter(key: string, look = 'secondary'): HTMLButtonElement {
-  const all = button(look === 'cross' ? '' : 'Show all files', () => post({ type: 'clearFilter' }), { key, class: look, title: 'Show all files' });
-  if (look === 'cross') all.setAttribute('aria-label', 'Show all files');
-  return all;
+function clearFilter(key: string): HTMLButtonElement {
+  return button('Show all files', () => post({ type: 'clearFilter' }), { key });
 }
 
 function header(current: PanelState, file: FileView | null): HTMLElement {
@@ -746,7 +730,6 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       h('div', { class: 'titles' },
         file && h('h1', { title: file.path }, file.path.slice(slash + 1)),
         where && h('p', { class: 'quiet', title: where }, where)),
-      current.canFilter && filterButtons(current),
       file && hasPreview(file) && previewSwitch(current),
       file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
