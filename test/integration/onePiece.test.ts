@@ -30,8 +30,8 @@ test('a new file counts once and is Ok as a whole', async (t) => {
   assert.equal(fileChangeOf(session.findFile('a.ts')!), 'new file');
   assert.equal(fileChangeOf(session.findFile('z.ts')!), '');
   const { file } = await panelState(session, new Highlighter(), 'a.ts');
-  assert.equal(file?.onePiece, true);
-  assert.equal((await panelState(session, new Highlighter(), 'z.ts')).file?.onePiece, false);
+  assert.equal(file?.onePiece, 'new');
+  assert.equal((await panelState(session, new Highlighter(), 'z.ts')).file?.onePiece, null);
 
   const { undo } = session.approveAll(session.toApprove(parts(session)[2]!));
   assert.equal(session.pieceStatus(parts(session)[0]!), 'ok');

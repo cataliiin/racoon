@@ -634,7 +634,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   return card;
 }
 
-// --- New files ---
+// --- New and rewritten files ---
 
 /** The part the shortcuts are about: the one last clicked, or the first in sight. */
 function currentPart(parts: readonly BlockView[]): BlockView {
@@ -668,6 +668,7 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
   const open = parts.filter(({ status }) => status !== 'ok');
   const unread = open.some(({ status }) => status === 'needs_review');
   const rest = unread && open.some(({ status }) => status !== 'needs_review');
+  const revert = parts.find((other) => other.revert !== null)?.revert;
   const onlyDrafts = parts.length > 1 && open.length > 0 && !open.some(({ status }) => status !== 'draft');
   return h('div', { class: 'row actions sticky' },
     open.length === 0
@@ -678,9 +679,9 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
       }),
     ...(parts.length === 1 ? partButtons(part) : []),
     h('span', { class: 'space' }),
-    open.length > 0 && parts.some(({ revert }) => revert !== null) &&
-      button('Delete file', () => post({ type: 'revert', blockId: id }), {
-        key: 'revert:file', shortcut: hints.revert, class: 'link', title: 'Takes the new file out of the project. You can undo it.',
+    open.length > 0 && revert &&
+      button(revert, () => post({ type: 'revert', blockId: id }), {
+        key: 'revert:file', shortcut: hints.revert, class: 'link', title: state?.file?.onePiece === 'rewritten' ? 'Puts the old version of the file back. You can undo it.' : 'Takes the new file out of the project. You can undo it.',
       }),
     part.canOpen && !entries.get(id)?.editor && button('Open in editor', () => post({ type: 'open', blockId: id }), {
       key: 'open:file', shortcut: hints.open, class: 'link',
@@ -720,6 +721,8 @@ function partNotes(part: BlockView): HTMLElement | null {
 }
 
 function partCode(part: BlockView, isOnly: boolean): HTMLElement {
+  // A new file has no old version to compare with, so it reads as code.
+  const view = state?.file?.onePiece === 'rewritten' ? state.view : 'new';
   const { id } = part;
   const active = id === activeId;
   const tools = !isOnly && h('div', { class: 'part-tools' }, h('div', { class: 'row' },
@@ -730,36 +733,39 @@ function partCode(part: BlockView, isOnly: boolean): HTMLElement {
   },
   tools,
   part.note && h('p', { class: 'note' }, part.note),
-  // There is no old version to compare with, so it reads as code.
-  part.preview && state?.preview ? blockPreview(part, 'new') : part.lines.length > 0 && blockCode(part, 'new'));
+  part.preview && state?.preview ? blockPreview(part, view) : part.lines.length > 0 && blockCode(part, view));
   element.addEventListener('focusin', () => setActive(id));
   element.addEventListener('mousedown', () => setActive(id));
   return element;
 }
 
-/** A new file, read from top to bottom, with the comments between its parts. */
+/** A new or rewritten file, read from top to bottom, with the comments between its parts. */
 function pieceCard(parts: readonly BlockView[]): HTMLElement {
   const status = pieceStatus(parts);
   const shown = parts.filter((part) => !isFolded(part));
   const settled = parts.filter((part) => part.status === 'ok');
   const partial = status !== 'ok' && settled.length > 0;
-  const count = parts.reduce((sum, part) => sum + part.added, 0);
+  const [added, removed] = [parts.reduce((sum, part) => sum + part.added, 0), parts.reduce((sum, part) => sum + part.removed, 0)];
+  const isNew = state?.file?.onePiece !== 'rewritten';
+  const name = isNew ? 'New file' : 'Rewritten file';
   const toggle = () => {
     folds.set(PARTS, !(folds.get(PARTS) ?? openedDone));
     render();
   };
   const label = [
-    h('span', { class: 'title' }, 'New file'),
+    h('span', { class: 'title' }, name),
+    !isNew && added > 0 && h('span', { class: 'plus' }, `+${added}`),
+    !isNew && removed > 0 && h('span', { class: 'minus' }, `−${removed}`),
     h('span', { class: 'quiet' }, [
-      `${count} ${count === 1 ? 'line' : 'lines'}`,
+      isNew && `${added} ${added === 1 ? 'line' : 'lines'}`,
       partial ? `${parts.length - settled.length} of ${parts.length} sections left` : parts.length > 1 && `${parts.length} sections`,
     ].filter(Boolean).join(' · ')),
     h('span', { class: 'space' }),
     status !== 'needs_review' && h('span', { class: 'quiet' }, STATUS[status]),
   ];
   const card = h('article', {
-    class: `block piece ${status}${parts.some(({ id }) => id === activeId) ? ' active' : ''}`,
-    attributes: { 'aria-label': `New file, ${STATUS[status]}` },
+    class: `block piece ${isNew ? 'new' : 'rewritten'} ${status}${parts.some(({ id }) => id === activeId) ? ' active' : ''}`,
+    attributes: { 'aria-label': `${name}, ${STATUS[status]}` },
   }, status === 'ok'
     ? h('button', { class: 'head', key: 'head:file', attributes: { type: 'button', 'aria-expanded': String(shown.length > 0) }, onClick: toggle }, ...label)
     : h('div', { class: 'head row', attributes: { tabindex: '-1' } }, ...label));
@@ -772,10 +778,15 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
 
   let run: HTMLElement | null = null;
   let last = -1;
+  const endOf = (part: BlockView) => part.firstLine + part.lines.filter((line) => line.kind !== 'removed').length;
   for (const part of shown) {
     const index = parts.indexOf(part);
     if (!run || index !== last + 1) {
       if (run) card.append(h('div', { class: 'skipped', attributes: { role: 'separator', 'aria-label': 'Sections that are Ok' } }, '⋯'));
+      run = null;
+    } else if (!isNew && part.firstLine > endOf(parts[last]!) && parts[last]!.lines.length > 0) {
+      const count = part.firstLine - endOf(parts[last]!);
+      card.append(h('div', { class: 'skipped' }, `${count} unchanged ${count === 1 ? 'line' : 'lines'}`));
       run = null;
     }
     // The code of neighbours scrolls sideways as one.
@@ -808,7 +819,7 @@ function preview(file: FileView): HTMLElement {
 
 /** One version alone looks the same in every view. */
 function hasViews({ blocks, media, onePiece }: FileView): boolean {
-  return (media?.old && media.new) || !onePiece && blocks.some((block) => block.lines.length > 0);
+  return (media?.old && media.new) || onePiece !== 'new' && blocks.some((block) => block.lines.length > 0);
 }
 
 /** Text and tables can be shown the way they are meant to be seen, in every view. */
@@ -905,7 +916,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
     current.total > 0 && h(
       'div',
       { class: 'progress', attributes: {
-        role: 'progressbar', 'aria-label': 'Blocks and new files that are Ok', 'aria-valuetext': count,
+        role: 'progressbar', 'aria-label': 'Blocks and whole files that are Ok', 'aria-valuetext': count,
         'aria-valuemin': '0', 'aria-valuemax': String(current.total), 'aria-valuenow': String(current.done),
       } },
       bar,
@@ -918,7 +929,7 @@ function footer(current: PanelState): HTMLElement {
   return h(
     'footer',
     { class: 'row' },
-    h('span', { class: 'count', title: 'Blocks that are Ok. A new file counts as one.' }, `${current.done} of ${current.total} Ok`),
+    h('span', { class: 'count', title: 'Blocks that are Ok. A new or rewritten file counts as one.' }, `${current.done} of ${current.total} Ok`),
     h('span', { class: 'quiet keys' },
       hints.previous && h('kbd', {}, hints.previous), hints.next && h('kbd', {}, hints.next),
       (hints.previous || hints.next) && partsOf(current.file).length > 1 ? ' previous and next section' : ' previous and next block'),

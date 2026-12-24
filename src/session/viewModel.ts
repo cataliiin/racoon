@@ -57,8 +57,11 @@ export function revertWords(own: boolean): RevertWords {
   return own ? REVERT_OWN : REVERT;
 }
 
-/** For a new file, which has no old code to go back to. */
-export const DELETE_FILE = 'Delete file';
+/** What a file that is read as a whole is called, and what taking its change back is called. */
+export function pieceWords(file: FileChange): { readonly name: string; readonly action: string; readonly done: string } {
+  return file.status === 'added' ? { name: 'New file', action: 'Delete file', done: 'File deleted' }
+    : { name: 'Rewritten file', action: 'Revert file', done: 'File reverted' };
+}
 
 /** The way VS Code writes the names of commands. */
 export function titleCase(text: string): string {
@@ -316,7 +319,9 @@ async function fileView(
     return tableChange(tables.before, tables.after, lines);
   };
   const shownLines = (block: Block): Pick<BlockView, 'lines' | 'preview'> => {
-    const { above, lines, below } = contextAround(block, file.blocks, oldLines, context);
+    // A section is shown whole, so that the file can be read from top to bottom.
+    const { above, lines, below } = file.rewritten ? { above: [], lines: block.lines, below: [] }
+      : contextAround(block, file.blocks, oldLines, context);
     return {
       lines: [above, lines, below].flatMap((part) => linesOf(part, before, after)),
       preview: lines.length > 0 ? previewOf([...above, ...lines, ...below]) : null,
@@ -353,7 +358,7 @@ async function fileView(
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     version: block.newBlob,
-    revert: session.canRevert(block) ? (isOnePiece(file) ? DELETE_FILE : revertWords(session.isOwn(block)).action) : null,
+    revert: session.canRevert(block) ? (isOnePiece(file) ? pieceWords(file).action : revertWords(session.isOwn(block)).action) : null,
     reverted: null,
     canPropose: file.editable && block.kind === 'code' && !cell,
     canOpen: file.status !== 'deleted',
@@ -371,6 +376,7 @@ async function fileView(
     note:
       file.status === 'added' ? 'new file'
       : file.status === 'deleted' ? 'deleted file'
+      : file.rewritten ? ['rewritten file', file.oldPath && `renamed from ${file.oldPath}`].filter(Boolean).join(', ')
       : file.oldPath ? `renamed from ${file.oldPath}`
       : null,
     blocks,
@@ -378,7 +384,7 @@ async function fileView(
     // A second comment about the same thing would only be confusing.
     canComment: !session.isFileOk(file.path) && !wholeBlock(file),
     whole: wholeBlock(file) !== null,
-    onePiece: isOnePiece(file),
+    onePiece: !isOnePiece(file) ? null : file.rewritten ? 'rewritten' : 'new',
     media: versionsOf(file),
     loose: session.looseThreads(file.path).map((thread) => threadView(session, thread)),
   };
@@ -410,7 +416,7 @@ export function amountOf(session: ReviewSession, blocks: readonly Block[]): stri
 
 /** What happened to a file as a whole; empty when only some of its lines changed. */
 export function fileChangeOf(file: FileChange): string {
-  if (isOnePiece(file)) return 'new file';
+  if (isOnePiece(file)) return pieceWords(file).name.toLowerCase();
   const whole = wholeBlock(file);
   if (!whole) return file.status === 'added' ? 'new file' : file.status === 'deleted' ? 'deleted file' : file.oldPath ? 'renamed' : '';
   if (file.oldPath) return 'renamed';
@@ -492,7 +498,7 @@ export async function panelState(
   const view =
     file ? await fileView(session, highlighter, file, context)
     : shown !== null ? {
-        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, onePiece: false, media: null,
+        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, onePiece: null, media: null,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
         loose: session.looseThreads(shown).map((thread) => threadView(session, thread)),
       }

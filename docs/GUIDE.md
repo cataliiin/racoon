@@ -26,7 +26,7 @@ New here? Start with [Your first review](../README.md#your-first-review).
 
 ## Blocks and their status
 
-A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. A new file [is one piece, made of sections](#new-files). Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
+A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. A new file [is one piece, made of sections](#new-and-rewritten-files). Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
 
 | Status | Color | Meaning |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ A block is a group of neighbouring changed lines, with three unchanged lines aro
 
 An Ok block is finished: to comment on it or propose code, choose **Undo** first.
 
-### New files
+### New and rewritten files
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
@@ -48,6 +48,12 @@ Inside it, each function is a **section**. Point at one, and its name shows up a
 - With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the sections with a comment stay open until the agent has changed them.
 - When the agent changes a file that was Ok, only the sections that changed come back. The others stay folded in a single row, and **Show** opens them.
 - **Delete file** (`Alt+X`) takes the whole file out of the project, and Undo brings it back with your comments.
+
+**An edited file works the same way when it was almost completely rewritten**: more than 75% of its old lines are gone, and more than 75% of its current lines are new. The list and the card then say **rewritten file**. What is different from a new file:
+
+- Each section shows a function next to its old version, in the view you chose. Deleted functions have a section too. Functions that did not change are left out, and the card says how many lines they have.
+- **Revert file** (`Alt+X`) puts the whole old version back. Undo brings the change back, with your comments.
+- If later edits take the file under 75%, it goes back to blocks, and what was Ok may have to be read again.
 
 Notebooks keep a card for each cell.
 
@@ -211,7 +217,7 @@ The panel's editor has syntax colors, word suggestions, search, multiple cursors
 
 **Revert change** (`Alt+X`) takes a change out of the file without asking the agent: added code goes away and deleted code returns. The block counts as done, and the message tells the agent what you removed, so it does not make the change again.
 
-- A [new file](#new-files) is deleted, and a deleted file comes back whole.
+- A [new file](#new-and-rewritten-files) is deleted, a rewritten one gets its whole old version back, and a deleted file comes back whole.
 - If you also edited the block yourself, the button reads **Revert all, my edit too**. To remove only your part, use **Undo my edit**.
 
 **Bring change back** restores the change and its draft, as long as that place in the file is the same and you have not committed since.
@@ -318,7 +324,7 @@ They work in the panel and in the editor, even while you type.
 
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
-| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new file |
+| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file |
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
 | `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |

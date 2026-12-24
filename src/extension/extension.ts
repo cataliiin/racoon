@@ -10,7 +10,7 @@ import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { amountOf, DELETE_FILE, filterView, finishedText, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
+import { amountOf, filterView, finishedText, listedPaths, pieceWords, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
@@ -477,8 +477,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const session = current;
       const block = session?.findBlock(blockId);
       if (!session || !block) return;
-      const newFile = isOnePiece(session.findFile(block.path));
-      const { action, done } = newFile ? { action: DELETE_FILE, done: 'File deleted' } : revertWords(session.isOwn(block));
+      const file = session.findFile(block.path);
+      const piece = file && isOnePiece(file) ? pieceWords(file) : null;
+      const { action, done } = piece ?? revertWords(session.isOwn(block));
       if (edits.active || isUnsaved(block.path)) {
         void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then try again.');
         return;
@@ -487,29 +488,29 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (drafts > 0) {
         const [it, comes] = drafts === 1 ? ['the draft', 'comes'] : ['the drafts', 'come'];
         const answer = await vscode.window.showWarningMessage(
-          `This ${newFile ? 'file' : 'block'} has ${drafts === 1 ? 'an unsent draft' : `${drafts} unsent drafts`}.`,
-          { modal: true, detail: `“${action}” takes the ${newFile ? 'file' : 'block'} out of the review, so ${it} will not reach the agent. If you undo it, ${it} ${comes} back.` },
+          `This ${piece ? 'file' : 'block'} has ${drafts === 1 ? 'an unsent draft' : `${drafts} unsent drafts`}.`,
+          { modal: true, detail: `“${action}” takes the ${piece ? 'file' : 'block'} out of the review, so ${it} will not reach the agent. If you undo it, ${it} ${comes} back.` },
           action,
         );
         if (answer !== action) return;
       }
       const position = allBlocks(session.snapshot).findIndex(({ id }) => id === blockId);
       const wholeFile = session.findFile(block.path)?.status === 'deleted';
-      const result = newFile ? await session.deleteNewFile(block.path) : await session.revert(blockId);
+      const result = piece ? await (file!.rewritten ? session.revertFile(block.path) : session.deleteNewFile(block.path)) : await session.revert(blockId);
       if (result !== 'reverted') {
         void vscode.window.showWarningMessage(result === 'changed'
           ? 'The code has changed in the meantime. Nothing was overwritten; read the new version.'
           : 'Racoon can only write to regular UTF-8 text files. Nothing was changed.');
         return;
       }
-      const record = session.reverted(block.path).findLast((item) => newFile || item.block.id === blockId);
+      const record = session.reverted(block.path).findLast((item) => piece || item.block.id === blockId);
       if (record) decisions.push({ path: block.path, id: record.id });
       if (record && (wholeFile || record.kind === 'deleted')) {
         // The file itself came or went, which may not be expected.
         void vscode.window
           .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted'}.`, 'Undo')
           .then((answer) => (answer === 'Undo' ? actions.undoRevert(record.id) : undefined));
-      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the Ok section.'}`, 5000);
+      } else void vscode.window.setStatusBarMessage(`$(discard) ${piece ? path.posix.basename(block.path) : titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the Ok section.'}`, 5000);
       const next = session.nextToReview(Math.max(position, 0));
       if (next) await show(next, where);
     },

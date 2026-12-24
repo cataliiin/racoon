@@ -4,7 +4,8 @@ import {
 } from './notebook.ts';
 import { align } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
-import { enclosingLabel, splitNewFile } from './symbols.ts';
+import { enclosingLabel, type Segment, splitNewFile } from './symbols.ts';
+import { similarity } from './tracking.ts';
 import type { Block, ChangeKind, DiffLine, FileChange, FileStatus } from './types.ts';
 
 const GENERATED =
@@ -229,7 +230,106 @@ function notebookBlocks(raw: RawFile, context: Context, oldText: string | null):
   return blocks.length > 0 ? blocks : null;
 }
 
-/** `oldText`: the old version, one character per byte; needed only for notebooks. */
+/** From this share of changed lines on, in both versions, a file counts as rewritten. */
+const REWRITTEN = 0.75;
+
+/** Whether most of the old lines are gone and most of the current ones are new. Braces and blank lines say nothing. */
+export function isRewritten(raw: RawFile, text: string | null): boolean {
+  if (raw.added || raw.deleted || raw.binary || raw.hunks.length === 0 || text === null || isNotebook(raw.newPath)) return false;
+  const count = (lines: readonly string[]) => lines.filter((line) => /[\p{L}\p{N}]/u.test(line)).length;
+  const changed = (kind: RawLine['kind']) =>
+    count(raw.hunks.flatMap(({ lines }) => lines.filter((line) => line.kind === kind).map((line) => decodeBytes(line.raw))));
+  const [added, removed] = [changed('added'), changed('removed')];
+  const now = count(text.split('\n'));
+  const old = now - added + removed;
+  return added > now * REWRITTEN && removed > old * REWRITTEN;
+}
+
+type SectionStep = readonly [old: readonly Segment[], now: Segment | null];
+
+/** Pairs the functions of two versions, by name and place, then by what is in them. */
+function pairSections(
+  old: readonly Segment[], now: readonly Segment[], oldText: readonly string[], text: readonly string[],
+): SectionStep[] {
+  const steps: SectionStep[] = [];
+  let [removed, added]: [Segment[], Segment[]] = [[], []];
+  const flush = () => {
+    let next = 0;
+    let gone: Segment[] = [];
+    // What was deleted in one place is read together.
+    const drop = () => {
+      if (gone.length > 0) steps.push([gone, null]);
+      gone = [];
+    };
+    for (const from of removed) {
+      const found = added.findIndex((to, index) => index >= next &&
+        similarity(oldText.slice(from.start, from.end), text.slice(to.start, to.end)) >= 0.5);
+      if (found === -1) {
+        gone.push(from);
+        continue;
+      }
+      drop();
+      while (next < found) steps.push([[], added[next++]!]);
+      steps.push([[from], added[next++]!]);
+    }
+    drop();
+    while (next < added.length) steps.push([[], added[next++]!]);
+    [removed, added] = [[], []];
+  };
+  const pairs = align(old, now, ({ label }) => label ?? '') ??
+    [...old.map((from) => [from, null] as const), ...now.map((to) => [null, to] as const)];
+  for (const [from, to] of pairs) {
+    if (from && to) {
+      flush();
+      steps.push([[from], to]);
+    } else if (from) removed.push(from);
+    else added.push(to!);
+  }
+  flush();
+  return steps;
+}
+
+/**
+ * One block for each function of a rewritten file, next to what it was before. Together they
+ * cover every change. Null when there is nothing to gain, or when the versions do not fit.
+ */
+function rewrittenBlocks(raw: RawFile, context: Context, oldText: string | null): Block[] | null {
+  const versions = oldText === null ? null : bothVersions(raw, oldText);
+  if (!versions) return null;
+  const { path, oldBlob, newBlob } = context;
+  const [before, after] = [versions.old, versions.now].map((lines) => lines.map((line) => decodeBytes(line.raw))) as [string[], string[]];
+  const blocks: Block[] = [];
+  const seen = new Map<string, number>();
+  let [oldLine, newLine] = [0, 0];
+  for (const [from, to] of pairSections(splitNewFile(path, before), splitNewFile(path, after), before, after)) {
+    const [oldCount, newCount] = [from.reduce((sum, { start, end }) => sum + end - start, 0), to ? to.end - to.start : 0];
+    const lines = partLines(versions.old.slice(oldLine, oldLine + oldCount), versions.now.slice(newLine, newLine + newCount));
+    const place = {
+      oldStart: oldCount > 0 ? oldLine + 1 : oldLine, oldCount,
+      newStart: newCount > 0 ? newLine + 1 : newLine, newCount,
+    };
+    oldLine += oldCount;
+    newLine += newCount;
+    if (lines.every((line) => line.kind === 'context')) continue;
+    const print = fingerprintOf(lines);
+    // The same code twice in one place: an Ok for one must not count for the other.
+    const twin = `${place.oldStart} ${print}`;
+    const occurrence = seen.get(twin) ?? 0;
+    seen.set(twin, occurrence + 1);
+    const fingerprint = occurrence === 0 ? print : hash(print, occurrence);
+    const names = to ? [to.label] : from.map(({ label }) => label);
+    const label = names.length > 3 ? `${names.slice(0, 2).map((name) => name ?? 'other code').join(', ')} and ${names.length - 2} more`
+      : names.filter((name) => name !== null).join(', ') || null;
+    blocks.push({
+      id: hash(path, oldBlob, place.oldStart, fingerprint),
+      path, kind: 'code', change: changeOf(lines), label, ...place,
+      lines: numbered({ ...place, lines }), fingerprint, oldBlob, newBlob, inNewFile: false,
+    });
+  }
+  return blocks.length > 1 || raw.hunks.length > 1 ? blocks : null;
+}
+
+/** `oldText`: the old version, one character per byte; needed only for notebooks and rewritten files. */
 export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null = null): FileChange {
   const path = raw.deleted ? raw.oldPath : raw.newPath;
   const context = { path, oldBlob: raw.oldBlob, newBlob: raw.newBlob };
@@ -237,7 +337,8 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   const note = metaNote(raw);
   const blocks: Block[] = note ? [metaBlock(raw, context, note)] : [];
   const cells = isNotebook(path) ? notebookBlocks(raw, context, oldText) : null;
-  if (cells) blocks.push(...cells);
+  const sections = isRewritten(raw, disk.text) ? rewrittenBlocks(raw, context, oldText) : null;
+  if (cells ?? sections) blocks.push(...(cells ?? sections)!);
   else for (const hunk of raw.hunks) {
     if (raw.added) blocks.push(...newFileBlocks(hunk, context));
     else blocks.push(hunkBlock(hunk, context, raw.deleted ? null : fileLines));
@@ -246,6 +347,7 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   return {
     path, status, blocks,
     ...(raw.renamed && { oldPath: raw.oldPath }),
+    ...(sections && { rewritten: true as const }),
     oldBlob: raw.oldBlob, newBlob: raw.newBlob,
     generated: GENERATED.test(path),
     readable: disk.text !== null && !raw.deleted,

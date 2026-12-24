@@ -352,6 +352,35 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until(() => session.findFile('fresh.ts') === undefined, 'the file is gone');
   },
 
+  'a rewritten file gets its old code back as a whole, and Undo brings the change back': async () => {
+    const session = api.session()!;
+    const before = readFileSync(order, 'utf8');
+    const states = statuses();
+    const wasOk = session.snapshot.files.flatMap((file) => file.blocks).filter((block) => session.status(block) === 'ok');
+    const name = path.relative(root, order).replaceAll('\\', '/');
+    const now = ['calcTotal', 'fresh'].map((fn) => `export function ${fn}() {\n  agent('${fn}');\n  return work();\n}\n`).join('\n');
+    const file = () => session.findFile(name);
+    writeFileSync(order, now);
+    try {
+      await until(() => file()?.rewritten === true, 'the file counts as rewritten');
+      const { document } = await api.editors.open(file()!.blocks[0]!);
+      await until(() => document.getText() === now, 'the editor shows the new code');
+      const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
+      const titles = lenses.map((lens) => lens.command!.title);
+      for (const title of [`Rewritten file · ${file()!.blocks.length} sections`, 'Ok File', 'Revert File']) assert.ok(titles.includes(title), titles.join(' | '));
+      await vscode.commands.executeCommand('racoon.block.revert', file()!.blocks[0]!.id);
+      assert.equal(file(), undefined, 'nothing is left to review in it');
+      assert.notEqual(readFileSync(order, 'utf8'), now);
+      await vscode.commands.executeCommand('racoon.undoRevert', session.reverted(name)[0]!.id);
+      assert.equal(readFileSync(order, 'utf8'), now);
+    } finally {
+      writeFileSync(order, before);
+    }
+    await until(() => file()?.rewritten === undefined && statuses().length === states.length, 'the file is as before');
+    session.approveAll(wasOk);
+    assert.deepEqual(statuses(), states);
+  },
+
   'everything in the Ok section goes back to review at once': async () => {
     const session = api.session()!;
     const before = statuses();

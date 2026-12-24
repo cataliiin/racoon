@@ -103,8 +103,8 @@ export interface FileView {
   readonly canComment: boolean;
   /** It changed as a whole, so its only block stands for the file. */
   readonly whole: boolean;
-  /** A new file, shown on one card; its blocks are the parts that can be commented on. */
-  readonly onePiece: boolean;
+  /** A new file, or one edited almost everywhere, is shown on one card; its blocks are the parts that can be commented on. */
+  readonly onePiece: 'new' | 'rewritten' | null;
   /** For images, sound, video, fonts and archives: which versions there are. Their content is asked for apart. */
   readonly media: { readonly kind: MediaKind; readonly version: string; readonly old: boolean; readonly new: boolean } | null;
   /** Comments whose block could not be found again. */

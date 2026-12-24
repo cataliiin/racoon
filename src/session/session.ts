@@ -1056,11 +1056,43 @@ export class ReviewSession {
     return 'reverted';
   }
 
+  /** Gives a rewritten file its old code back, all its parts together; `undoRevert` works for it too. */
+  async revertFile(name: string): Promise<RevertResult> {
+    await this.refresh();
+    const file = this.findFile(name);
+    if (this.error || !file?.rewritten) return 'changed';
+    const parts = file.blocks.filter((block) => block.kind === 'code');
+    if (!parts.every((block) => this.canRevert(block))) return 'unsupported';
+    const target = path.join(this.repository.root, name);
+    const old = await readOldFile(this.repository.root, this.snapshot.base, file.oldPath ?? name);
+    if (!old) return 'unsupported';
+    const info = await lstat(target).catch(() => null);
+    if (!info?.isFile()) return 'changed';
+    const bytes = await readFile(target);
+    let content = bytes.toString('latin1');
+    // From the end, so that the places of the others stay right.
+    for (const part of parts.toReversed()) {
+      const result = revertBlock(content, part, old.content.toString('latin1'));
+      if (!result) return 'changed';
+      content = result.content;
+    }
+    const written = Buffer.from(content, 'latin1');
+    await writeFile(target, written);
+    const threads = file.blocks.flatMap((part) => this.threadsOf(part));
+    this.#state.reverted = [...(this.#state.reverted ?? []), {
+      id: randomUUID(), base: this.snapshot.base, block: joined(file), threads, kind: 'lines' as const, mode: info.mode & 0o777, file: hashOf(written),
+      swap: { at: 0, now: content, undo: bytes.toString('latin1'), before: [], after: [] },
+    }].slice(-MAX_REVERTED);
+    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
+    await this.refresh();
+    return 'reverted';
+  }
+
   /** Deletes a new file, all its parts together; `undoRevert` brings it back with its comments. */
   async deleteNewFile(name: string): Promise<RevertResult> {
     await this.refresh();
     const file = this.findFile(name);
-    if (this.error || !file || !isOnePiece(file)) return 'changed';
+    if (this.error || file?.status !== 'added' || !isOnePiece(file)) return 'changed';
     if (!file.blocks.some((block) => this.canRevert(block))) return 'unsupported';
     const target = path.join(this.repository.root, name);
     const info = await lstat(target).catch(() => null);

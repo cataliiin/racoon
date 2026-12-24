@@ -49,6 +49,8 @@ export interface FileChange {
   readonly readable: boolean;
   /** The file on disk can be edited safely: regular, UTF-8 text. */
   readonly editable: boolean;
+  /** Edited almost everywhere, so it is read again as a whole. */
+  readonly rewritten?: true;
   readonly blocks: readonly Block[];
 }
 

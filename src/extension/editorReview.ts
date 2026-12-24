@@ -6,7 +6,7 @@ import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts'
 import { readBlob } from '../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
 import type { Shortcuts } from './shortcuts.ts';
-import { DELETE_FILE, filterView, listedPaths, plural, restHidden, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
+import { filterView, listedPaths, pieceWords, plural, restHidden, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -464,7 +464,7 @@ export class EditorReview {
     const piece = isOnePiece(file);
     const partsOk = file.blocks.filter((part) => session.status(part) === 'ok').length;
     const place = !piece ? (block ? `Block ${this.#position(file, block)}` : plural(total, 'block'))
-      : block && file.blocks.length > 1 ? `New file, section ${this.#position(file, block)}` : 'New file';
+      : block && file.blocks.length > 1 ? `${pieceWords(file).name}, section ${this.#position(file, block)}` : pieceWords(file).name;
     const index = files.indexOf(file.path);
     position.text = `${filter ? '$(filter-filled) ' : ''}${place} · ${index < 0 ? 'Hidden by the filter' : `File ${index + 1}/${files.length}`}`;
     position.tooltip = [
@@ -524,7 +524,7 @@ export class EditorReview {
     editor.setDecorations(this.#removedStyle, removed);
   }
 
-  /** A new file is Ok as a whole, at its start and again at its end; each section can be commented on. */
+  /** A new or rewritten file is Ok as a whole, at its start and again at its end; each section can be commented on. */
   #pieceLenses(
     document: vscode.TextDocument, file: FileChange,
     lens: (range: vscode.Range, title: string, command?: string, ...args: unknown[]) => vscode.CodeLens,
@@ -542,7 +542,7 @@ export class EditorReview {
     const left = file.blocks.filter((block) => session.status(block) !== 'ok');
     const status = session.pieceStatus(first.block);
     const state = [
-      'New file',
+      pieceWords(file).name,
       several && (left.length > 0 && left.length < file.blocks.length ? `${left.length} of ${plural(file.blocks.length, 'section')} left` : plural(file.blocks.length, 'section')),
       file.blocks.some((block) => session.isOwn(block)) && 'Edited by you',
       status !== 'needs_review' && STATUS[status].text,
@@ -554,7 +554,7 @@ export class EditorReview {
     const ok = unread > 0 && unread < left.length ? 'Ok the Rest' : 'Ok File';
     const canOk = !several || left.some((block) => session.status(block) !== 'draft');
     if (canOk) lenses.push(lens(top, ok, 'racoon.block.ok', id));
-    if (file.blocks.some((block) => session.canRevert(block))) lenses.push(lens(top, titleCase(DELETE_FILE), 'racoon.block.revert', id));
+    if (file.blocks.some((block) => session.canRevert(block))) lenses.push(lens(top, titleCase(pieceWords(file).action), 'racoon.block.revert', id));
     for (const { block, start } of open) {
       const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
       const what = several ? ` on ${titleOf(block)}` : '';

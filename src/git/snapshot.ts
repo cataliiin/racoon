@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { arrangeFiles, buildFile, type FileOnDisk } from '../core/blocks.ts';
+import { arrangeFiles, buildFile, isRewritten, type FileOnDisk } from '../core/blocks.ts';
 import { isNotebook } from '../core/notebook.ts';
 import { parseDiff, type RawFile } from '../core/parseDiff.ts';
 import type { Snapshot } from '../core/types.ts';
@@ -35,9 +35,10 @@ async function readDisk(root: string, file: RawFile): Promise<FileOnDisk> {
   }
 }
 
-/** Cells may start before the lines that Git shows, so the old notebook is needed whole. */
-async function readOldNotebook(root: string, { oldPath, oldBlob, added, deleted, binary, hunks }: RawFile): Promise<string | null> {
-  if (!isNotebook(oldPath) || added || deleted || binary || hunks.length === 0) return null;
+/** Cells and functions may start before the lines that Git shows, so there the old version is needed whole. */
+async function readOldVersion(root: string, file: RawFile, text: string | null): Promise<string | null> {
+  const { oldPath, oldBlob, added, deleted, binary, hunks } = file;
+  if (!(isNotebook(oldPath) || isRewritten(file, text)) || added || deleted || binary || hunks.length === 0) return null;
   try {
     const size = Number(await gitText(root, ['cat-file', '-s', oldBlob]));
     return size > MAX_TEXT ? null : (await git(root, ['cat-file', 'blob', oldBlob])).toString('latin1');
@@ -83,7 +84,8 @@ export async function readSnapshot(repository: Repository, base: string): Promis
     const raw = parseDiff(output.toString('latin1'));
     const files = await Promise.all(
       raw.map(async (file) => {
-        const [disk, old] = await Promise.all([readDisk(root, file), readOldNotebook(root, file)]);
+        const disk = await readDisk(root, file);
+        const old = await readOldVersion(root, file, disk.text);
         return buildFile(file, disk, old);
       }),
     );

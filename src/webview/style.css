@@ -171,10 +171,11 @@ kbd {
 .file-part > .diff:focus-visible, .file-part > .prose:focus-visible { outline: none; }
 .file-part:has(> .prose) { width: 100%; }
 /* Every line is new. */
-.file-part .sign { display: none; }
+.piece.new .sign { display: none; }
+.file-part:has(> .split) { width: 100%; }
 /* Only the section the shortcuts are about has a bar: here every line is new anyway. */
 .file-part { position: relative; }
-.file-part .single .line.added, .file-part .prose .added { box-shadow: none; }
+.file-part .single .line.added, .piece.new .prose .added { box-shadow: none; }
 .file-part:not(.only) { min-height: 34px; }
 .piece.active .file-part.active:not(.only) { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 var(--accent); }
 .piece.active .file-part.active:not(.only) .number { color: var(--vscode-editorLineNumber-activeForeground, var(--vscode-foreground)); }
