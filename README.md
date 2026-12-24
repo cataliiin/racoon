@@ -103,11 +103,13 @@ Butoanele de pe rândul „Changes”, de la stânga la dreapta: „Review and S
 
 „View as Tree” și „View as List” schimbă între foldere și lista simplă de fișiere.
 
-Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă Ok la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, din secțiunea „Ok”, cu „Undo Ok”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „Ok All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
+Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder dă Ok la tot ce e în el. Merge și pe mai multe rânduri selectate cu `Ctrl` sau `Shift`, cu `Alt+A`. Poți da înapoi din notificare sau, mai târziu, din secțiunea „Ok”, cu „Undo Ok”. „Undo All Ok”, de pe rândul secțiunii, le trimite pe toate înapoi la verificat; fișierele nu se schimbă, iar notificarea are „Undo”. Blocurile cu ciornă netrimisă sunt sărite, ca să nu se piardă. „Ok All Generated Files”, din meniul `…` al listei, face același lucru pentru fișierele generate, cum e `package-lock.json`.
 
 ## Când lucrezi normal
 
 `Alt+B` ascunde din editoare tot ce ține de Racoon: evidențierea, acțiunile, comentariile, poziția din bara de jos și scurtăturile. Verificarea merge mai departe în listă și în panou, iar fișierele pe care le deschizi din Racoon își arată în continuare blocurile, până le închizi. Încă un `Alt+B` le arată peste tot. Alegerea se ține minte.
+
+În panou, un fișier în care totul e Ok se deschide cu tot codul la vedere. Cât timp mai ai ceva de verificat în el, blocurile Ok se strâng, ca să rămână loc pentru celelalte; se deschid cu un click, aici sau în listă.
 
 ## Direct în editor
 

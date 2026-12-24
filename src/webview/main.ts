@@ -42,7 +42,10 @@ const entries = new Map<string, Entry>();
 let fileEntry: { path: string; threadId: string | null; comment: string } | null = null;
 /** Versions dropped with Cancel, until something else is written. */
 const cancelled = new Map<string, { readonly code: string; readonly title: string }>();
-const unfolded = new Set<string>();
+/** Everything in the file was Ok when it was opened: it is here to be read again, not to be finished. */
+let openedDone = false;
+/** Blocks folded or unfolded by hand, or opened from the list. */
+const folds = new Map<string, boolean>();
 const knownThreads = new Set<string>();
 let state: PanelState | null = null;
 let activeId: string | null = null;
@@ -446,9 +449,14 @@ function undoBlock(block: BlockView): void {
   else post({ type: 'undoLast' });
 }
 
+/** While a file is being reviewed, what is Ok makes room for the rest. */
+function isFolded(block: BlockView): boolean {
+  return block.status === 'ok' && !entries.has(block.id) && (folds.get(block.id) ?? !openedDone);
+}
+
 function blockCard(block: BlockView, position: string): HTMLElement {
   const entry = entryFor(block);
-  const folded = block.status === 'ok' && !unfolded.has(block.id) && !entry;
+  const folded = isFolded(block);
   const text = block.reverted?.done ?? STATUS[block.status];
   const head = h(
     'button',
@@ -459,10 +467,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       onClick: () => {
         activeId = block.id;
         announce();
-        if (block.status === 'ok') {
-          if (folded) unfolded.add(block.id);
-          else unfolded.delete(block.id);
-        }
+        if (block.status === 'ok') folds.set(block.id, !folded);
         render();
       },
     },
@@ -710,12 +715,22 @@ function goTo(id: string): void {
   (card?.querySelector<HTMLElement>('.diff') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }
 
+/** Goes to a block the user asked for, with its code in sight. */
+function read(id: string): void {
+  const block = state?.file?.blocks.find((candidate) => candidate.id === id);
+  if (block && isFolded(block)) {
+    folds.set(id, false);
+    render();
+  }
+  goTo(id);
+}
+
 function step(by: 1 | -1): void {
   const blocks = state?.file?.blocks ?? [];
   const index = blocks.findIndex((block) => block.id === activeId);
   const others = by === 1 ? blocks.slice(index + 1) : blocks.slice(0, Math.max(index, 0)).reverse();
   const target = others.find((block) => state?.withOk || block.status !== 'ok');
-  if (target) goTo(target.id);
+  if (target) read(target.id);
   else post({ type: by === 1 ? 'nextFile' : 'previousFile' });
 }
 
@@ -746,7 +761,7 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
     return;
   }
   if (data.type === 'focus') {
-    goTo(data.blockId);
+    read(data.blockId);
     return;
   }
   if (data.type === 'write') {
@@ -769,6 +784,10 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   const before = changedFile ? [] : (state?.file?.blocks ?? []);
   state = data.state;
   const blocks = state.file?.blocks ?? [];
+  if (changedFile) {
+    openedDone = blocks.every((block) => block.status === 'ok');
+    folds.clear();
+  }
   // A block that changed: stay with its new version, or at least nearby.
   const successor = (id: string | null): string | null => {
     const index = before.findIndex((block) => block.id === id);

@@ -259,6 +259,12 @@
         "icon": "$(discard)"
       },
       {
+        "command": "racoon.list.undoAll",
+        "title": "Undo All Ok",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
         "command": "racoon.list.okGenerated",
         "title": "Ok All Generated Files",
         "category": "Racoon"
@@ -424,6 +430,11 @@
           "command": "racoon.editIgnoreRules",
           "when": "view == racoon.changes && racoon.state == ready",
           "group": "3_ignore"
+        },
+        {
+          "command": "racoon.list.undoAll",
+          "when": "view == racoon.ok && racoon.hasOk",
+          "group": "navigation@1"
         },
         {
           "command": "racoon.editIgnoreRules",
@@ -622,6 +633,10 @@
         {
           "command": "racoon.list.openFile",
           "when": "false"
+        },
+        {
+          "command": "racoon.list.undoAll",
+          "when": "racoon.hasOk"
         },
         {
           "command": "racoon.list.okGenerated",

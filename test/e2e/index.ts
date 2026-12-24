@@ -248,6 +248,20 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.deepEqual(statuses(), before);
   },
 
+  'everything in the Ok section goes back to review at once': async () => {
+    const session = api.session()!;
+    const before = statuses();
+    const blocks = session.snapshot.files.flatMap((file) => file.blocks);
+    const wasOk = blocks.filter((block) => session.status(block) === 'ok');
+    session.approveAll(blocks);
+    const code = readFileSync(order, 'utf8');
+    await vscode.commands.executeCommand('racoon.list.undoAll');
+    assert.ok(blocks.every((block) => session.status(block) === 'needs_review'), statuses().join());
+    assert.equal(readFileSync(order, 'utf8'), code);
+    session.approveAll(wasOk);
+    assert.deepEqual(statuses(), before);
+  },
+
   'old code is put back from the editor, and Undo brings the change back': async () => {
     const session = api.session()!;
     const before = readFileSync(order, 'utf8');

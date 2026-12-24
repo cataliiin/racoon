@@ -242,6 +242,22 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       .then((answer) => answer === 'Undo' && undo());
   }
 
+  /** Everything in the Ok section is to be reviewed again. No file changes, so what was reverted stays so. */
+  function undoAllOk(): void {
+    const session = current;
+    if (!session) return;
+    const blocks = allBlocks(session.snapshot).filter((block) => session.status(block) === 'ok');
+    if (blocks.length === 0) return;
+    session.withdrawAll(blocks);
+    // As with many Oks at once, Alt+U must not take back something older.
+    decisions.length = 0;
+    const count = blocks.length === 1 ? '1 block is' : `${blocks.length} blocks are`;
+    const kept = session.reverted().length > 0 ? ' Reverted changes stay reverted.' : '';
+    void vscode.window
+      .showInformationMessage(`${count} to be reviewed again.${kept}`, 'Undo')
+      .then((answer) => answer === 'Undo' && session.approveAll(blocks));
+  }
+
   function nameOf(rows: readonly Node[]): string {
     const [row] = rows;
     return rows.length !== 1 || !row ? 'the selection' : row.kind === 'folder' ? row.folder.name : path.posix.basename(row.path);
@@ -646,6 +662,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     for (const [key, value] of Object.entries({
       state: current ? 'ready' : 'none',
       hasDrafts: drafts > 0,
+      hasOk: done > 0,
       hasGenerated: current?.snapshot.files.some((file) => file.generated && file.blocks.some((block) => current?.status(block) !== 'ok')) ?? false,
       empty: current !== null && current.loaded && total === 0,
       since: current?.scope.kind === 'since',
@@ -909,6 +926,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       current?.withdrawAll(blocksOf(rows));
       for (const row of rows) if (row.kind === 'reverted') await actions.undoRevert(row.item.id);
     }),
+    command('racoon.list.undoAll', undoAllOk),
     command('racoon.list.okGenerated', () => {
       const files = current?.snapshot.files.filter((file) => file.generated) ?? [];
       return approveAll(files.flatMap((file) => file.blocks), 'generated files');
