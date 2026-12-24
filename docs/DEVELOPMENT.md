@@ -67,6 +67,8 @@ test/
 | Highlights and actions in editors | `src/extension/editorReview.ts`, `src/extension/codeEdits.ts` |
 | The panel | `src/webview/main.ts`, `src/webview/codeEditor.ts` |
 | Review and Send | `src/webview/recap.ts` |
+| Categories and their default rules | `src/session/categories.ts`, `src/session/defaultCategories.ts` |
+| The page where categories are edited | `src/webview/categories.ts`, `src/extension/categoriesPage.ts` |
 
 ## How it works
 
@@ -109,6 +111,12 @@ If writing to the clipboard fails, nothing is marked as sent.
 ### Saved data
 
 Each project has one JSON file in the workspace storage that VS Code gives the extension. The file is replaced as a whole on every save. A damaged file is set aside rather than overwritten.
+
+### Categories
+
+Categories are the same in all projects, so they are in the global storage of the extension: `categories.json` holds their names and order, and each one has a text file with its rules. Git matches the rules, as for ignored files. The hash of the default rules written last tells whether the user edited them; if not, a new version replaces them.
+
+The filter belongs to `ReviewSession` and is never saved. It only limits what is listed and where navigation goes; progress, approvals and the message do not know about it.
 
 ## Design rules
 

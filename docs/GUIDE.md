@@ -17,6 +17,7 @@ New here? Start with [Your first review](../README.md#your-first-review).
 - [The next round](#the-next-round)
 
 **Making it yours**
+- [Filtering by kind of file](#filtering-by-kind-of-file)
 - [Ignoring files](#ignoring-files)
 - [Shortcuts](#shortcuts)
 - [Settings](#settings)
@@ -48,7 +49,7 @@ The Racoon view in the Activity Bar has up to three sections:
 
 Blocks to review have a yellow square: `+` for new code, `−` for deleted, `•` for modified. Generated files, such as lockfiles, come last.
 
-The buttons on the **Changes** row open Review and Send (when you have drafts), choose where the review starts, switch between panel and editor, switch between folders and a flat list, and refresh.
+The buttons on the **Changes** row open Review and Send (when you have drafts), choose where the review starts, [filter by kind of file](#filtering-by-kind-of-file), switch between panel and editor, switch between folders and a flat list, and refresh.
 
 ### Marking many blocks Ok
 
@@ -234,6 +235,36 @@ When the agent changes a block you commented on, it comes back to review with yo
 
 The **Last message** tab in Review and Send shows the whole text you sent, and **Copy again** puts it back on the clipboard. Next to it are the requests the agent has not acted on, and the tab shows how many there are. **Ask again** puts one in the next message, and **Drop** gives it up.
 
+## Filtering by kind of file
+
+When a change mixes code with documentation, data and images, you can look at one kind at a time. Choose the filter button on the **Changes** row or at the top of the panel, then tick one or more categories. The list follows every tick, and with nothing ticked you see all files.
+
+While a filter is on:
+
+- The first row of the list names the categories and says how many blocks are hidden. Its `×` shows all files again, and so does the one in the panel.
+- Moving to the next block or file stays inside the filter. When nothing is left there, Racoon says how much is still hidden.
+- **Ok All Generated Files** and **Undo All Ok** touch only the files you see.
+- Your progress still counts everything. Oks, comments and the message for the agent stay as they are.
+
+The filter goes away when you change where the review starts, and when you close VS Code.
+
+### Categories
+
+Racoon comes with **Code**, **Docs**, **Data & Config** and **Media**. A file can be in several, and **Other** holds what none of them catches. Categories are the same in all your projects and are kept outside them.
+
+Choose **Edit Categories** from the `…` menu to change any of them, the built-in ones too. You can add, rename, reorder and delete categories. Each one has rules written like in `.gitignore`, except that what matches is *in* the category:
+
+```gitignore
+*.proto
+/api/
+!/api/old/
+```
+
+Rules are saved as you type. Next to them you see which files of your review they catch; click a rule there to find it. Unlike in `.gitignore`, `*.png` also matches `Logo.PNG`.
+
+- **Reset to default** brings back the rules a built-in category came with. Those you never edited get better with new versions of Racoon.
+- For a quick rule, right-click a file or folder in the list and choose **Add to Category…**
+
 ## Ignoring files
 
 Right-click a file or folder and choose **Ignore**. It moves to the **Ignored** section and no longer needs a review. Click a file there to see its changes, or choose **Stop Ignoring** to bring it back with the Oks it had.
@@ -315,7 +346,7 @@ Choose **Settings** from the `…` menu of the list.
 
 ## Your data
 
-Your decisions, drafts and ignore rules are kept in VS Code's storage for the workspace, on your computer. Nothing is added to the project, and your Git index is never touched.
+Your decisions, drafts and ignore rules are kept in VS Code's storage for the workspace, on your computer. Categories are in its storage for all workspaces. Nothing is added to the project, and your Git index is never touched.
 
 Files change only when you ask for it: by writing your code to a file, reverting a change, or undoing one of these.
 

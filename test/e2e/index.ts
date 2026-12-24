@@ -276,6 +276,37 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.deepEqual(statuses(), before);
   },
 
+  'the list can show only some categories, whose rules can be edited': async () => {
+    const session = api.session()!;
+    const before = statuses();
+    const shown = () => session.snapshot.files.filter((file) => session.isShown(file.path)).map((file) => file.path).join();
+    const all = shown();
+    await vscode.commands.executeCommand('racoon.editCategories');
+    await until(() => api.categories.ready, 'the page script has started');
+    assert.deepEqual(session.categories.map(({ name }) => name), ['Code', 'Docs', 'Data & Config', 'Media', 'Other']);
+
+    session.setFilter(['docs']);
+    assert.equal(shown(), '');
+    assert.equal(api.changesView.badge?.value, before.filter((status) => !status.endsWith(':ok')).length, 'the count stays the real one');
+    const file = path.join(api.categories.folder, 'docs.racoon-category');
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    assert.equal(document.languageId, 'ignore');
+    const editor = await vscode.window.showTextDocument(document);
+    const rules = document.getText();
+    const replace = async (next: string) => {
+      await editor.edit((edit) => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), next));
+      await document.save();
+    };
+    await replace('valid*\n');
+    await until(() => shown() === 'validate.ts', 'saving the rules applies them');
+    await replace(rules);
+    await until(() => shown() === '', 'and changing them back too');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    await vscode.commands.executeCommand('racoon.clearFilter');
+    assert.equal(shown(), all);
+    assert.deepEqual(statuses(), before);
+  },
+
   'a whole file is marked Ok from the list, and back': async () => {
     const session = api.session()!;
     const before = statuses();

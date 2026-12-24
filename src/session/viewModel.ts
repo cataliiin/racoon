@@ -15,7 +15,7 @@ import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
 import type { CodeView } from '../shared/codeView.ts';
 import type {
-  Around, BlockView, FileView, LineView, PanelState, PartView, MediaData, RecapState, Span, ThreadView,
+  Around, BlockView, FileView, FilterView, LineView, PanelState, PartView, MediaData, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
 import type { RevertedBlock, ReviewSession } from './session.ts';
 
@@ -384,6 +384,23 @@ export function listedPaths(session: ReviewSession): string[] {
   return [...new Set([...changed, ...commented, ...reverted])];
 }
 
+/** What the filter does to the list; null when there is none. */
+export function filterView(session: ReviewSession): FilterView | null {
+  if (session.filter.size === 0) return null;
+  const left = (paths: readonly string[]) => paths.flatMap((path) => session.findFile(path)?.blocks ?? [])
+    .filter((block) => session.status(block) !== 'ok').length;
+  const paths = listedPaths(session);
+  return {
+    label: session.categories.filter(({ id }) => session.filter.has(id)).map(({ name }) => name).join(' + '),
+    left: left(paths.filter((path) => session.isShown(path))),
+    hidden: left(paths.filter((path) => !session.isShown(path))),
+  };
+}
+
+export function blocksHidden(count: number): string {
+  return count === 0 ? 'the rest is Ok' : `${count} ${count === 1 ? 'block' : 'blocks'} hidden`;
+}
+
 /** Something in the file waits for the user. */
 export function isOpen(session: ReviewSession, path: string): boolean {
   const blocks = session.findFile(path)?.blocks ?? [];
@@ -401,7 +418,9 @@ export function fileNextTo(
   const paths = listedPaths(session);
   const index = paths.indexOf(path ?? '');
   const others = by === 1 ? paths.slice(index + 1) : paths.slice(0, Math.max(index, 0)).reverse();
-  const next = others.find((other) => withOk || isOpen(session, other));
+  // From a file the filter hides, either way leads to those it shows.
+  if (path !== null && !session.isShown(path)) others.push(...(by === 1 ? paths : paths.toReversed()));
+  const next = others.find((other) => session.isShown(other) && (withOk || isOpen(session, other)));
   if (next === undefined) return null;
   const all = session.findFile(next)?.blocks ?? [];
   const blocks = withOk ? all : all.filter((block) => session.status(block) !== 'ok');
@@ -420,8 +439,10 @@ export async function panelState(
   codeView: CodeView = 'changes',
   preview = false,
 ): Promise<PanelState> {
-  const paths = listedPaths(session);
-  const shown = path !== null && paths.includes(path) ? path : (paths[0] ?? null);
+  const all = listedPaths(session);
+  const paths = all.filter((other) => session.isShown(other));
+  // A file opened before the filter, or from a comment, stays: only the way to others changes.
+  const shown = path !== null && all.includes(path) ? path : (paths[0] ?? null);
   const file = shown === null ? undefined : session.findFile(shown);
   const view =
     file ? await fileView(session, highlighter, file, context)
@@ -438,6 +459,8 @@ export async function panelState(
     drafts: session.drafts.length,
     fileIndex: shown === null ? 0 : paths.indexOf(shown),
     fileCount: paths.length,
+    filter: filterView(session),
+    canFilter: session.categories.length > 0 && all.length > 0,
     hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
     hasNext: fileNextTo(session, shown, 1, withOk) !== null,
     withOk,

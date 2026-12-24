@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../core/fileTree.ts';
 import { type Block, type BlockStatus, wholeBlock } from '../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
-import { changeOf, isOpen, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
+import { blocksHidden, changeOf, filterView, isOpen, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -15,6 +15,8 @@ export type Part = 'open' | 'ok' | 'ignored';
 export type Layout = 'tree' | 'list';
 
 export type Node = { readonly part: Part; readonly path: string } & (
+  /** Tells that only some kinds of files are listed. */
+  | { readonly kind: 'filter' }
   | { readonly kind: 'folder'; readonly folder: Folder }
   | { readonly kind: 'file' }
   | { readonly kind: 'block'; readonly block: Block }
@@ -98,11 +100,14 @@ export class ChangesProvider {
     for (const part of ['open', 'ok', 'ignored'] as const) {
       const paths = !session ? []
         : part === 'ignored' ? session.ignored.map((file) => file.path)
-        : listedPaths(session).filter((file) => this.#isListed(session, part, file));
+        : listedPaths(session).filter((file) => session.isShown(file) && this.#isListed(session, part, file));
       this.#lists[part] = {
         paths: new Set(paths),
         roots: this.#nodes(part, this.#layout === 'tree' ? fileTree(paths) : paths),
       };
+    }
+    if (session && session.filter.size > 0 && listedPaths(session).length > 0) {
+      this.#lists.open = { ...this.#lists.open, roots: [{ kind: 'filter', part: 'open', path: '' }, ...this.#lists.open.roots] };
     }
     this.#changed.fire();
   }
@@ -120,7 +125,7 @@ export class ChangesProvider {
   /** The row of a file or block; a file can be in both lists, and then the first one counts. */
   find({ path: file, blockId }: Place): Node | null {
     const session = this.#session;
-    if (!session) return null;
+    if (!session || !session.isShown(file)) return null;
     if (blockId === undefined) {
       const part = (['open', 'ok'] as const).find((each) => this.#lists[each].paths.has(file));
       return part ? { kind: 'file', part, path: file } : null;
@@ -173,7 +178,7 @@ export class ChangesProvider {
   /** The blocks under a row, only those of its list. */
   blocksOf(node: Node): readonly Block[] {
     const session = this.#session;
-    if (!session || node.kind === 'reverted') return [];
+    if (!session || node.kind === 'reverted' || node.kind === 'filter') return [];
     if (node.kind === 'block') return [node.block];
     const files = node.kind === 'file' ? [node.path] : filesIn(node.folder);
     return files.flatMap((file) => session.findFile(file)?.blocks ?? [])
@@ -183,11 +188,25 @@ export class ChangesProvider {
   #itemOf(node: Node): vscode.TreeItem {
     if (node.part === 'ignored') return this.#ignoredItem(node);
     switch (node.kind) {
+      case 'filter': return this.#filterItem();
       case 'folder': return this.#folderItem(node);
       case 'file': return this.#fileItem(node);
       case 'block': return this.#blockItem(node);
       case 'reverted': return this.#revertedItem(node);
     }
+  }
+
+  #filterItem(): vscode.TreeItem {
+    const { label, left, hidden } = filterView(this.#session!)!;
+    const item = new vscode.TreeItem(label);
+    item.id = 'filter';
+    item.description = `${left === 0 ? 'all Ok · ' : ''}${blocksHidden(hidden)}`;
+    item.tooltip = `Only these files are listed: ${label}\n${
+      hidden === 0 ? 'Everything in the other files is Ok.' : `Not Ok yet in the other files: ${hidden}`}`;
+    item.iconPath = new vscode.ThemeIcon('filter-filled', new vscode.ThemeColor('charts.blue'));
+    item.contextValue = 'filter';
+    item.command = { command: 'racoon.filter', title: 'Filter Files' };
+    return item;
   }
 
   #ignoredItem(node: Node): vscode.TreeItem {

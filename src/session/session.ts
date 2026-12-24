@@ -16,6 +16,7 @@ import {
 } from '../git/history.ts';
 import { matchIgnored } from '../git/ignore.ts';
 import { readOldFile, readSnapshot } from '../git/snapshot.ts';
+import { type Categories, type Category, OTHER, type Sorted } from './categories.ts';
 import type { IgnoreRules } from './ignoreRules.ts';
 import type { OwnBlock, Reverted, ReviewState, Scope, SentMessage, Store } from './store.ts';
 
@@ -83,6 +84,10 @@ export class ReviewSession {
   /** Files that match the rules, commented ones included. */
   #matched: ReadonlySet<string> = new Set();
   #matchedFor = '';
+  readonly #categories: Categories | null;
+  #known: readonly Category[] = [];
+  #sorted: Sorted = new Map();
+  #filter: ReadonlySet<string> = new Set();
   readonly #store: Store;
   readonly #state: ReviewState;
   readonly #listeners = new Set<() => void>();
@@ -96,11 +101,12 @@ export class ReviewSession {
   #running: Promise<void> | null = null;
   #queued: Promise<void> | null = null;
 
-  constructor(repository: Repository, state: ReviewState, store: Store, rules: IgnoreRules | null = null) {
+  constructor(repository: Repository, state: ReviewState, store: Store, rules: IgnoreRules | null = null, categories: Categories | null = null) {
     this.repository = repository;
     this.#state = state;
     this.#store = store;
     this.rules = rules;
+    this.#categories = categories;
   }
 
   onChange(listener: () => void): () => void {
@@ -134,6 +140,8 @@ export class ReviewSession {
 
   async setScope(scope: Scope): Promise<void> {
     this.#state.scope = scope;
+    // Other changes may be of other kinds, and a filter that is forgotten hides them.
+    this.#filter = new Set();
     await this.refresh();
   }
 
@@ -161,7 +169,7 @@ export class ReviewSession {
       }
       const snapshot = await readSnapshot(this.repository, base);
       const scopeLabel = await this.#describeScope(scope, head);
-      await this.#match(snapshot);
+      await Promise.all([this.#match(snapshot), this.#sort(snapshot)]);
       // The scope may have been switched while Git was working.
       if (scope !== this.#state.scope) return this.#refresh();
 
@@ -230,6 +238,26 @@ export class ReviewSession {
     this.#matchedFor = key;
   }
 
+  async #sort(snapshot: Snapshot): Promise<void> {
+    if (!this.#categories) return;
+    // Files that are listed only for their comments or reverted blocks are of some kind too.
+    const others = [
+      ...this.#state.threads.map((thread) => thread.track.path), ...(this.#state.reverted ?? []).map(({ block }) => block.path),
+    ];
+    const paths = [...new Set([...snapshot.files.map((file) => file.path), ...others])].sort();
+    this.#sorted = await this.#categories.sort(paths);
+    this.#known = [...await this.#categories.list(), OTHER];
+    // A deleted category cannot be unticked anymore.
+    const left = [...this.#filter].filter((id) => this.#known.some((category) => category.id === id));
+    if (left.length < this.#filter.size) this.#filter = new Set(left);
+  }
+
+  /** After the categories have changed; the project is not read again. */
+  async sortAgain(): Promise<void> {
+    await this.#sort(this.#everything);
+    this.#notify();
+  }
+
   /** A file with comments stays in the review whatever the rules say, or they would get lost. */
   #leaveOutIgnored(): void {
     const { base, files } = this.#everything;
@@ -242,6 +270,33 @@ export class ReviewSession {
   /** The rules cover the file, but it has comments. */
   isKeptForComments(path: string): boolean {
     return this.#matched.has(path) && this.findFile(path) !== undefined;
+  }
+
+  // --- Looking at some kinds of files only ---
+
+  /** All the categories in the user's order, then the one for the rest. */
+  get categories(): readonly Category[] {
+    return this.#known;
+  }
+
+  /** The categories of a file, at least one, with the line of the rule for each. */
+  categoriesOf(path: string): ReadonlyMap<string, number> {
+    return this.#sorted.get(path) ?? new Map([[OTHER.id, 0]]);
+  }
+
+  /** The categories shown; none stands for everything. */
+  get filter(): ReadonlySet<string> {
+    return this.#filter;
+  }
+
+  /** Changes only what is on screen: decisions, comments and the message stay as they are. */
+  setFilter(ids: Iterable<string>): void {
+    this.#filter = new Set(ids);
+    this.#notify();
+  }
+
+  isShown(path: string): boolean {
+    return this.#filter.size === 0 || [...this.categoriesOf(path).keys()].some((id) => this.#filter.has(id));
   }
 
   // --- Looking things up ---
@@ -342,12 +397,12 @@ export class ReviewSession {
     );
   }
 
-  /** The next block to read after the given one or from a position on, starting over at the end. */
+  /** The next block to read, among the files shown, after the given one or from a position on, starting over at the end. */
   nextToReview(after?: string | number): Block | undefined {
     const blocks = allBlocks(this.snapshot);
     const start = typeof after === 'number' ? after : blocks.findIndex((block) => block.id === after) + 1;
     return [...blocks.slice(start), ...blocks.slice(0, start)].find(
-      (block) => this.status(block) === 'needs_review',
+      (block) => this.status(block) === 'needs_review' && this.isShown(block.path),
     );
   }
 

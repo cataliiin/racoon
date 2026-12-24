@@ -9,12 +9,15 @@ import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
+import { filterView, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
 import { ReviewPanel } from './panel.ts';
 import { RecapPage } from './recapPage.ts';
+import { Categories, type Category, CATEGORY_FILE, OTHER } from '../session/categories.ts';
+import { addToCategory, pickFilter } from './categoryPicker.ts';
+import { CategoriesPage } from './categoriesPage.ts';
 import { CodeEdits } from './codeEdits.ts';
 import { pickScope } from './scopePicker.ts';
 
@@ -24,6 +27,7 @@ export interface RacoonApi {
   readonly ignoredView: vscode.TreeView<Node>;
   readonly panel: ReviewPanel;
   readonly recap: RecapPage;
+  readonly categories: CategoriesPage;
   readonly editors: EditorReview;
   readonly edits: CodeEdits;
   /** Resolves when the project has been read for the first time. */
@@ -121,12 +125,18 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }
   }
 
+  /** Where to start when nothing is left to review. */
+  function firstShown(): Block | undefined {
+    const session = current;
+    return session?.snapshot.files.find((file) => session.isShown(file.path) && file.blocks.length > 0)?.blocks[0];
+  }
+
   async function setSurface(next: Surface): Promise<void> {
     const here = editors.target(undefined);
     surface = next;
     void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
     await context.workspaceState.update('surface', surface);
-    const block = here ?? current?.nextToReview() ?? current?.snapshot.files[0]?.blocks[0];
+    const block = here ?? current?.nextToReview() ?? firstShown();
     if (block) await show(block);
   }
 
@@ -163,7 +173,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   /** The rows a list command is about: the selection, when the row is a part of it. */
   function rowsOf(part: Part, node?: Node, selected?: readonly Node[]): readonly Node[] {
     const selection = selected ?? { open: view, ok: okView, ignored: ignoredView }[part].selection;
-    return !node ? selection : selection.includes(node) ? selection : [node];
+    return (!node ? selection : selection.includes(node) ? selection : [node]).filter((row) => row.kind !== 'filter');
   }
 
   function blocksOf(rows: readonly Node[]): Block[] {
@@ -177,6 +187,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     if (vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && uri.fsPath.toLowerCase() === target)) {
       throw new Error('The ignore rules have unsaved changes. Save them first.');
     }
+    return itemsOf(rows);
+  }
+
+  function itemsOf(rows: readonly Node[]): Ignorable[] {
     return rows.filter((row) => row.kind === 'file' || row.kind === 'folder')
       .map((row) => ({ path: row.path, folder: row.kind === 'folder' }));
   }
@@ -203,6 +217,45 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       await rules.write(before);
       await session.refresh();
     }
+  }
+
+  async function addRowsToCategory(rows: readonly Node[]): Promise<void> {
+    const session = current;
+    const items = itemsOf(rows);
+    if (!session || items.length === 0) return;
+    if (vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && isCategoryFile(uri))) {
+      throw new Error('The rules of a category have unsaved changes. Save them first.');
+    }
+    const added = await addToCategory(session, categories, items, nameCategory);
+    if (!added) return;
+    await session.sortAgain();
+    const { category, before, after, rules } = added;
+    const edit = 'Edit Rules';
+    const undo = 'Undo';
+    const what = rules.length === 1 ? rules[0] : `${rules.length} rules`;
+    const answer = await vscode.window.showInformationMessage(`Added to ${category.name}: ${what}`, undo, edit);
+    // Rules written in the meantime are not ours to undo.
+    if (answer === edit || (answer === undo && (await categories.rules(category.id)) !== after)) categoriesPage.open(category.id);
+    else if (answer === undo) {
+      await categories.write(category.id, before);
+      await session.sortAgain();
+    }
+  }
+
+  async function nameCategory(): Promise<Category | null> {
+    const taken = [...await categories.list(), OTHER].map(({ name }) => name.toLowerCase());
+    const name = await vscode.window.showInputBox({
+      title: 'New Category',
+      prompt: 'Name of the category',
+      validateInput: (text) => (taken.includes(text.trim().toLowerCase()) ? 'There is a category with this name.' : text.trim() === '' ? '' : null),
+    });
+    return name?.trim() ? categories.create(name) : null;
+  }
+
+  function isCategoryFile(uri: vscode.Uri): boolean {
+    const folder = vscode.Uri.file(categories.folder).fsPath.toLowerCase() + path.sep;
+    const file = uri.fsPath.toLowerCase();
+    return file.startsWith(folder) && file.endsWith(CATEGORY_FILE);
   }
 
   async function stopIgnoring(rows: readonly Node[]): Promise<void> {
@@ -247,7 +300,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   function undoAllOk(): void {
     const session = current;
     if (!session) return;
-    const blocks = allBlocks(session.snapshot).filter((block) => session.status(block) === 'ok');
+    const blocks = allBlocks(session.snapshot).filter((block) => session.status(block) === 'ok' && session.isShown(block.path));
     if (blocks.length === 0) return;
     session.withdrawAll(blocks);
     // As with many Oks at once, Alt+U must not take back something older.
@@ -524,8 +577,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const next = current.nextToReview(blockId);
       if (next) await show(next, where);
       else if (where === 'editor') {
+        const filter = filterView(current);
         void vscode.window.setStatusBarMessage(
-          current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is Ok.',
+          filter && filter.hidden > 0 ? `$(filter-filled) Nothing left in ${filter.label}. The filter hides ${filter.hidden === 1 ? '1 more block' : `${filter.hidden} more blocks`}.`
+          : current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is Ok.',
           6000,
         );
       }
@@ -658,7 +713,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
     async review(): Promise<void> {
       await current?.refresh();
-      const next = current?.nextToReview() ?? current?.snapshot.files[0]?.blocks[0];
+      // From here the whole review is meant, not only the kinds of files looked at last.
+      if (current && !current.nextToReview() && filterView(current)?.hidden) current.setFilter([]);
+      const next = current?.nextToReview() ?? firstShown();
       if (next) await show(next);
       else void vscode.window.showInformationMessage('There is nothing to review.');
     },
@@ -666,9 +723,16 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     async pickScope(): Promise<void> {
       if (current) await pickScope(current);
     },
+
+    pickFilter(): void {
+      if (current) pickFilter(current, (id) => categoriesPage.open(id));
+    },
   };
 
   const panel = new ReviewPanel(context.extensionUri, () => current, actions, shortcuts);
+  // The same in all projects, so not in the storage of this one.
+  const categories = new Categories(path.join(context.globalStorageUri.fsPath, 'categories'));
+  const categoriesPage = new CategoriesPage(context.extensionUri, categories, () => current, (file) => panel.open(file));
   const recap = new RecapPage(context.extensionUri, () => current, actions, shortcuts);
 
   function render(): void {
@@ -676,7 +740,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const { done, total } = current?.progress() ?? { done: 0, total: 0 };
     const drafts = current?.drafts.length ?? 0;
     view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done}/${total}` : ''}` : '';
-    okView.description = done > 0 ? String(done) : '';
+    const session = current;
+    const filtered = (session?.filter.size ?? 0) > 0;
+    const okShown = !session || !filtered ? done
+      : allBlocks(session.snapshot).filter((block) => session.status(block) === 'ok' && session.isShown(block.path)).length +
+        session.reverted().filter(({ block }) => session.isShown(block.path)).length;
+    okView.description = done === 0 ? '' : filtered ? `${okShown} of ${done}` : String(done);
     const ignored = current?.ignored.length ?? 0;
     ignoredView.description = ignored === 1 ? '1 file' : `${ignored} files`;
     view.badge =
@@ -689,8 +758,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     for (const [key, value] of Object.entries({
       state: current ? 'ready' : 'none',
       hasDrafts: drafts > 0,
-      hasOk: done > 0,
-      hasGenerated: current?.snapshot.files.some((file) => file.generated && file.blocks.some((block) => current?.status(block) !== 'ok')) ?? false,
+      hasOk: okShown > 0,
+      filtered,
+      hasGenerated: session?.snapshot.files.some((file) => file.generated && session.isShown(file.path) && file.blocks.some((block) => session.status(block) !== 'ok')) ?? false,
       empty: current !== null && current.loaded && total === 0,
       since: current?.scope.kind === 'since',
       hasIgnored: ignored > 0,
@@ -701,6 +771,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     comments.update();
     void panel.update();
     recap.update();
+    void categoriesPage.update();
     // A block that has just become OK is now in the other list.
     follow();
   }
@@ -782,12 +853,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         }
         // Named for the tab it is edited in.
         const rules = new IgnoreRules(path.join(context.storageUri.fsPath, name, 'racoon-ignore'));
-        const session = new ReviewSession(repository, state, store, rules);
+        const session = new ReviewSession(repository, state, store, rules, categories);
         current = session;
         context.subscriptions.push(
           { dispose: session.onChange(render) },
           vscode.workspace.onDidSaveTextDocument(({ uri }) => {
             if (uri.fsPath.toLowerCase() === vscode.Uri.file(rules.file).fsPath.toLowerCase()) void session.refresh();
+            else if (isCategoryFile(uri)) void session.sortAgain();
           }),
           ...watch(session),
         );
@@ -825,6 +897,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     panel,
     recap,
+    categoriesPage,
     editors,
     comments,
     edits,
@@ -959,7 +1032,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     command('racoon.list.undoAll', undoAllOk),
     command('racoon.list.okGenerated', () => {
-      const files = current?.snapshot.files.filter((file) => file.generated) ?? [];
+      const files = current?.snapshot.files.filter((file) => file.generated && current?.isShown(file.path)) ?? [];
       return approveAll(files.flatMap((file) => file.blocks), 'generated files');
     }),
     command('racoon.list.openFile', async (node: Node) => {
@@ -973,6 +1046,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.ignore', (node?: Node, selected?: Node[]) => ignore(rowsOf('open', node, selected))),
     command('racoon.stopIgnoring', (node?: Node, selected?: Node[]) => stopIgnoring(rowsOf('ignored', node, selected))),
     command('racoon.editIgnoreRules', () => editRules()),
+    command('racoon.filter', actions.pickFilter),
+    command('racoon.filter.change', actions.pickFilter),
+    command('racoon.clearFilter', () => current?.setFilter([])),
+    command('racoon.editCategories', () => categoriesPage.open()),
+    command('racoon.addToCategory', (node?: Node, selected?: Node[]) =>
+      addRowsToCategory(rowsOf(node?.part ?? 'open', node, selected))),
     command('racoon.openIgnored', async (node: Node) => {
       const file = current?.ignored.find((each) => each.path === node.path);
       if (file) await editors.showChanges(file);
@@ -989,7 +1068,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
-  return { changesView: view, okView, ignoredView, panel, recap, editors, edits, started: start(), session: () => current };
+  return { changesView: view, okView, ignoredView, panel, recap, categories: categoriesPage, editors, edits, started: start(), session: () => current };
 }
 
 /** Refreshes the list when files or commits change. */

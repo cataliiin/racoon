@@ -21,7 +21,7 @@ await build({
 });
 await build({
   bundle: true,
-  entryPoints: { webview: 'src/webview/main.ts', recap: 'src/webview/recap.ts' },
+  entryPoints: { webview: 'src/webview/main.ts', recap: 'src/webview/recap.ts', categories: 'src/webview/categories.ts' },
   outdir: 'dist',
   platform: 'browser',
   target: 'chrome128',

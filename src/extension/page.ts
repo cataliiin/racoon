@@ -6,7 +6,7 @@ export function createPage(
   extensionUri: vscode.Uri,
   viewType: string,
   title: string,
-  script: 'webview' | 'recap',
+  script: 'webview' | 'recap' | 'categories',
 ): vscode.WebviewPanel {
   const dist = vscode.Uri.joinPath(extensionUri, 'dist');
   const panel = vscode.window.createWebviewPanel(viewType, title, vscode.ViewColumn.Active, {

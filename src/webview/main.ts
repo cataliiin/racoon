@@ -675,6 +675,26 @@ function withKey(text: string, key: string | undefined): string {
   return key ? `${text} (${key})` : text;
 }
 
+/** An icon while everything is shown; the names of the categories, and a way out, while not. */
+function filterButtons({ filter }: PanelState): HTMLElement {
+  const choose = button('', () => post({ type: 'filter' }), {
+    key: 'filter', class: filter ? 'filter on' : 'filter',
+    title: filter ? `Only these files: ${filter.label}. Click to change.` : 'Show only some kinds of files',
+  });
+  if (!filter) {
+    choose.setAttribute('aria-label', 'Filter files');
+    return choose;
+  }
+  choose.append(h('span', { class: 'filter-name' }, filter.label));
+  return h('div', { class: 'filtered' }, choose, clearFilter('clear-filter', 'cross'));
+}
+
+function clearFilter(key: string, look = 'secondary'): HTMLButtonElement {
+  const all = button(look === 'cross' ? '' : 'Show all files', () => post({ type: 'clearFilter' }), { key, class: look, title: 'Show all files' });
+  if (look === 'cross') all.setAttribute('aria-label', 'Show all files');
+  return all;
+}
+
 function header(current: PanelState, file: FileView | null): HTMLElement {
   const slash = file ? file.path.lastIndexOf('/') : -1;
   const bar = h('div', { class: 'bar' });
@@ -682,7 +702,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
   const count = `${current.done} of ${current.total} Ok`;
   const toReview = current.withOk ? '' : ' to review';
   const where = file && [
-    current.fileCount > 1 && `File ${current.fileIndex + 1} of ${current.fileCount}`,
+    current.fileIndex < 0 ? 'Hidden by the filter' : current.fileCount > 1 && `File ${current.fileIndex + 1} of ${current.fileCount}`,
     slash > 0 && file.path.slice(0, slash),
     file.note,
   ].filter(Boolean).join(' · ');
@@ -702,6 +722,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       h('div', { class: 'titles' },
         file && h('h1', { title: file.path }, file.path.slice(slash + 1)),
         where && h('p', { class: 'quiet', title: where }, where)),
+      current.canFilter && filterButtons(current),
       file && hasPreview(file) && previewSwitch(current),
       file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
@@ -748,10 +769,17 @@ function message(title: string, text: string, action?: HTMLElement): HTMLElement
   return h('div', { class: 'message' }, h('h2', {}, title), h('p', {}, text), action);
 }
 
+const left = (count: number): string => (count === 1 ? '1 more block' : `${count} more blocks`);
+
 function body(current: PanelState): HTMLElement {
   const { file } = current;
   const main = h('main');
   if (current.error) main.append(h('div', { class: 'warning', attributes: { role: 'alert' } }, current.error));
+  const { filter } = current;
+  if (!file && filter) {
+    main.append(message(`No files in ${filter.label}`, `The filter hides the others${filter.hidden > 0 ? `, with ${left(filter.hidden)} left` : ''}.`, clearFilter('empty-filter')));
+    return main;
+  }
   if (!file) {
     main.append(message(
       'Nothing to review',
@@ -762,6 +790,10 @@ function body(current: PanelState): HTMLElement {
   }
   if (current.total > 0 && current.done === current.total) {
     main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is Ok.'));
+  } else if (filter && filter.left === 0) {
+    main.append(h('div', { class: 'finished row', attributes: { role: 'status' } },
+      `✓ Everything in ${filter.label} is Ok.`,
+      h('span', { class: 'quiet' }, `The filter hides ${left(filter.hidden)}.`), clearFilter('done-filter')));
   }
   const about = fileCard(file);
   if (about) main.append(about);

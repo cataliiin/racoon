@@ -156,6 +156,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
     case 'acknowledge': session.acknowledge(message.threadId); break;
     case 'resend': session.resend(message.threadId); break;
     case 'apply': console.log('apply:', await session.apply(message.threadId)); break;
+    case 'clearFilter': session.setFilter([]); break;
     case 'recap': console.log(session.preview()); break;
     case 'nextFile':
     case 'previousFile': {

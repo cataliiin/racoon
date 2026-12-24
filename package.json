@@ -377,6 +377,35 @@
         "command": "racoon.togglePreview",
         "title": "Toggle Preview in the Panel",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.filter",
+        "title": "Filter Files…",
+        "category": "Racoon",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "racoon.filter.change",
+        "title": "Change Filter…",
+        "category": "Racoon",
+        "icon": "$(filter-filled)"
+      },
+      {
+        "command": "racoon.clearFilter",
+        "title": "Show All Files",
+        "category": "Racoon",
+        "icon": "$(close)"
+      },
+      {
+        "command": "racoon.editCategories",
+        "title": "Edit Categories",
+        "category": "Racoon",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "racoon.addToCategory",
+        "title": "Add to Category…",
+        "category": "Racoon"
       }
     ],
     "menus": {
@@ -394,27 +423,27 @@
         {
           "command": "racoon.useEditor",
           "when": "view == racoon.changes && racoon.state == ready && racoon.surface != editor",
-          "group": "navigation@3"
+          "group": "navigation@4"
         },
         {
           "command": "racoon.usePanel",
           "when": "view == racoon.changes && racoon.state == ready && racoon.surface == editor",
-          "group": "navigation@3"
+          "group": "navigation@4"
         },
         {
           "command": "racoon.viewAsTree",
           "when": "view == racoon.changes && racoon.state == ready && racoon.layout != tree",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "racoon.viewAsList",
           "when": "view == racoon.changes && racoon.state == ready && racoon.layout == tree",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "racoon.refresh",
           "when": "view == racoon.changes",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "racoon.recap",
@@ -439,7 +468,7 @@
         {
           "command": "racoon.editIgnoreRules",
           "when": "view == racoon.changes && racoon.state == ready",
-          "group": "3_ignore"
+          "group": "3_ignore@1"
         },
         {
           "command": "racoon.list.undoAll",
@@ -455,6 +484,21 @@
           "command": "racoon.toggleMarks",
           "when": "view == racoon.changes && racoon.state == ready",
           "group": "4_editors"
+        },
+        {
+          "command": "racoon.filter",
+          "when": "view == racoon.changes && racoon.state == ready && !racoon.empty && !racoon.filtered",
+          "group": "navigation@3"
+        },
+        {
+          "command": "racoon.filter.change",
+          "when": "view == racoon.changes && racoon.state == ready && racoon.filtered",
+          "group": "navigation@3"
+        },
+        {
+          "command": "racoon.editCategories",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "3_ignore@2"
         }
       ],
       "view/item/context": [
@@ -521,7 +565,7 @@
         {
           "command": "racoon.ignore",
           "when": "view == racoon.changes && viewItem =~ /^(file|folder|file\\.done)$/",
-          "group": "3_ignore"
+          "group": "3_ignore@1"
         },
         {
           "command": "racoon.openIgnored",
@@ -537,6 +581,26 @@
           "command": "racoon.stopIgnoring",
           "when": "view == racoon.ignored",
           "group": "2_ignore"
+        },
+        {
+          "command": "racoon.clearFilter",
+          "when": "view == racoon.changes && viewItem == filter",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.clearFilter",
+          "when": "view == racoon.changes && viewItem == filter",
+          "group": "1_filter@1"
+        },
+        {
+          "command": "racoon.editCategories",
+          "when": "view == racoon.changes && viewItem == filter",
+          "group": "1_filter@2"
+        },
+        {
+          "command": "racoon.addToCategory",
+          "when": "view =~ /^racoon\\.(changes|ok)$/ && viewItem =~ /^(file|folder)(\\..*)?$/",
+          "group": "3_ignore@2"
         }
       ],
       "commandPalette": [
@@ -719,6 +783,22 @@
         {
           "command": "racoon.togglePreview",
           "when": "activeWebviewPanelId == racoon.review"
+        },
+        {
+          "command": "racoon.filter",
+          "when": "racoon.state == ready && !racoon.empty"
+        },
+        {
+          "command": "racoon.filter.change",
+          "when": "false"
+        },
+        {
+          "command": "racoon.clearFilter",
+          "when": "racoon.filtered"
+        },
+        {
+          "command": "racoon.addToCategory",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -1139,6 +1219,9 @@
         "id": "ignore",
         "filenames": [
           "racoon-ignore"
+        ],
+        "extensions": [
+          ".racoon-category"
         ]
       }
     ]

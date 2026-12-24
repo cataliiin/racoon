@@ -123,14 +123,25 @@ interface HintsMessage { readonly type: 'hints'; readonly hints: Hints }
 
 interface FocusMessage { readonly type: 'focused'; readonly on: boolean }
 
+/** The kinds of files being looked at. */
+export interface FilterView {
+  readonly label: string;
+  /** Blocks not Ok yet, in the files shown and in the others. */
+  readonly left: number;
+  readonly hidden: number;
+}
+
 export interface PanelState {
   readonly scope: string;
   readonly error: string | null;
   readonly done: number;
   readonly total: number;
   readonly drafts: number;
+  /** Among the files the filter shows; -1 when this one is not. */
   readonly fileIndex: number;
   readonly fileCount: number;
+  readonly filter: FilterView | null;
+  readonly canFilter: boolean;
   /** There is a file to go to, before or after this one. */
   readonly hasPrevious: boolean;
   readonly hasNext: boolean;
@@ -168,7 +179,7 @@ export type ToExtension =
   | { readonly type: 'view'; readonly view: CodeView }
   | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'media'; readonly path: string; readonly version: string }
-  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'filter' | 'clearFilter' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
   | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }
   /** `code` may come with lines around the block: so many of the file's lines above and below it. */
@@ -187,6 +198,40 @@ export type ToExtension =
       readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply';
       readonly threadId: string;
     };
+
+/** A category in the page where they are edited. */
+export interface CategoryView {
+  readonly id: string;
+  readonly name: string;
+  readonly rules: string;
+  /** It came with Racoon, and its rules were changed. */
+  readonly canReset: boolean;
+}
+
+export interface CategoriesState {
+  readonly categories: readonly CategoryView[];
+  /** Files of the current review, each with its categories and the line of the rule for each. */
+  readonly files: readonly { readonly path: string; readonly lines: Readonly<Record<string, number>> }[];
+  /** Built-in categories that were deleted. */
+  readonly missing: readonly string[];
+  /** The last change from the page that is part of this state. */
+  readonly seen: number;
+}
+
+export type ToCategories =
+  | { readonly type: 'categories'; readonly state: CategoriesState }
+  /** Opens a category, or asks for the name of a new one. */
+  | { readonly type: 'show'; readonly id: string | null };
+
+export type FromCategories =
+  | { readonly type: 'ready' }
+  | { readonly type: 'rules'; readonly id: string; readonly rules: string; readonly change: number }
+  | { readonly type: 'create'; readonly name: string }
+  | { readonly type: 'rename'; readonly id: string; readonly name: string }
+  | { readonly type: 'move'; readonly id: string; readonly by: 1 | -1 }
+  | { readonly type: 'delete' | 'reset' | 'openFile'; readonly id: string }
+  | { readonly type: 'restoreDefaults' }
+  | { readonly type: 'open'; readonly path: string };
 
 /** One draft in the page where the message is put together. */
 export interface RecapItem {

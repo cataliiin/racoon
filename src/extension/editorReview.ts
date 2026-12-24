@@ -5,7 +5,7 @@ import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts'
 import { readBlob } from '../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
 import type { Shortcuts } from './shortcuts.ts';
-import { listedPaths, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
+import { blocksHidden, filterView, listedPaths, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -335,7 +335,10 @@ export class EditorReview {
       .filter((file) => fitsEditor(file));
     const index = files.findIndex((file) => file.path === this.fileOf(uri)?.path);
     const others = by === 1 ? files.slice(index + 1) : files.slice(0, Math.max(index, 0)).reverse();
-    return others.map((file) => file.blocks.filter((block) => block.kind === 'code' && isStop(session, block)))
+    // From a file the filter hides, either way leads to those it shows.
+    if (files[index] && !session.isShown(files[index].path)) others.push(...(by === 1 ? files : files.toReversed()));
+    return others.filter((file) => session.isShown(file.path))
+      .map((file) => file.blocks.filter((block) => block.kind === 'code' && isStop(session, block)))
       .find((blocks) => blocks.length > 0);
   }
 
@@ -451,15 +454,18 @@ export class EditorReview {
       for (const item of [previous, position, next]) item.hide();
       return;
     }
-    const files = listedPaths(session);
+    const files = listedPaths(session).filter((name) => session.isShown(name));
+    const filter = filterView(session);
     const writing = file.blocks.find((item) => this.isWriting(item));
     const block = writing ?? here;
     const { done, total } = session.progress([...file.blocks]);
     const place = block ? `Block ${this.#position(file, block)}` : `${total} ${total === 1 ? 'block' : 'blocks'}`;
-    position.text = `${place} · File ${files.indexOf(file.path) + 1}/${files.length}`;
+    const index = files.indexOf(file.path);
+    position.text = `${filter ? '$(filter-filled) ' : ''}${place} · ${index < 0 ? 'Hidden by the filter' : `File ${index + 1}/${files.length}`}`;
     position.tooltip = [
       block && `${titleOf(block)}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
       `${done} of ${total} Ok in this file`,
+      filter && `Only these files: ${filter.label}, ${blocksHidden(filter.hidden)}`,
       'Click to choose a block',
     ].filter(Boolean).join('\n');
     for (const item of [previous, position, next]) item.show();

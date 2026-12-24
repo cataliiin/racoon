@@ -85,6 +85,33 @@ button.tool { border-color: var(--line); border-radius: 6px; color: inherit; bac
   rotate: 45deg;
   translate: 0 -1px;
 }
+button.filter { max-width: 220px; padding-inline: 8px; border-color: var(--line); border-radius: 6px; color: var(--quiet); background: none; }
+button.filter:hover, button.cross:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+.filter::before {
+  flex: none;
+  width: 13px;
+  height: 10px;
+  background:
+    linear-gradient(currentcolor 0 0) center top / 13px 1.5px no-repeat,
+    linear-gradient(currentcolor 0 0) center / 8px 1.5px no-repeat,
+    linear-gradient(currentcolor 0 0) center bottom / 3px 1.5px no-repeat;
+  content: '';
+}
+.filtered {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 60px;
+  height: 28px;
+  border: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
+  border-radius: 6px;
+  color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
+  background: var(--vscode-inputOption-activeBackground, color-mix(in srgb, var(--vscode-focusBorder) 35%, transparent));
+}
+.filtered button { height: 26px; border: 0; color: inherit; }
+.filtered button.filter { flex: 0 1 auto; min-width: 0; padding-right: 2px; }
+.filter-name { overflow: hidden; text-overflow: ellipsis; }
+button.cross { width: 24px; justify-content: center; padding: 0; border-radius: 5px; background: none; }
+.cross::before { width: 9px; height: 9px; background: currentcolor; content: ''; clip-path: polygon(0 12%, 12% 0, 50% 38%, 88% 0, 100% 12%, 62% 50%, 100% 88%, 88% 100%, 50% 62%, 12% 100%, 0 88%, 38% 50%); }
 /* Drawn, because the characters for arrows do not sit in the middle of the line. */
 .chevron::before, .menu::after {
   width: 7px;
@@ -510,4 +537,55 @@ figcaption, p.caption { margin-bottom: 4px; }
   footer kbd { display: none; }
   .recap { grid-template-columns: minmax(0, 1fr); }
   .recap aside { position: static; max-height: none; }
+}
+
+/* The page where the kinds of files are defined. */
+.kinds { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
+#app:has(> .kinds) { --page: 1320px; }
+.kinds nav { position: sticky; top: 74px; display: grid; gap: 2px; }
+.kind { display: flex; align-items: center; border-radius: 6px; }
+.kind:hover { background: var(--vscode-list-hoverBackground, transparent); }
+.kind.chosen { color: var(--vscode-list-activeSelectionForeground, inherit); background: var(--vscode-list-activeSelectionBackground, var(--vscode-toolbar-hoverBackground)); }
+.kind > button { height: 32px; border-color: transparent; color: inherit; background: none; }
+.kind .name { flex: 1; min-width: 0; padding: 0 10px; text-align: left; }
+.kind .name span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind .number-of { opacity: 0.75; font-variant-numeric: tabular-nums; }
+.kind .move { width: 24px; justify-content: center; padding: 0; }
+.kind .move::before { translate: 0 2px; rotate: -45deg; }
+.kind .move.down::before { translate: 0 -2px; rotate: 135deg; }
+.kind:not(.chosen) .move { display: none; }
+.kinds nav hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+.kinds input[type='text'] {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--vscode-input-border, var(--line));
+  border-radius: 6px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  font: inherit;
+}
+.kinds input[aria-invalid='true'] { border-color: var(--warn); }
+.kinds .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.kinds .about { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kinds .about input { flex: 1 1 200px; width: auto; min-width: 0; font-weight: 600; }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.sides.one { grid-template-columns: minmax(0, 1fr); }
+.side { display: grid; grid-template-rows: auto 1fr; gap: 8px; min-width: 0; }
+.side textarea, .caught { height: calc(100vh - 230px); min-height: 220px; max-height: none; border-radius: 6px; }
+.side textarea { resize: none; field-sizing: fixed; font: var(--vscode-editor-font-size, 13px) / 1.5 var(--vscode-editor-font-family, monospace); white-space: pre; overflow: auto; }
+.caught { margin: 0; padding: 4px 0; overflow-y: auto; border: 1px solid var(--line); list-style: none; }
+.caught li { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 4px; }
+.caught li:hover { background: var(--vscode-list-hoverBackground, transparent); }
+.caught .file { flex: 1; min-width: 0; padding: 3px 6px; border: 0; color: inherit; text-align: left; background: none; }
+.caught .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.caught .rule { flex: none; max-width: 45%; overflow: hidden; padding: 0; border: 0; color: var(--quiet); font-family: var(--vscode-editor-font-family, monospace); font-size: 0.92em; text-overflow: ellipsis; white-space: nowrap; background: none; }
+button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: underline; }
+.caught .none { padding: 24px 16px; text-align: center; }
+.caught .none:hover { background: none; }
+@media (max-width: 860px) {
+  .kinds { grid-template-columns: minmax(0, 1fr); }
+  .kinds nav { position: static; }
+  .sides { grid-template-columns: minmax(0, 1fr); }
+  .side textarea, .caught { height: 300px; }
 }
