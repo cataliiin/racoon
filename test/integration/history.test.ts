@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { symlinkSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
-import { recentCommits, unpushedBase } from '../../src/git/history.ts';
+import { findRepository, recentCommits, unpushedBase } from '../../src/git/history.ts';
+import { readSnapshot } from '../../src/git/snapshot.ts';
 import { fileNextTo, Highlighter, panelState } from '../../src/session/viewModel.ts';
 import { fn, Project } from './project.ts';
 
@@ -76,4 +79,31 @@ test('previous and next skip files where everything is Ok, unless asked not to',
   const view = await panelState(session, new Highlighter(), 'c.ts');
   assert.deepEqual([view.hasPrevious, view.hasNext], [false, true]);
   assert.equal((await panelState(session, new Highlighter(), 'c.ts', 3, true)).hasPrevious, true);
+});
+
+test('a project opened through a symbolic link keeps the paths it was opened with', async (t) => {
+  const project = new Project(t);
+  project.write('src/a.ts', 'one\n');
+  project.write('src/deep/b.ts', 'one\n');
+  project.commit('start');
+  const link = (name: string, target: string) => {
+    const place = path.join(project.root, '..', name);
+    symlinkSync(path.join(project.root, target), place, 'junction');
+    return place;
+  };
+  const whole = link('whole', '.');
+  const plain = await findRepository(project.root);
+  assert.equal(plain!.root, plain!.realRoot);
+
+  // Also when a folder inside it is the one that was opened.
+  for (const folder of [whole, path.join(whole, 'src', 'deep')]) {
+    const repository = await findRepository(folder);
+    assert.deepEqual([repository!.root, repository!.realRoot], [whole, plain!.realRoot]);
+  }
+  // Above a link to a folder deep inside there is nothing of the project.
+  assert.equal((await findRepository(link('deep', 'src/deep')))!.root, plain!.realRoot);
+
+  project.write('src/a.ts', 'two\n');
+  const { files } = await readSnapshot((await findRepository(whole))!, 'HEAD');
+  assert.deepEqual(files.map((file) => file.path), ['src/a.ts']);
 });

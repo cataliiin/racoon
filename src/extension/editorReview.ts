@@ -1,6 +1,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { isOnePiece } from '../core/onePiece.ts';
+import { pathKey } from '../core/pathKey.ts';
 import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
 import { readBlob } from '../git/snapshot.ts';
@@ -180,8 +181,9 @@ export class EditorReview {
     const name = this.#nameOf(uri);
     if (!session || name === undefined) return undefined;
     const exact = session.findFile(name);
-    if (exact || process.platform !== 'win32') return exact;
-    return session.snapshot.files.find((file) => file.path.toLowerCase() === name.toLowerCase());
+    if (exact) return exact;
+    const key = pathKey(name, process.platform);
+    return session.snapshot.files.find((file) => pathKey(file.path, process.platform) === key);
   }
 
   // --- Where blocks are shown ---

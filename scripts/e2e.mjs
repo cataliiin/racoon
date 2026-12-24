@@ -1,8 +1,9 @@
 // Runs the e2e suite inside a real VS Code, isolated from the user's profile.
+// With --link the project is opened through a symbolic link.
 // Set VSCODE_PATH to choose the executable; otherwise the installed one is used.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listFiles, PackageManager } from '@vscode/vsce';
@@ -17,12 +18,17 @@ function findVSCode() {
     const executable = path.join(path.dirname(launcher), '..', 'Code.exe');
     if (existsSync(executable)) return executable;
   }
+  if (process.platform === 'darwin') {
+    const executable = '/Applications/Visual Studio Code.app/Contents/MacOS/Electron';
+    if (existsSync(executable)) return executable;
+  }
   throw new Error('VS Code not found. Set VSCODE_PATH to its executable.');
 }
 
 const root = path.resolve(import.meta.dirname, '..');
 const temp = await mkdtemp(path.join(tmpdir(), 'racoon-e2e-'));
 const workspace = path.join(temp, 'workspace');
+const opened = process.argv.includes('--link') ? path.join(temp, 'link') : workspace;
 const extension = path.join(temp, 'extension');
 const resultFile = path.join(temp, 'result.json');
 let failed = true;
@@ -33,6 +39,8 @@ try {
     await cp(path.join(root, file), path.join(extension, file));
   }
   await mkdir(workspace);
+  // A junction, on Windows: it needs no special rights.
+  if (opened !== workspace) await symlink(workspace, opened, 'junction');
   const git = (...args) => execFileSync('git', args, { cwd: workspace });
   const order = path.join(workspace, 'order.ts');
   const code = ['calcTotal', 'saveOrder']
@@ -57,7 +65,7 @@ try {
   const child = spawn(
     findVSCode(),
     [
-      workspace,
+      opened,
       `--extensionDevelopmentPath=${extension}`,
       `--extensionTestsPath=${path.join(root, 'dist', 'e2e', 'index.js')}`,
       `--user-data-dir=${path.join(temp, 'user')}`,

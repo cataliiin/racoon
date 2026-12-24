@@ -1,6 +1,6 @@
 # Racoon user guide
 
-Each feature in detail. To install Racoon and learn how to use it, start with the [README](../README.md#how-to-use-it); [shortcuts](../README.md#shortcuts), [settings](../README.md#settings) and [troubleshooting](../README.md#troubleshooting) are there too.
+Each feature in detail. To install Racoon and learn how to use it, start with the [README](../README.md#how-to-use-it); [shortcuts](../README.md#shortcuts), [settings](../README.md#settings) and [troubleshooting](../README.md#troubleshooting) are there too. Keys are given for Windows and Linux; on macOS, use `Ctrl+Option` in place of `Alt`, and `Cmd` in place of `Ctrl`.
 
 **Reading changes**
 - [Blocks and Ok](#blocks-and-ok)

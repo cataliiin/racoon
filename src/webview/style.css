@@ -128,7 +128,8 @@ kbd {
   padding: 0 5px;
   border: 1px solid currentcolor;
   border-radius: 3px;
-  font: 0.8em / 1.5 var(--vscode-editor-font-family, monospace);
+  /* The first one exists only on macOS, where fonts for code draw ⌃ and ⌥ too small. */
+  font: 0.8em / 1.5 -apple-system, var(--vscode-editor-font-family, monospace);
   opacity: 0.75;
 }
 .keys kbd { margin-right: 3px; }

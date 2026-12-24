@@ -40,7 +40,11 @@ test('every shortcut has one key, a command and can be turned off', () => {
     assert.equal(contributes.keybindings.filter((item) => item.command === command).length, 1, command);
     assert.ok(contributes.commands.some((item) => item.command === command), command);
   }
-  for (const { command, when } of contributes.keybindings) {
+  for (const { command, when, key, mac } of contributes.keybindings) {
     assert.ok(when.startsWith('config.racoon.shortcuts.enabled && '), command);
+    // On macOS, Option with a letter types a character.
+    if (/^alt\+(shift\+)?[a-z]$/.test(key)) assert.equal(mac, `ctrl+${key}`, command);
+    else if (key.startsWith('ctrl+')) assert.equal(mac, key.replace('ctrl', 'cmd'), command);
+    assert.match(keyLabel(mac ?? key, true), /^[⌃⇧⌥⌘]+[A-Z⏎]$/, command);
   }
 });

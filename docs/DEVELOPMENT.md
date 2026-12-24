@@ -8,6 +8,7 @@ How to build and test Racoon, how the code is organized, and why it works the wa
 - [Design rules](#design-rules)
 - [Documentation](#documentation)
 - [VS Code limits](#vs-code-limits)
+- [Differences between systems](#differences-between-systems)
 - [Risks](#risks)
 - [Scope](#scope)
 
@@ -30,7 +31,7 @@ To try your changes, open the folder in VS Code and press `F5` (**Run Racoon**).
 | `npm run ui` | Opens the panel in a browser, on a sample project |
 | `npm run package` | Creates the `.vsix` file |
 
-The end-to-end tests find VS Code on their own on Windows. Elsewhere, set `VSCODE_PATH` to its executable. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
+The end-to-end tests find VS Code on their own on Windows and macOS. Elsewhere, set `VSCODE_PATH` to its executable. `node scripts/e2e.mjs --link` runs them on a project opened through a symbolic link, after `npm run test:e2e` has built the files. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
 
 The project has no public repository yet, so the links and images in the README work in this folder but not on the extension's page inside VS Code. Once it has one, set `repository` in `package.json` and remove `--no-rewrite-relative-links` from the `package` script.
 
@@ -169,6 +170,14 @@ These shaped the interface, and are worth knowing before you try to change it:
 - **No buttons on the title of a sidebar with several lists.** `viewContainer/title` is also a proposed API, so the buttons are on the **Changes** row.
 - **No way to read the user's shortcuts.** Racoon reads `keybindings.json` just to display them. On remote machines and in separate profiles, buttons show the defaults.
 - **No events while typing in a native comment box.** That is why comments in the editor need **Save Draft**.
+
+## Differences between systems
+
+Racoon is developed on Windows. These are the places where other systems behave differently:
+
+- **Paths:** compare them with `pathKey` (`src/core/pathKey.ts`), never as plain text. macOS does not tell capitals apart and may keep accents as separate characters.
+- **Symbolic links:** Git answers with the real path. `Repository.root` stays the way the folder was opened, and `realRoot` names the saved data.
+- **Keys:** each shortcut has a `mac` key in `package.json`. `keyLabel` writes it with the symbols macOS uses.
 
 ## Risks
 

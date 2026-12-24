@@ -1,8 +1,13 @@
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { pathKey } from '../core/pathKey.ts';
 import { git, GitError, gitText } from './git.ts';
 
 export interface Repository {
+  /** Written the way the folder was opened, so that it fits the paths of the files opened from it. */
   root: string;
+  /** The same place without symbolic links. The saved data is named after it. */
+  realRoot: string;
   gitDir: string;
   /** Stands for "nothing", the state before the first commit. */
   emptyTree: string;
@@ -21,13 +26,23 @@ export interface Commit {
   removed: number;
 }
 
+/** Git resolves symbolic links; whoever opened the folder through one goes on using it. */
+async function rootAsOpened(folder: string, realRoot: string): Promise<string> {
+  const root = path.resolve(folder, await gitText(folder, ['rev-parse', '--show-cdup']));
+  if (root === realRoot || (process.platform === 'win32' && pathKey(root, 'win32') === pathKey(realRoot, 'win32'))) return realRoot;
+  // A link to a folder deep inside the repository has other folders above it.
+  const [one, other] = await Promise.all([root, realRoot].map((place) => realpath(place).catch(() => null)));
+  return one !== null && one === other ? root : realRoot;
+}
+
 /** Null when the folder is not inside a Git working tree. */
 export async function findRepository(folder: string): Promise<Repository | null> {
   try {
-    const root = path.normalize(await gitText(folder, ['rev-parse', '--show-toplevel']));
+    const realRoot = path.normalize(await gitText(folder, ['rev-parse', '--show-toplevel']));
+    const root = await rootAsOpened(folder, realRoot);
     const gitDir = path.normalize(await gitText(folder, ['rev-parse', '--absolute-git-dir']));
     const emptyTree = await gitText(root, ['hash-object', '-t', 'tree', '--stdin']);
-    return { root, gitDir, emptyTree };
+    return { root, realRoot, gitDir, emptyTree };
   } catch (error) {
     // A folder of another user is a repository too; Git says how to allow it.
     if (error instanceof GitError && error.exitCode === 128 && !error.message.includes('dubious ownership')) return null;

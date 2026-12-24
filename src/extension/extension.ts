@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
 import { isNotebook } from '../core/notebook.ts';
 import { isOnePiece } from '../core/onePiece.ts';
+import { pathKey } from '../core/pathKey.ts';
 import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
@@ -186,8 +187,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   /** The files and folders of some rows; nothing when the rules are open with unsaved changes. */
   function toIgnore(rows: readonly Node[]): Ignorable[] {
-    const target = current?.rules && vscode.Uri.file(current.rules.file).fsPath.toLowerCase();
-    if (vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && uri.fsPath.toLowerCase() === target)) {
+    const target = current?.rules && keyOf(vscode.Uri.file(current.rules.file));
+    if (vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && keyOf(uri) === target)) {
       throw new Error('The ignore rules have unsaved changes. Save them first.');
     }
     return itemsOf(rows);
@@ -256,8 +257,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   function isCategoryFile(uri: vscode.Uri): boolean {
-    const folder = vscode.Uri.file(categories.folder).fsPath.toLowerCase() + path.sep;
-    const file = uri.fsPath.toLowerCase();
+    const folder = keyOf(vscode.Uri.file(categories.folder)) + path.sep;
+    const file = keyOf(uri);
     return file.startsWith(folder) && file.endsWith(CATEGORY_FILE);
   }
 
@@ -383,9 +384,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   function isUnsaved(file: string): boolean {
-    const target = vscode.Uri.file(path.join(current!.repository.root, file)).fsPath.toLowerCase();
+    const target = keyOf(vscode.Uri.file(path.join(current!.repository.root, file)));
     return [...vscode.workspace.textDocuments, ...vscode.workspace.notebookDocuments].some(
-      (document) => document.isDirty && document.uri.fsPath.toLowerCase() === target,
+      (document) => document.isDirty && keyOf(document.uri) === target,
     );
   }
 
@@ -940,7 +941,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         if (folder.uri.scheme !== 'file' || !context.storageUri) continue;
         const repository = await findRepository(folder.uri.fsPath);
         if (!repository) continue;
-        const name = createHash('sha256').update(repository.root).digest('hex').slice(0, 16);
+        const name = createHash('sha256').update(repository.realRoot).digest('hex').slice(0, 16);
         const store = new Store(path.join(context.storageUri.fsPath, `review-${name}.json`));
         const { state, damagedCopy } = await store.load();
         if (damagedCopy) {
@@ -955,7 +956,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         context.subscriptions.push(
           { dispose: session.onChange(render) },
           vscode.workspace.onDidSaveTextDocument(({ uri }) => {
-            if (uri.fsPath.toLowerCase() === vscode.Uri.file(rules.file).fsPath.toLowerCase()) void session.refresh();
+            if (keyOf(uri) === keyOf(vscode.Uri.file(rules.file))) void session.refresh();
             else if (isCategoryFile(uri)) void session.sortAgain();
           }),
           ...watch(session),
@@ -1173,6 +1174,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 }
 
 /** Refreshes the list when files or commits change. */
+/** To tell whether two addresses are of the same file. */
+function keyOf(uri: vscode.Uri): string {
+  return pathKey(uri.fsPath, process.platform);
+}
+
 function watch(session: ReviewSession): vscode.Disposable[] {
   let timer: NodeJS.Timeout | undefined;
   const refresh = () => {
@@ -1183,13 +1189,13 @@ function watch(session: ReviewSession): vscode.Disposable[] {
     }, REFRESH_DELAY);
   };
   const { root, gitDir } = session.repository;
-  const inGitDir = path.join(root, '.git') + path.sep;
+  const inGitDir = keyOf(vscode.Uri.file(path.join(root, '.git'))) + path.sep;
   const files = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), '**/*'));
   const commits = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,logs/HEAD}'),
   );
   const onFile = (uri: vscode.Uri) => {
-    if (!uri.fsPath.toLowerCase().startsWith(inGitDir.toLowerCase())) refresh();
+    if (!keyOf(uri).startsWith(inGitDir)) refresh();
   };
   return [
     files, commits,

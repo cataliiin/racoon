@@ -37,7 +37,7 @@ Then run **Developer: Reload Window** from the Command Palette.
 
 In short: read each block, press `Alt+A` if it is fine or `Alt+C` if it is not, then `Alt+M` to get one message for the agent. Repeat with what the agent changes.
 
-> On macOS, use `Ctrl+Option` in place of `Alt`.
+> On macOS, use `Ctrl+Option` in place of `Alt`. Buttons show it as `⌃⌥`: `⌃⌥A` is `Ctrl+Option+A`.
 
 ### 1. Open the changes
 
@@ -139,7 +139,7 @@ Switch between them with **Review in the Editor** and **Review in the Racoon Pan
 
 ## Shortcuts
 
-They work in the panel and in the editor, even while you type.
+They work in the panel and in the editor, even while you type. On macOS, buttons use the usual symbols: `⌃` Control, `⌥` Option, `⇧` Shift, `⌘` Command, `⏎` Return.
 
 **Moving around**
 
@@ -223,7 +223,7 @@ Its text or its place changed, or Racoon could not tell identical blocks apart. 
 Another program may be keeping it for itself, or it is over 20 MB. Racoon still lists it, so that you know it changed. In very long files the panel shows the first 20,000 lines; open the file in the editor for the rest.
 
 **Racoon does not start.**
-It runs Git in your project, so the workspace has to be trusted. Virtual workspaces are not supported. In a window with several folders, it uses the first one with a Git repository.
+It needs Git: `git --version` in a terminal has to answer. On a new Mac, that command also offers to install it. Racoon runs Git in your project, so the workspace has to be trusted. Virtual workspaces are not supported. In a window with several folders, it uses the first one with a Git repository.
 
 ## More documentation
 
