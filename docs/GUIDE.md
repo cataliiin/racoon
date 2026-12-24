@@ -81,19 +81,20 @@ While a file still has something to review, its Ok blocks are folded; click one 
 
 #### Markdown
 
-Markdown files have one more view, **Preview**: headings, lists, tables and code the way readers will see them. What was removed is red, what was added is green, and changed words are marked. Blocks, comments and Ok work as before.
+Markdown files are shown formatted, with headings, lists, tables and code the way readers will see them. This works in all four views: **Changes** marks what was removed and added, **Side by side** puts the two versions next to each other, and **New** and **Old** show one of them. Blocks, comments and Ok work as before.
 
-- Some changes do not show in formatted text, such as a paragraph split over other lines. The card then says how many lines are concerned, and **Changes** has the details.
+Untick **Preview** at the top, or press `Alt+I`, to see the source instead. Racoon remembers your choice, and other files are not affected.
+
+- Some changes do not show in formatted text, such as a paragraph split over other lines. The card then says how many lines are concerned; untick **Preview** to see them.
 - A changed link or image shows its address. For the others, hold the mouse over them. Links do not open from here and images are not loaded.
-- Racoon remembers **Preview** apart from the other views, so other files keep the view you chose for code.
 
 #### CSV
 
-CSV and TSV files also have a **Preview**: the rows of the block as a table, with the line of each row on the left and the names of the columns on top, wherever the block is in the file.
+CSV and TSV files have **Preview** too: the rows of the block as a table, with the line of each row on the left and the names of the columns on top, wherever the block is in the file.
 
-- In a changed row only the changed cells are marked, the old value before the new one: `10 → 12`.
+- In a changed row only the changed cells are marked. **Changes** shows the old value before the new one: `10 → 12`.
 - An added or deleted column is marked as a column, so its rows do not all look changed. A renamed column shows both names.
-- What a table does not show, such as other quotes or another separator, is counted under it, and **Changes** has the details.
+- What a table does not show, such as other quotes or another separator, is counted under it; untick **Preview** to see it.
 - The first row gives the names only when none of its cells is a number.
 - When a quote in the file never ends, there is no **Preview**, because nobody can tell where the cells are.
 
@@ -262,6 +263,7 @@ They work in the panel and in the editor, even while you type.
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
 | `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
+| `Alt+I` | `Ctrl+Option+I` | In the panel, turn **Preview** on or off |
 | `Alt+M` | `Ctrl+Option+M` | Review and Send |
 | `Alt+B` | `Ctrl+Option+B` | Show or hide blocks in editors |
 
@@ -305,7 +307,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
-| `racoon.previewMarkdown` | off | Show Markdown files as formatted text and CSV files as tables in the panel |
+| `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel, in every view | `true` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

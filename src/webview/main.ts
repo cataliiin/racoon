@@ -541,9 +541,9 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
   if (state?.file?.whole && state.file.media) card.append(preview(state.file));
-  if (block.preview && state?.preview) card.append(blockPreview(block));
+  if (block.preview && state?.preview) card.append(blockPreview(block, state.view));
   else if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
-  if (block.cell) card.append(...cellParts(block.id, block.cell, currentView(state!)));
+  if (block.cell) card.append(...cellParts(block.id, block.cell, state!.view));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
       h('details', {}, h('summary', {}, 'The code before your edit'),
@@ -606,15 +606,11 @@ function blockCard(block: BlockView, position: string): HTMLElement {
 
 // --- How the code is shown ---
 
-/** Files that can be shown formatted have one more way. */
-type View = CodeView | 'preview';
-
-const VIEWS: Record<View, readonly [label: string, title: string]> = {
+const VIEWS: Record<CodeView, readonly [label: string, title: string]> = {
   changes: ['Changes', 'Deleted and added lines, one below the other'],
   sideBySide: ['Side by side', 'The old code on the left, the new code on the right'],
   new: ['New', 'Only the code as it is after the change'],
   old: ['Old', 'Only the code as it was before the change'],
-  preview: ['Preview', 'The text or the table the way it is meant to be seen, with the changes marked'],
 };
 
 function preview(file: FileView): HTMLElement {
@@ -626,50 +622,51 @@ function hasViews({ blocks, media }: FileView): boolean {
   return (media?.old && media.new) || blocks.some((block) => block.lines.length > 0);
 }
 
-function viewsOf(file: FileView | null): readonly View[] {
-  return file?.blocks.some((block) => block.preview) ? [...CODE_VIEWS, 'preview'] : CODE_VIEWS;
+/** Text and tables can be shown the way they are meant to be seen, in every view. */
+function hasPreview(file: FileView): boolean {
+  return file.blocks.some((block) => block.preview);
 }
 
-function currentView({ file, view, preview }: PanelState): View {
-  return preview && viewsOf(file).includes('preview') ? 'preview' : view;
+function followingView(view: CodeView): CodeView {
+  return CODE_VIEWS[(CODE_VIEWS.indexOf(view) + 1) % CODE_VIEWS.length]!;
 }
 
-function followingView(current: PanelState): View {
-  const views = viewsOf(current.file);
-  return views[(views.indexOf(currentView(current)) + 1) % views.length]!;
-}
-
-function setView(view: View): void {
-  if (!state || currentView(state) === view) return;
-  // The code being read stays where it is, even when the blocks above change their height.
+function show(view: CodeView, preview: boolean): void {
+  if (!state || (state.view === view && state.preview === preview)) return;
+  // What is being read stays where it is, even when the blocks above change their height.
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
   const seen = [...app.querySelectorAll<HTMLElement>('[data-block]')].find((card) => card.getBoundingClientRect().bottom > top + 40);
   const place = seen?.getBoundingClientRect().top ?? 0;
-  const wasPreview = currentView(state) === 'preview';
-  const code = view === 'preview' ? state.view : view;
-  if (code !== state.view) post({ type: 'view', view: code });
-  // Code in other files does not decide how this kind is shown.
-  const preview = view === 'preview' || (state.preview && !wasPreview);
+  if (view !== state.view) post({ type: 'view', view });
   if (preview !== state.preview) post({ type: 'preview', on: preview });
-  state = { ...state, view: code, preview };
+  state = { ...state, view, preview };
   rendered = visible(state);
   render();
   const card = cardOf(seen?.dataset['block'] ?? null);
   if (card) window.scrollBy(0, card.getBoundingClientRect().top - place);
 }
 
-function viewSelector(page: PanelState): HTMLElement {
-  const current = currentView(page);
-  const next = followingView(page);
+function viewSelector({ view: current, preview }: PanelState): HTMLElement {
+  const next = followingView(current);
   return h('div', { class: 'views', attributes: { role: 'group', 'aria-label': 'How to show the code' } },
-    ...viewsOf(page.file).map((view) => button(VIEWS[view][0], () => setView(view), {
+    ...CODE_VIEWS.map((view) => button(VIEWS[view][0], () => show(view, preview), {
       key: `view:${view}`, class: 'view', pressed: view === current,
       title: withKey(VIEWS[view][1], view === next ? hints.view : undefined),
     })),
     // Takes the place of the others when there is no room for them.
-    button(`${VIEWS[current][0]} ⇄`, () => setView(next), {
+    button(`${VIEWS[current][0]} ⇄`, () => show(next, preview), {
       key: 'next-view', class: 'view compact', title: withKey(`Show: ${VIEWS[next][0]}`, hints.view),
     }));
+}
+
+/** A box to tick, next to the views it applies to. */
+function previewSwitch({ view, preview }: PanelState): HTMLElement {
+  const element = button('Preview', () => show(view, !preview), {
+    key: 'preview', class: 'tool check', title: withKey('Formatted text and tables instead of the source, in every view', hints.preview),
+  });
+  element.setAttribute('role', 'checkbox');
+  element.setAttribute('aria-checked', String(preview));
+  return element;
 }
 
 // --- Page ---
@@ -705,6 +702,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       h('div', { class: 'titles' },
         file && h('h1', { title: file.path }, file.path.slice(slash + 1)),
         where && h('p', { class: 'quiet', title: where }, where)),
+      file && hasPreview(file) && previewSwitch(current),
       file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
         key: 'write-file', shortcut: hints.commentFile, class: 'tool',
@@ -987,7 +985,8 @@ function press(action: KeyAction): void {
     case 'previousFile':
     case 'nextFile': return post({ type: action });
     case 'commentFile': return openFileComment();
-    case 'view': return state?.file && hasViews(state.file) ? setView(followingView(state)) : undefined;
+    case 'view': return state?.file && hasViews(state.file) ? show(followingView(state.view), state.preview) : undefined;
+    case 'preview': return state?.file && hasPreview(state.file) ? show(state.view, !state.preview) : undefined;
     case 'recap':
       if ((state?.drafts ?? 0) > 0) post({ type: 'recap' });
       return;

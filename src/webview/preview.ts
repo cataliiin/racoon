@@ -1,4 +1,6 @@
 import type { ShownPart, TextPart } from '../core/markdown.ts';
+import type { CodeView } from '../shared/codeView.ts';
+import { documentPairs, documentSide, type Gap, type Side, tableSide } from '../shared/previewSides.ts';
 import type { BlockView } from '../shared/protocol.ts';
 import { codeText } from './code.ts';
 import { h } from './dom.ts';
@@ -42,11 +44,21 @@ function spoken(element: HTMLElement, change: ShownPart['change']): HTMLElement 
   return element;
 }
 
-function documentView(parts: readonly ShownPart[]): HTMLElement[] {
+function documentView(parts: readonly (ShownPart | Gap)[]): HTMLElement[] {
   const children: HTMLElement[] = [];
   let group: ShownPart['kind'] | null = null;
   let last: ShownPart | undefined;
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
+    if (part.kind === 'gap') {
+      const next = parts[index + 1];
+      const isInside = group !== null && next?.kind === group && !next.first;
+      const box = isInside ? children.at(-1)! : null;
+      const row = box?.querySelector('tbody');
+      if (row) row.append(h('tr', {}, h('td', { class: 'gap', attributes: { colspan: '1000' } }, part.text)));
+      else if (box) box.append(h('div', { class: 'gap' }, part.text));
+      else children.push(h('div', { class: 'gap' }, part.text));
+      continue;
+    }
     const grouped = part.kind === 'row' || part.kind === 'code' || part.kind === 'html';
     if (!grouped) {
       children.push(spoken(partView(part, false), part.change));
@@ -66,17 +78,38 @@ function documentView(parts: readonly ShownPart[]): HTMLElement[] {
   return children;
 }
 
-/** The text of a block the way its readers will see it. */
-export function blockPreview({ id, title, preview, added, removed }: BlockView): HTMLElement {
-  const { hidden } = preview!;
-  const pieces = 'rows' in preview! ? preview.rows : preview!.parts;
-  const alone = pieces.every(({ change }) => change === pieces[0]!.change);
-  const children = 'rows' in preview! ? [tableView(preview)] : documentView(preview!.parts);
-  const lines = hidden === 1 ? '1 changed line makes' : `${hidden} changed lines make`;
-  return h('div', {
-    class: `prose scroll${alone ? ' single' : ''}`, key: `diff:${id}`,
-    attributes: { tabindex: '0', role: 'region', 'aria-label': `Preview: ${title}` },
-  },
-    ...children,
-    hidden > 0 && h('p', { class: 'unseen' }, `${lines} no difference here. ${added + removed > 0 ? 'See Changes for the source.' : ''}`));
+const PLURAL = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
+
+/** The text of a block the way its readers will see it, in any of the views. */
+export function blockPreview({ id, title, preview, added, removed }: BlockView, view: CodeView): HTMLElement {
+  const change = preview!;
+  const pieces = 'rows' in change ? change.rows : change.parts;
+  const has = (kind: ShownPart['change']) => pieces.some((piece) => piece.change === kind);
+  const alone = pieces.every((piece) => piece.change === pieces[0]!.change);
+  const key = `diff:${id}`;
+  const box = (label: string, name: string, ...children: (HTMLElement | false)[]) => h('div', {
+    class: `prose scroll ${name}`.trim(), key, attributes: { tabindex: '0', role: 'region', 'aria-label': `${label}: ${title}` },
+  }, ...children, change.hidden > 0 && h('p', { class: 'unseen' },
+    `${PLURAL(change.hidden, 'changed line makes', 'changed lines make')} no difference here. ${added + removed > 0 ? 'Turn off Preview to see the source.' : ''}`));
+  const missing = (side: Side, count: number) => count > 0 && h('p', { class: 'unseen' },
+    `${PLURAL(count, 'column was', 'columns were')} ${side === 'new' ? 'deleted' : 'added later'}.`);
+
+  if ((view === 'new' && pieces.length > 0 && pieces.every((piece) => piece.change === 'removed')) ||
+      (view === 'old' && pieces.length > 0 && pieces.every((piece) => piece.change === 'added'))) {
+    return h('p', { class: 'note' }, view === 'new' ? 'This was deleted.' : 'This is new. There was nothing here before.');
+  }
+  // With one version only there is nothing to put next to it.
+  if (view === 'changes' || (view === 'sideBySide' && alone && !has('same') && !pieces.some((piece) => piece.change === 'changed'))) {
+    return box('Preview', alone ? 'single' : '', ...('rows' in change ? [tableView(change)] : documentView(change.parts)));
+  }
+  if (view !== 'sideBySide') {
+    const name = `${view === 'new' ? 'New' : 'Old'} text`;
+    if (!('rows' in change)) return box(name, 'single one-side', ...documentView(documentSide(change.parts, view)));
+    const side = tableSide(change, view, false);
+    return box(name, 'single one-side', tableView(side), missing(view, side.missing));
+  }
+  const half = (side: Side, children: HTMLElement[]) => h('div', { class: `half ${side}${children.length === 0 ? ' missing' : ''}` }, ...children);
+  return box('Old and new text', 'pairs', ...('rows' in change
+    ? (['old', 'new'] as const).map((side) => half(side, [tableView(tableSide(change, side, true))]))
+    : documentPairs(change.parts).flatMap((pair) => [half('old', documentView(pair.old)), half('new', documentView(pair.new))])));
 }

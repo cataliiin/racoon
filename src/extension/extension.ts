@@ -898,6 +898,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.write.elsewhere', () => edits.showElsewhere()),
     command('racoon.block.open', () => panel.press('open')),
     command(SHORTCUTS.view, () => panel.press('view')),
+    command(SHORTCUTS.preview, () => panel.press('preview')),
     command('racoon.block.compare', onBlock(async (block, session) => {
       if (session.findFile(block.path)?.status === 'added') {
         void vscode.window.setStatusBarMessage('This file is new; there is no old version.', 4000);

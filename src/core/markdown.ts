@@ -38,6 +38,8 @@ export interface ShownPart extends DocPart {
   readonly change: 'same' | 'added' | 'removed';
   /** Only the number of the item is another one. */
   readonly renumbered?: boolean;
+  /** The number or box it had before. */
+  readonly oldMarker?: string;
 }
 
 export interface DocumentChange {
@@ -287,7 +289,7 @@ export function documentChange(before: Document, after: Document, lines: readonl
       flush();
       const renumbered = from.marker !== to.marker;
       if (renumbered) visible.add(from).add(to);
-      parts.push({ ...strip(to), change: 'same', ...(renumbered && { renumbered }) });
+      parts.push({ ...strip(to), change: 'same', ...(renumbered && { renumbered, oldMarker: from.marker }) });
     } else if (from) removed.push(from);
     else added.push(to!);
   }

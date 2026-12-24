@@ -165,7 +165,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     }
   },
 
-  'Markdown files have a preview, remembered apart from the view of code': async () => {
+  'Markdown files have a preview in every view, remembered apart from it': async () => {
     const settings = () => vscode.workspace.getConfiguration('racoon');
     const notes = path.join(root, 'notes.md');
     writeFileSync(notes, '# Notes\n');
@@ -174,12 +174,15 @@ const tests: Record<string, () => Promise<string | void>> = {
       await api.panel.open('notes.md');
       await settings().update('codeView', 'old', vscode.ConfigurationTarget.Global);
       await new Promise((resolve) => setTimeout(resolve, 500));
-      await vscode.commands.executeCommand('racoon.nextView');
-      await until(() => settings().get('previewMarkdown') === true, 'the preview is on');
-      assert.equal(settings().get('codeView'), 'old');
-      await vscode.commands.executeCommand('racoon.nextView');
+      assert.equal(settings().get('previewMarkdown'), true, 'on from the start');
+      await vscode.commands.executeCommand('racoon.togglePreview');
       await until(() => settings().get('previewMarkdown') === false, 'the preview is off');
-      await until(() => settings().get('codeView') === 'changes', 'the first view comes after it');
+      assert.equal(settings().get('codeView'), 'old');
+      await vscode.commands.executeCommand('racoon.togglePreview');
+      await until(() => settings().get('previewMarkdown') === true, 'the preview is on');
+      await vscode.commands.executeCommand('racoon.nextView');
+      await until(() => settings().get('codeView') === 'changes', 'the view changes on its own');
+      assert.equal(settings().get('previewMarkdown'), true);
     } finally {
       rmSync(notes);
       for (const name of ['codeView', 'previewMarkdown']) await settings().update(name, undefined, vscode.ConfigurationTarget.Global);

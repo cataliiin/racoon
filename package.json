@@ -372,6 +372,11 @@
         "command": "racoon.nextView",
         "title": "Show Code Another Way in the Panel",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.togglePreview",
+        "title": "Toggle Preview in the Panel",
+        "category": "Racoon"
       }
     ],
     "menus": {
@@ -710,6 +715,10 @@
         {
           "command": "racoon.nextView",
           "when": "activeWebviewPanelId == racoon.review"
+        },
+        {
+          "command": "racoon.togglePreview",
+          "when": "activeWebviewPanelId == racoon.review"
         }
       ],
       "editor/title": [
@@ -1011,6 +1020,12 @@
         "key": "alt+l",
         "mac": "ctrl+alt+l",
         "when": "config.racoon.shortcuts.enabled && racoon.panelFocused"
+      },
+      {
+        "command": "racoon.togglePreview",
+        "key": "alt+i",
+        "mac": "ctrl+alt+i",
+        "when": "config.racoon.shortcuts.enabled && racoon.panelFocused"
       }
     ],
     "submenus": [
@@ -1102,8 +1117,8 @@
         "racoon.previewMarkdown": {
           "order": 6,
           "type": "boolean",
-          "default": false,
-          "description": "Show Markdown files as formatted text and CSV files as tables in the Racoon panel, with the changes marked. The Preview button at the top of the panel changes it too."
+          "default": true,
+          "description": "Show Markdown files as formatted text and CSV files as tables in the Racoon panel, whichever way the changes are shown. The Preview box at the top of the panel changes it too."
         },
         "racoon.shortcuts.showHints": {
           "order": 7,

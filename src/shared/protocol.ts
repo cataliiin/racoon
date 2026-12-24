@@ -138,7 +138,7 @@ export interface PanelState {
   readonly withOk: boolean;
   /** How the code of the blocks is shown. */
   readonly view: CodeView;
-  /** Files with a preview show that instead. */
+  /** Files that can be formatted are, in every view. */
   readonly preview: boolean;
   readonly file: FileView | null;
 }

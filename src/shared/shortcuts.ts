@@ -19,6 +19,7 @@ export const SHORTCUTS = {
   send: 'racoon.send',
   marks: 'racoon.toggleMarks',
   view: 'racoon.nextView',
+  preview: 'racoon.togglePreview',
 } as const;
 
 export type KeyAction = keyof typeof SHORTCUTS;

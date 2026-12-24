@@ -1,4 +1,5 @@
 import type { TableCell, TableChange } from '../core/csv.ts';
+import type { TableSide } from '../shared/previewSides.ts';
 import { codeText } from './code.ts';
 import { h } from './dom.ts';
 
@@ -15,9 +16,16 @@ function cellView(tag: 'th' | 'td', { text, change, was }: TableCell): HTMLEleme
     h('ins', {}, spoken('Now: '), ...valueOf(text)));
 }
 
-export function tableView({ head, rows }: TableChange): HTMLElement {
+/** Both versions in one, or one of them alone. */
+export function tableView({ head, rows }: TableChange | TableSide): HTMLElement {
   return h('table', { class: 'values' },
     head && h('thead', {}, h('tr', {}, h('td', { class: 'quiet row-line' }), ...head.map((cell) => cellView('th', cell)))),
-    h('tbody', {}, ...rows.map(({ change, line, cells }) => h('tr', { class: change === 'added' || change === 'removed' ? change : '' },
-      h('td', { class: 'quiet row-line', title: `Line ${line}` }, spoken(SPOKEN[change]), String(line)), ...cells.map((cell) => cellView('td', cell))))));
+    h('tbody', {}, ...rows.map((row) => {
+      // Keeps the rows of the two versions next to each other.
+      if (row === null) return h('tr', { class: 'missing' }, h('td', { attributes: { colspan: '1000' } }, '\u00a0'));
+      if ('kind' in row) return h('tr', {}, h('td', { class: 'gap', attributes: { colspan: '1000' } }, row.text));
+      const { change, line, cells } = row;
+      return h('tr', { class: change === 'added' || change === 'removed' ? change : '' },
+        h('td', { class: 'quiet row-line', title: `Line ${line}` }, spoken(SPOKEN[change]), String(line)), ...cells.map((cell) => cellView('td', cell)));
+    })));
 }

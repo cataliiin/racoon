@@ -29,7 +29,7 @@ function preferredView(): CodeView {
 }
 
 function prefersPreview(): boolean {
-  return vscode.workspace.getConfiguration('racoon').get('previewMarkdown') === true;
+  return vscode.workspace.getConfiguration('racoon').get('previewMarkdown') !== false;
 }
 
 /** The page where one file is read, block after block. */

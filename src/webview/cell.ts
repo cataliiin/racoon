@@ -1,8 +1,7 @@
 import type { CellChange, ShownOutput, Versions } from '../core/notebook.ts';
+import type { CodeView } from '../shared/codeView.ts';
 import { codeText } from './code.ts';
 import { h } from './dom.ts';
-
-type View = 'changes' | 'sideBySide' | 'new' | 'old' | 'preview';
 
 /** What the user folded or unfolded, to be kept when the card is made again. */
 const folds = new Map<string, boolean>();
@@ -17,7 +16,7 @@ function outputView({ name, text, image, isCut }: ShownOutput): HTMLElement {
     isCut && h('p', { class: 'quiet' }, text === '' ? 'This kind of output cannot be shown here.' : 'Only the start is shown.'));
 }
 
-function section<T>(key: string, title: string, versions: Versions<T>, view: View, show: (value: T) => HTMLElement[], note: string): HTMLElement {
+function section<T>(key: string, title: string, versions: Versions<T>, view: CodeView, show: (value: T) => HTMLElement[], note: string): HTMLElement {
   const { change, old, new: now } = versions;
   const both = old !== null && now !== null;
   const sides = (['old', 'new'] as const).filter((side) => versions[side] !== null &&
@@ -34,7 +33,7 @@ function section<T>(key: string, title: string, versions: Versions<T>, view: Vie
 }
 
 /** What belongs to a cell besides its code or text. */
-export function cellParts(id: string, { outputs, settings }: CellChange, view: View): HTMLElement[] {
+export function cellParts(id: string, { outputs, settings }: CellChange, view: CodeView): HTMLElement[] {
   const parts: HTMLElement[] = [];
   if (outputs) {
     const { unseen, change } = outputs;

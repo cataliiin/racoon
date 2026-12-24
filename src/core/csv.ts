@@ -23,6 +23,8 @@ export interface TableRow {
   readonly change: CellChange;
   /** In the new file, or in the old one when it was removed. */
   readonly line: number;
+  /** In the old file, when both have the row. */
+  readonly oldLine?: number;
   readonly cells: readonly TableCell[];
 }
 
@@ -199,7 +201,7 @@ export function tableChange(before: Table | null, after: Table | null, lines: re
     const cells = cellsOf(from?.cells ?? null, to?.cells ?? null);
     const change = !from ? 'added' : !to ? 'removed' : cells.some((cell) => cell.change === 'changed') ? 'changed' : 'same';
     if (change !== 'same' || isMarked(cells)) for (const record of [from, to]) if (record) visible.add(record);
-    rows.push({ change, line: (to ?? from)!.start, cells });
+    rows.push({ change, line: (to ?? from)!.start, ...(from && to && { oldLine: from.start }), cells });
   };
   const keyOf = (side: 'old' | 'now') => ({ cells }: TableRecord) => JSON.stringify(shared.map((column) => cells[column[side]!] ?? ''));
   const body = (records: readonly TableRecord[], header: TableRecord | null) => records.filter((record) => record !== header);

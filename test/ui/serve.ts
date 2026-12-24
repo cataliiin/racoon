@@ -102,7 +102,7 @@ const highlighter = new Highlighter();
 await session.refresh();
 let shown: string | null = null;
 let view: CodeView = 'changes';
-let preview = false;
+let preview = true;
 
 async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPanel[]> {
   let focus: string | undefined;
