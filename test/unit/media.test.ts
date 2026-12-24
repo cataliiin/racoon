@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { hasAacSound, lengthText, mediaType } from '../../src/core/media.ts';
 
 test('sound, video and images are known by the end of their name', () => {
-  assert.deepEqual(['a/B.MP3', 'x.webm', 'x.png', 'x.ts', 'mp3', 'x.constructor'].map((name) => mediaType(name)?.kind ?? null),
-    ['audio', 'video', 'image', null, null, null]);
+  assert.deepEqual(['a/B.MP3', 'x.webm', 'x.png', 'x.woff2', 'x.ts', 'mp3', 'x.constructor'].map((name) => mediaType(name)?.kind ?? null),
+    ['audio', 'video', 'image', 'font', null, null, null]);
 });
 
 test('lengths are short', () => {

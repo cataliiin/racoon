@@ -3,6 +3,7 @@ import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
 import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
+import { readFont } from '../core/fonts.ts';
 import { hasAacSound, type MediaKind, mediaType } from '../core/media.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
 import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
@@ -24,7 +25,7 @@ export function placeOf(block: Block): string {
     : `${lineRange(block.oldStart, block.oldCount)} of the old version`;
 }
 
-const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', other: 'File' };
+const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', font: 'Font', other: 'File' };
 
 export function titleOf(block: Block): string {
   if (block.kind === 'meta') return MEDIA_TITLES[mediaType(block.path)?.kind ?? 'other'];
@@ -242,7 +243,7 @@ function versionsOf(file: FileChange): FileView['media'] {
   return { kind: media.kind, version: `${file.oldBlob}:${file.newBlob}`, old: file.status !== 'added', new: file.status !== 'deleted' };
 }
 
-const MAX_BYTES: Record<MediaKind, number> = { image: 20_000_000, audio: 50_000_000, video: 50_000_000 };
+const MAX_BYTES: Record<MediaKind, number> = { image: 20_000_000, audio: 50_000_000, video: 50_000_000, font: 20_000_000 };
 
 /** Both versions of a file, ready to be shown by a page that cannot read files. */
 export async function mediaOf(
@@ -259,6 +260,7 @@ export async function mediaOf(
     bytes: content.length,
     url: content.length > limit ? null : `data:${media.type};base64,${content.toString('base64')}`,
     ...(media.type === 'video/mp4' && hasAacSound(content) && { aac: true }),
+    ...(media.kind === 'font' && content.length <= limit && { font: readFont(content) }),
   });
   const [before, after] = await Promise.all([
     versions.old ? readOldFile(root, session.snapshot.base, file.oldPath ?? file.path).catch(() => null) : null,

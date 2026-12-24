@@ -3,14 +3,16 @@ import { lengthText, type MediaKind, mediaType } from '../core/media.ts';
 import type { CodeView } from '../shared/codeView.ts';
 import type { FileView, MediaData, ToPanel } from '../shared/protocol.ts';
 import { button, h } from './dom.ts';
+import { compareFonts, fontSpecimen, type LoadedFont, loadFont } from './fonts.ts';
 
 type Side = 'old' | 'new';
 
 interface Version {
   readonly bytes: number;
   /** Null when it cannot be shown. */
-  readonly element: HTMLImageElement | HTMLMediaElement | null;
+  readonly element: HTMLElement | null;
   readonly controls?: HTMLElement;
+  readonly font?: LoadedFont;
   /** What is wrong, or what is missing. */
   readonly problem: string;
   /** Of what is seen, in pixels; 0 for sound. */
@@ -25,7 +27,7 @@ interface Versions {
   readonly new: Version | null;
   /** Lies over the new image, where it differs from the old one. */
   readonly marks: HTMLElement | null;
-  readonly summary: string;
+  readonly summary: string | HTMLElement;
 }
 
 /** Files already loaded, the last ones used at the end; null while they are on their way. */
@@ -36,7 +38,7 @@ const MAX_PIXELS = 24_000_000;
 
 const keyOf = (path: string, version: string) => `${path}\n${version}`;
 
-const NAMES: Record<MediaKind, string> = { image: 'image', audio: 'sound', video: 'video' };
+const NAMES: Record<MediaKind, string> = { image: 'image', audio: 'sound', video: 'video', font: 'font' };
 
 async function loadImage(image: HTMLImageElement, url: string): Promise<Partial<Version>> {
   image.src = url;
@@ -153,6 +155,14 @@ async function load(data: MediaData | null, kind: MediaKind, key: string, label:
   const { bytes, url, aac = false } = data;
   const nothing = { bytes, element: null, width: 0, height: 0, length: 0 };
   if (url === null) return { ...nothing, problem: `This ${NAMES[kind]} is too large to be shown here.` };
+  if (kind === 'font') {
+    try {
+      const font = await loadFont(url, data.font ?? null);
+      return { ...nothing, font, element: fontSpecimen(font, key), problem: '' };
+    } catch {
+      return { ...nothing, problem: 'This font cannot be shown. The file may be damaged.' };
+    }
+  }
   const element = kind === 'image'
     ? h('img', { attributes: { alt: label, draggable: 'false' } })
     : h(kind, { attributes: { 'aria-label': label } });
@@ -215,7 +225,8 @@ export async function receiveMedia(data: ToPanel & { type: 'media' }): Promise<v
     load(data.old, kind, 'play:old', `Old ${NAMES[kind]}`), load(data.new, kind, 'play:new', `New ${NAMES[kind]}`),
   ]);
   let comparison: Pick<Versions, 'marks' | 'summary'> = { marks: null, summary: '' };
-  if (before?.element && after?.element) {
+  if (before?.font && after?.font) comparison = { marks: null, summary: compareFonts(before.font, after.font) };
+  else if (before?.element && after?.element) {
     comparison = before.element instanceof HTMLImageElement && after.element instanceof HTMLImageElement
       ? compare(before.element, after.element) : { marks: null, summary: comparePlayers(before, after) };
   }
@@ -223,9 +234,11 @@ export async function receiveMedia(data: ToPanel & { type: 'media' }): Promise<v
 }
 
 function figure(version: Version, side: Side, alone: boolean, marks: HTMLElement | null): HTMLElement {
-  const { element, controls, bytes, problem, width, height, length } = version;
-  const facts = [!alone && (side === 'old' ? 'Old' : 'New'), length > 0 && lengthText(length), width > 0 && `${width} × ${height}`, sizeText(bytes)];
-  return h('figure', {},
+  const { element, controls, bytes, problem, width, height, length, font } = version;
+  const about = font?.facts;
+  const facts = [!alone && (side === 'old' ? 'Old' : 'New'), about?.name, about?.version && `version ${about.version}`,
+    about && `${about.glyphs} glyphs`, length > 0 && lengthText(length), width > 0 && `${width} × ${height}`, sizeText(bytes)];
+  return h('figure', { class: font ? 'font' : '' },
     h('figcaption', { class: 'quiet' }, facts.filter(Boolean).join(' · ')),
     element instanceof HTMLImageElement ? h('div', { class: 'picture' }, element, marks) : element,
     controls,
@@ -247,12 +260,17 @@ export function mediaPreview(file: FileView, view: CodeView, ask: (path: string,
   }
   loaded.delete(key);
   loaded.set(key, ready);
-  for (const other of loaded.keys()) if (loaded.size > KEPT) loaded.delete(other);
+  for (const [other, versions] of loaded) {
+    if (loaded.size <= KEPT) break;
+    versions?.old?.font?.release();
+    versions?.new?.font?.release();
+    loaded.delete(other);
+  }
   const both = old && fresh;
   const sides = (['old', 'new'] as const).filter((side) => ready[side] && (!both || (view !== 'old' && view !== 'new') || view === side));
   const compared = view === 'changes' && sides.length === 2;
   return h('div', { class: 'pictures' },
     sides.length === 0 && h('p', { class: 'quiet' }, `This ${NAMES[kind]} cannot be shown. The file may have changed.`),
     ...sides.map((side) => figure(ready[side]!, side, !both, side === 'new' && compared ? ready.marks : null)),
-    compared && ready.summary && h('p', { class: 'quiet summary' }, ready.summary));
+    compared && (typeof ready.summary === 'string' ? ready.summary && h('p', { class: 'quiet summary' }, ready.summary) : ready.summary));
 }

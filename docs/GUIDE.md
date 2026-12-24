@@ -103,6 +103,12 @@ Sound and video files have players on their card, with the length, the size of t
 
 VS Code cannot play every format. It knows MP3, WAV, FLAC, OGG with Vorbis, MP4 with H.264, and WebM with VP8 and Vorbis. It does not know VP9, AV1, H.265, Opus or AAC, so MP4 videos with AAC sound play in silence; the card then says so. For what does not play, use another player. Files over 50 MB are not loaded.
 
+#### Fonts
+
+The card of a TTF, OTF, WOFF or WOFF2 font shows a few lines written with it, its name, version and number of glyphs, and a list of all its characters. Letters the font does not have are faded and underlined with dots.
+
+With two versions, **Changes** also lists the removed characters, the added ones, and those that are drawn differently, old next to new. The spacing between certain pairs of letters and other finer rules are not compared.
+
 ### In the editor
 
 ![A block highlighted in the editor, with its actions above](images/editor.png)

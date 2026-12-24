@@ -1,5 +1,5 @@
 import type { DocumentChange } from '../core/markdown.ts';
-import type { MediaKind } from '../core/media.ts';
+import type { FontFacts, MediaKind } from '../core/media.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
@@ -96,7 +96,7 @@ export interface FileView {
   readonly canComment: boolean;
   /** It changed as a whole, so its only block stands for the file. */
   readonly whole: boolean;
-  /** For images, sound and video: which versions there are. Their content is asked for apart. */
+  /** For images, sound, video and fonts: which versions there are. Their content is asked for apart. */
   readonly media: { readonly kind: MediaKind; readonly version: string; readonly old: boolean; readonly new: boolean } | null;
   /** Comments whose block could not be found again. */
   readonly loose: readonly ThreadView[];
@@ -108,6 +108,8 @@ export interface MediaData {
   readonly url: string | null;
   /** The sound of a video is in AAC, which not every player knows. */
   readonly aac?: boolean;
+  /** For fonts; null when only the page may be able to read it. */
+  readonly font?: FontFacts | null;
 }
 
 interface HintsMessage { readonly type: 'hints'; readonly hints: Hints }
