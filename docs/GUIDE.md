@@ -216,8 +216,12 @@ Whichever you start from, your version replaces the code that is in the file now
 
 Your version can reach beyond the block, for example to add an import:
 
-- **In the panel,** **↑ Extend** and **↓ Extend** bring in up to 10 more lines at a time.
+- **In the panel,** **Extend** opens a list of how far to go, above or below.
 - **In the editor,** change anything in the file. Above the block you see, for example, **+2 changes elsewhere**; click it to go through them.
+
+The list depends on where you are: the start or the end of the function you are in, the function next to it, 10 lines, or the start or the end of the file. A function with more than 40 lines left comes in parts, for example **Part of loadBill()**, 40 of 120 lines.
+
+**Collapse** leaves only the block in the panel's editor. What you changed around it is kept and still goes to the agent; **+2 changes elsewhere** brings those lines back.
 
 Changed lines are marked orange. The agent gets only the lines you changed, as a separate change to the same file. For changes in other files, use a comment.
 

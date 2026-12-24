@@ -1,6 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
+import { fileParts } from '../core/extend.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
   import { isTable, readTable, type Table, tableChange } from '../core/csv.ts';
 import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
@@ -262,7 +263,7 @@ export async function linesAround(session: ReviewSession, block: Block, above: n
   if (lines.slice(start, end).join('\n') !== code.join('\n')) return null;
   return {
     above: lines.slice(Math.max(0, start - above), start), below: lines.slice(end, end + below),
-    first: start + 1, total: lines.length, version: block.newBlob,
+    first: start + 1, total: lines.length, parts: fileParts(block.path, lines), version: block.newBlob,
   };
 }
 

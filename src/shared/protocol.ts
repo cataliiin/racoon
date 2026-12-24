@@ -3,6 +3,7 @@ import type { CellChange } from '../core/notebook.ts';
 import type { DocumentChange } from '../core/markdown.ts';
 import type { ArchivedFile } from '../core/archives.ts';
 import type { FontFacts, MediaKind } from '../core/media.ts';
+import type { FilePart } from '../core/extend.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
@@ -60,6 +61,8 @@ export interface Around {
   /** Where the block starts, and how many lines the file has. */
   readonly first: number;
   readonly total: number;
+  /** The functions and sections of the file, to offer places to stop at. */
+  readonly parts: readonly FilePart[];
   readonly version: string;
 }
 

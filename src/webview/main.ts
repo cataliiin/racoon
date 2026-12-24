@@ -345,7 +345,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
   if (editor) {
     parts.unshift(
       h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message'),
-        h('span', { class: 'space' }), editor.from, editor.more.above),
+        h('span', { class: 'space' }), editor.from, editor.tools),
       editor.dom,
       h('div', { class: 'row' },
         button('Done', () => finishCode(block, entry), {
@@ -360,8 +360,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
         h('span', { class: 'space' }),
         button('Continue in VS Code editor', () => continueCode(block, entry), {
           key: `full:${block.id}`, shortcut: hints.open, class: 'link', title: 'For suggestions and errors from the language support',
-        }),
-        editor.more.below),
+        })),
     );
   } else if (draft?.code) {
     const onlyAround = draft.outside.length > 0 && draft.code.length > 0 &&

@@ -2,11 +2,12 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, closeCompletion, co
 import { defaultKeymap, history, historyKeymap, indentWithTab, invertedEffects, isolateHistory } from '@codemirror/commands';
 import { bracketMatching, indentService, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
 import {
   Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap,
   lineNumbers, rectangularSelection,
 } from '@codemirror/view';
+import { extendChoices, type FilePart } from '../core/extend.ts';
 import {
   type OutsideChange, placesElsewhere, readWritten, replaceBlock, type Region, shiftRegion, widerRange, withChanges, type Written,
 } from '../core/proposal.ts';
@@ -15,8 +16,6 @@ import { bringIntoView, button, h } from './dom.ts';
 
 const SAVE_DELAY = 300;
 const COLOR_DELAY = 60;
-/** Lines that one click brings into the editor. */
-const MORE = 10;
 const nonce = (document.currentScript as HTMLScriptElement | null)?.nonce ?? '';
 
 type Lines = readonly (readonly (readonly [string, string])[])[];
@@ -105,7 +104,7 @@ const surroundings = EditorView.decorations.compute([zoneField, 'doc'], (state) 
 });
 
 const theme = EditorView.theme({
-  '&': { color: 'var(--vscode-editor-foreground)', backgroundColor: 'var(--vscode-editor-background)', maxHeight: 'calc(60vh + var(--room, 0px))' },
+  '&': { color: 'var(--vscode-editor-foreground)', backgroundColor: 'var(--vscode-editor-background)', maxHeight: 'min(60vh + var(--room, 0px), 75vh)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { font: 'var(--vscode-editor-font-size, 13px) / 1.5 var(--vscode-editor-font-family, monospace)' },
   '.cm-gutters': {
@@ -195,8 +194,16 @@ let editors = 0;
 export class CodeEditor {
   readonly dom: HTMLElement;
   readonly #view: EditorView;
-  /** Buttons that bring in more lines; the page puts them next to the others. */
-  readonly more: Readonly<Record<'above' | 'below', HTMLButtonElement>>;
+  /** Brings in more lines and takes them away; the page puts them next to the others. */
+  readonly tools: HTMLElement;
+  readonly #extend: HTMLButtonElement;
+  readonly #collapse: HTMLButtonElement;
+  readonly #elsewhere: HTMLButtonElement;
+  readonly #menu = h('div', { class: 'choices', attributes: { role: 'menu', 'aria-label': 'Extend to' } });
+  readonly #history = new Compartment();
+  /** Something was changed in the lines around, even if it was undone since. */
+  #changedAround = false;
+  #parts: readonly FilePart[] = [];
   /** Buttons that start again from one of the two versions; null when there is only one. */
   readonly from: HTMLElement | null;
   /** Changes farther away in the file, not in sight here. */
@@ -231,7 +238,7 @@ export class CodeEditor {
           region: { start: 0, end: code.length }, original, above: 0, count: original.length, top: options.firstLine,
         })),
         surroundings, undoRegion,
-        highlightSpecialChars(), history(), drawSelection(), rectangularSelection(),
+        highlightSpecialChars(), this.#history.of(history()), drawSelection(), rectangularSelection(),
         EditorState.allowMultipleSelections.of(true), EditorState.tabSize.of(4), indentUnit.of(unit),
         EditorState.languageData.of(() => [{ commentTokens: commentOf(options.path) }]),
         // Like the line above, one step further after an opening bracket.
@@ -277,12 +284,18 @@ export class CodeEditor {
       ],
     });
     const id = ++editors;
-    const more = (side: 'above' | 'below') => {
-      const element = button('', () => this.#ask(side), { key: `${side}:${id}`, class: 'link more' });
-      element.hidden = true;
-      return element;
-    };
-    this.more = { above: more('above'), below: more('below') };
+    this.#extend = button('Extend', () => {}, {
+      key: `extend:${id}`, class: 'link menu', title: 'Brings in lines from around the block, to change them too. The agent only gets what you change.',
+    });
+    this.#extend.setAttribute('aria-haspopup', 'menu');
+    this.#collapse = button('Collapse', () => this.#narrow(), {
+      key: `collapse:${id}`, class: 'link', title: 'Leaves only the block here. What you changed around it is kept.',
+    });
+    this.#elsewhere = button('', () => this.#showElsewhere(), {
+      key: `elsewhere:${id}`, class: 'link', title: 'Changes you made around the block, out of sight now. Click to see them.',
+    });
+    this.tools = h('div', { class: 'row extend' }, this.#elsewhere, this.#collapse, this.#extend);
+    this.#createMenu();
     const { old, original: now } = options;
     const source = (name: string, code: string, title: string) => {
       const element = button(name, () => this.#startFrom(code), { key: `from-${name}:${id}`, class: 'view', pressed: false, title });
@@ -295,6 +308,7 @@ export class CodeEditor {
       source('New code', now, 'Puts the code as it is in the file here. Undo brings back what you wrote.'));
     this.dom = h('div', { class: 'code-editor' }, this.#view.dom);
     this.#markSource();
+    this.#offer();
     this.#color();
     // Tells how long the file is, so that the buttons know what they can offer.
     options.around(0, 0);
@@ -348,16 +362,16 @@ export class CodeEditor {
     return original.length - above - count;
   }
 
-  #ask(side: 'above' | 'below'): void {
+  #ask(side: 'above' | 'below', lines: number): void {
     const zone = this.#view.state.field(zoneField);
     const block = zone.top + zone.above;
     const end = zone.top + zone.original.length - 1;
     // What was changed there before has to come along whole.
     if (side === 'above') {
-      const [from] = widerRange(Math.max(1, zone.top - MORE), zone.top - 1, this.#far);
+      const [from] = widerRange(Math.max(1, zone.top - lines), zone.top - 1, this.#far);
       this.#options.around(block - from, this.#below(zone));
     } else {
-      const [, to] = widerRange(end + 1, Math.min(this.#total, end + MORE), this.#far);
+      const [, to] = widerRange(end + 1, Math.min(this.#total, end + lines), this.#far);
       this.#options.around(zone.above, to - (block + zone.count - 1));
     }
   }
@@ -374,6 +388,7 @@ export class CodeEditor {
     }
     this.#version = around.version;
     this.#total = around.total;
+    this.#parts = around.parts;
     const newAbove = around.above.slice(0, Math.max(0, around.above.length - zone.above));
     const newBelow = around.below.slice(this.#below(zone));
     const top = around.first - zone.above - newAbove.length;
@@ -418,8 +433,8 @@ export class CodeEditor {
     scrollDOM.scrollTop = side === 'above' ? 0 : scrollDOM.scrollHeight;
     window.scrollBy(0, this.dom.getBoundingClientRect().top - place);
     if (side === 'below') {
-      // Only as far as it takes to see the new lines and the button, for one more click.
-      const row = (this.more.below.parentElement ?? this.dom).getBoundingClientRect();
+      // Only as far as it takes to see the new lines and what to do with them.
+      const row = (this.dom.nextElementSibling ?? this.dom).getBoundingClientRect();
       const limit = document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight;
       window.scrollBy(0, Math.max(0, row.bottom + 8 - limit));
     }
@@ -427,20 +442,120 @@ export class CodeEditor {
     if (frames > 0) requestAnimationFrame(() => this.#hold(place, side, frames - 1));
   }
 
+  /** Offers what is left of the file, and the way back. */
   #offer(): void {
     const zone = this.#view.state.field(zoneField);
-    const left = { above: zone.top - 1, below: this.#total - (zone.top + zone.original.length - 1) };
-    for (const side of ['above', 'below'] as const) {
-      const element = this.more[side];
-      const count = Math.min(MORE, left[side]);
-      const hadFocus = document.activeElement === element;
-      element.hidden = this.#apart || count <= 0;
-      const lines = `${count} ${count === 1 ? 'line' : 'lines'}`;
-      element.textContent = `${side === 'above' ? '↑' : '↓'} Extend ${lines}`;
-      element.setAttribute('aria-label', `Extend ${lines} ${side}`);
-      element.title = `Brings in ${lines} from ${side}, to change them too. The agent only gets what you change.`;
-      if (element.hidden && hadFocus) this.#view.focus();
+    const focused = document.activeElement;
+    const isLeft = zone.top > 1 || zone.top + zone.original.length - 1 < this.#total;
+    this.#extend.disabled = this.#total === 0;
+    this.#extend.hidden = this.#apart || (this.#total > 0 && !isLeft);
+    this.#collapse.hidden = !isWide(zone);
+    const count = this.#far.length;
+    this.#elsewhere.hidden = this.#apart || count === 0;
+    this.#elsewhere.textContent = `+${count} ${count === 1 ? 'change' : 'changes'} elsewhere`;
+    if (focused instanceof HTMLButtonElement && focused.hidden && this.tools.contains(focused)) this.#view.focus();
+  }
+
+  #fillMenu(): void {
+    const { top, original } = this.#view.state.field(zoneField);
+    const offered = extendChoices(this.#parts, { first: top, last: top + original.length - 1, total: this.#total });
+    this.#menu.replaceChildren(...(['above', 'below'] as const).filter((side) => offered[side].length > 0).map((side) =>
+      h('div', { class: 'group', attributes: { role: 'group', 'aria-label': side === 'above' ? 'Above' : 'Below' } },
+        h('div', { class: 'quiet', attributes: { 'aria-hidden': 'true' } }, side === 'above' ? '↑ Above' : '↓ Below'),
+        ...offered[side].map(({ label, lines, of }) => {
+          const count = of ? `${lines} of ${of} lines` : `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+          return h('button', {
+            class: 'choice', attributes: { type: 'button', role: 'menuitem' },
+            onClick: () => {
+              this.#menu.hidePopover();
+              this.#extend.focus({ preventScroll: true });
+              this.#ask(side, lines);
+            },
+          }, h('span', {}, label), label !== count && h('span', { class: 'quiet' }, count));
+        }))));
+  }
+
+  #createMenu(): void {
+    const menu = this.#menu;
+    const place = () => {
+      const { right, bottom } = this.#extend.getBoundingClientRect();
+      menu.style.right = `${Math.max(8, document.documentElement.clientWidth - right)}px`;
+      menu.style.top = `${Math.max(8, Math.min(bottom + 4, window.innerHeight - 8 - menu.offsetHeight))}px`;
+    };
+    menu.popover = 'auto';
+    // Apart from the page, which is built again when a draft is saved and would close it.
+    document.body.append(menu);
+    this.#extend.popoverTargetElement = menu;
+    menu.addEventListener('beforetoggle', (event) => {
+      if (event.newState !== 'open') return;
+      this.#fillMenu();
+      place();
+    });
+    menu.addEventListener('toggle', (event) => {
+      if (event.newState !== 'open') {
+        window.removeEventListener('scroll', place);
+        window.removeEventListener('resize', place);
+        return;
+      }
+      place();
+      menu.querySelector('button')?.focus({ preventScroll: true });
+      window.addEventListener('scroll', place);
+      window.addEventListener('resize', place);
+    });
+    menu.addEventListener('keydown', (event) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (step === undefined) return;
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('button')];
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      items.at((index + step) % items.length)?.focus();
+    });
+  }
+
+  /** Leaves only the block in sight. What was changed around it is kept, and comes back with its lines. */
+  #narrow(): void {
+    const { state } = this.#view;
+    const zone = state.field(zoneField);
+    if (!isWide(zone)) return;
+    const { code, lines, outside } = written(state);
+    const first = state.doc.lineAt(zone.region.start).number;
+    const from = lines.length === 0 ? 0 : state.doc.line(first).from;
+    const place = this.dom.getBoundingClientRect().top;
+    this.#far = [...outside.map((change) => ({ ...change, line: change.line + zone.top - 1 })), ...this.#far]
+      .sort((a, b) => a.line - b.line);
+    this.#view.dispatch({
+      changes: lines.length === 0 ? { from: 0, to: state.doc.length }
+        : [{ from: 0, to: from }, { from: from + code.length, to: state.doc.length }],
+      effects: setZone.of({
+        region: { start: 0, end: code.length },
+        original: zone.original.slice(zone.above, zone.above + zone.count),
+        above: 0, count: zone.count, top: zone.top + zone.above,
+      }),
+      annotations: Transaction.addToHistory.of(false),
+    });
+    if (this.#changedAround) {
+      // Undoing a change in lines that are gone would put them into the block.
+      this.#view.dispatch({ effects: this.#history.reconfigure([]) });
+      this.#view.dispatch({ effects: this.#history.reconfigure(history()) });
+      this.#changedAround = false;
     }
+    this.#room = 0;
+    this.dom.style.removeProperty('--room');
+    this.#color();
+    this.#view.focus();
+    this.#offer();
+    this.#hold(place, 'above');
+  }
+
+  /** Brings in the lines around as far as the changes that are out of sight. */
+  #showElsewhere(): void {
+    const zone = this.#view.state.field(zoneField);
+    const block = zone.top + zone.above;
+    const last = block + zone.count - 1;
+    const above = Math.min(zone.top, ...this.#far.filter(({ line }) => line < zone.top).map(({ line }) => Math.max(1, line - 1)));
+    const below = Math.max(last + this.#below(zone), ...this.#far.filter(({ line }) => line >= zone.top)
+      .map(({ line, removed }) => Math.min(this.#total, line + removed.length)));
+    this.#options.around(block - above, below - last);
   }
 
   #color(): void {
@@ -500,10 +615,14 @@ export class CodeEditor {
   destroy(): void {
     clearTimeout(this.#saving);
     clearTimeout(this.#coloring);
+    // An open one also stops following the page.
+    if (this.#menu.matches(':popover-open')) this.#menu.hidePopover();
+    this.#menu.remove();
     this.#view.destroy();
   }
 
   #typed(): void {
+    this.#changedAround ||= written(this.#view.state).outside.length > 0;
     clearTimeout(this.#saving);
     this.#saving = setTimeout(() => this.flush(), SAVE_DELAY);
     clearTimeout(this.#coloring);
