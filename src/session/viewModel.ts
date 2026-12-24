@@ -8,7 +8,8 @@ import { readArchive } from '../core/archives.ts';
 import { readFont } from '../core/fonts.ts';
 import { hasAacSound, type MediaKind, mediaType } from '../core/media.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
-import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
+import { type CellChange, cellChange, cellSource, isCell, isNotebook, notebookLanguage } from '../core/notebook.ts';
+import { allBlocks, type Anchor, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
@@ -30,7 +31,7 @@ export function placeOf(block: Block): string {
 const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', font: 'Font', archive: 'Archive', other: 'File' };
 
 export function titleOf(block: Block): string {
-  if (block.kind === 'meta') return MEDIA_TITLES[mediaType(block.path)?.kind ?? 'other'];
+  if (block.kind === 'meta' && !block.label) return MEDIA_TITLES[mediaType(block.path)?.kind ?? 'other'];
   if (block.label) return block.label;
   const place = placeOf(block);
   return place.charAt(0).toUpperCase() + place.slice(1);
@@ -66,6 +67,7 @@ type Colors = readonly (readonly Token[])[] | null;
 export class Highlighter {
   readonly #colors = new Map<string, Colors>();
   readonly #documents = new Map<string, Document | null>();
+  readonly #languages = new Map<string, string | null>();
   readonly #tables = new Map<string, Table | 'damaged' | null>();
 
   colors(session: ReviewSession, file: FileChange): Promise<{ before: Colors; after: Colors }> {
@@ -74,6 +76,11 @@ export class Highlighter {
 
   documents(session: ReviewSession, file: FileChange): Promise<{ before: Document | null; after: Document | null }> {
     return this.#both(session, file, this.#documents, (_, source) => readMarkdown(source));
+  }
+
+  async language(session: ReviewSession, file: FileChange): Promise<string> {
+    const { before, after } = await this.#both(session, file, this.#languages, (_, source) => notebookLanguage(source));
+    return after ?? before ?? 'txt';
   }
 
   tables(session: ReviewSession, file: FileChange): Promise<{ before: Table | 'damaged' | null; after: Table | 'damaged' | null }> {
@@ -178,6 +185,12 @@ export function proposalLines({ track, origin, code }: Thread, context = 3): Lin
   })), context);
 }
 
+/** What was commented on, the way it is seen: a cell as its code, not as it is saved. */
+function readableCode(origin: Anchor): readonly string[] {
+  const code = origin.code.length > 0 ? origin.code : origin.removed;
+  return (isCell(origin) && cellSource(code)) || code;
+}
+
 function threadView(session: ReviewSession, thread: Thread): ThreadView {
   const { origin } = thread;
   return {
@@ -190,7 +203,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     outsideFits: session.outsideOf(thread.id).length === (thread.outside?.length ?? 0),
     own: thread.own ?? false,
     changed: session.changedSince(thread),
-    oldCode: withoutCarriageReturns(origin.code.length > 0 ? origin.code : origin.removed),
+    oldCode: withoutCarriageReturns(readableCode(origin)),
     place: [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
   };
 }
@@ -198,11 +211,13 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
 /** A block that left the project; it stays in sight, to be brought back. */
 function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
   const { done, undo } = revertWords(own);
+  const cell = cellChange(block);
+  const lines = cell?.lines ?? block.lines;
   return {
     id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
-    added: block.lines.filter((line) => line.kind === 'added').length,
-    removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: linesOf(block.lines, null, null), preview: null, code: '', firstLine: 0, version: '',
+    added: lines.filter((line) => line.kind === 'added').length,
+    removed: lines.filter((line) => line.kind === 'removed').length,
+    lines: linesOf(lines, null, null), preview: null, cell, code: '', firstLine: 0, version: '',
     revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
   };
 }
@@ -300,7 +315,22 @@ async function fileView(
       preview: lines.length > 0 ? previewOf([...above, ...lines, ...below]) : null,
     };
   };
-  const blocks = file.blocks.map((block): BlockView => ({
+  const language = isNotebook(file.path) ? await highlighter.language(session, file) : '';
+  const cellLines = (cell: CellChange): Pick<BlockView, 'lines' | 'preview' | 'added' | 'removed' | 'place'> => {
+    const { lines, kind, run } = cell;
+    const [old, now] = (['added', 'removed'] as const).map((other) => lines.filter((line) => line.kind !== other).map(({ text }) => text).join('\n')) as [string, string];
+    const name = `cell.${kind === 'Markdown' ? 'md' : kind === 'Code' ? language : 'txt'}`;
+    return {
+      lines: linesOf(lines, highlightLines(name, old), highlightLines(name, now)),
+      preview: kind === 'Markdown' ? documentChange(readMarkdown(old), readMarkdown(now), lines) : null,
+      added: lines.filter((line) => line.kind === 'added').length,
+      removed: lines.filter((line) => line.kind === 'removed').length,
+      place: [kind, run].filter(Boolean).join(' · '),
+    };
+  };
+  const blocks = file.blocks.map((block): BlockView => {
+    const cell = cellChange(block);
+    return {
     id: block.id,
     title: titleOf(block),
     place: block.label ? placeOf(block) : '',
@@ -311,16 +341,18 @@ async function fileView(
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    ...shownLines(block),
+    cell,
+    ...(cell ? cellLines(cell) : shownLines(block)),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     version: block.newBlob,
     revert: session.canRevert(block) ? revertWords(session.isOwn(block)).action : null,
     reverted: null,
-    canPropose: file.editable && block.kind === 'code',
+    canPropose: file.editable && block.kind === 'code' && !cell,
     canOpen: file.status !== 'deleted',
     threads: session.threadsOf(block).map((thread) => threadView(session, thread)),
-  }));
+    };
+  });
   // Where they were: before the first block that is further down.
   for (const item of session.reverted(file.path)) {
     const index = file.blocks.findIndex((block) => block.newStart > item.line);
@@ -484,7 +516,7 @@ export function recapState(session: ReviewSession): RecapState {
         own,
         changed: kind === 'block' && session.changedSince(thread),
         held: thread.held ?? false,
-        canPropose: block?.kind === 'code' && (session.findFile(block.path)?.editable ?? false),
+        canPropose: block?.kind === 'code' && !isCell(block) && (session.findFile(block.path)?.editable ?? false),
       };
     }),
     unanswered: session.unanswered.map((thread) => ({

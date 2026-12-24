@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { arrangeFiles, buildFile, type FileOnDisk } from '../core/blocks.ts';
+import { isNotebook } from '../core/notebook.ts';
 import { parseDiff, type RawFile } from '../core/parseDiff.ts';
 import type { Snapshot } from '../core/types.ts';
 import { git, gitText } from './git.ts';
@@ -31,6 +32,17 @@ async function readDisk(root: string, file: RawFile): Promise<FileOnDisk> {
   } catch {
     // Gone since the diff was made; the next refresh will see it.
     return missing;
+  }
+}
+
+/** Cells may start before the lines that Git shows, so the old notebook is needed whole. */
+async function readOldNotebook(root: string, { oldPath, oldBlob, added, deleted, binary, hunks }: RawFile): Promise<string | null> {
+  if (!isNotebook(oldPath) || added || deleted || binary || hunks.length === 0) return null;
+  try {
+    const size = Number(await gitText(root, ['cat-file', '-s', oldBlob]));
+    return size > MAX_TEXT ? null : (await git(root, ['cat-file', 'blob', oldBlob])).toString('latin1');
+  } catch {
+    return null;
   }
 }
 
@@ -70,7 +82,10 @@ export async function readSnapshot(repository: Repository, base: string): Promis
     const output = await git(root, [...DIFF, base, '--'], { env });
     const raw = parseDiff(output.toString('latin1'));
     const files = await Promise.all(
-      raw.map(async (file) => buildFile(file, await readDisk(root, file))),
+      raw.map(async (file) => {
+        const [disk, old] = await Promise.all([readDisk(root, file), readOldNotebook(root, file)]);
+        return buildFile(file, disk, old);
+      }),
     );
     return { base, files: arrangeFiles(files) };
   } finally {

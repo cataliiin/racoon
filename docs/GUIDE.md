@@ -97,6 +97,18 @@ CSV and TSV files also have a **Preview**: the rows of the block as a table, wit
 - The first row gives the names only when none of its cells is a number.
 - When a quote in the file never ends, there is no **Preview**, because nobody can tell where the cells are.
 
+#### Jupyter notebooks
+
+In an `.ipynb` file each changed cell is a block of its own, with the code or the text the way you type it, not the way the file saves it. Markdown cells also have a **Preview**.
+
+- **Output** is under the code: printed text, results, errors and pictures, old next to new. It is folded when it did not change. HTML and interactive results are not run; the card says when they changed.
+- **Cell settings** appear when they changed, such as tags. The settings of the whole notebook, such as the language version, have their own block.
+- **Only run again** gathers the cells with the same code and the same output, where only the run number, the run time or the way the file is saved is different.
+- **Open in editor** opens the notebook at that cell. **Propose code** is not available for cells, and **Revert change** is missing where the change cannot be put back alone, as with a cell added at the end.
+- The message for the agent quotes the code of the cell.
+
+Deleted notebooks, those over 5 MB and those that are not saved with each cell on its own lines are shown as plain text.
+
 #### Images
 
 The card of an image shows the image itself, with its size. When there is an older version, the same four ways apply:

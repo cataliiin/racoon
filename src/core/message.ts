@@ -1,3 +1,4 @@
+import { cellSource, isCell } from './notebook.ts';
 import type { Anchor, Block, Snapshot, Thread } from './types.ts';
 
 export interface OutgoingComment {
@@ -60,7 +61,7 @@ function markdown(part: MessagePart): string {
     case 'text': return part.text;
     case 'comment': return `**Comment:** ${part.text}`;
     case 'code': {
-      const language = part.role === 'outside' ? 'diff' : (/\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
+      const language = part.role === 'outside' ? 'diff' : (/\.ipynb$/i.test(part.path) ? '' : /\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
       return `**${part.title}:**\n${fenced(part.code, language)}`;
     }
     case 'list': return part.items.map(({ path, detail }) => `- \`${path}\`${detail}`).join('\n');
@@ -68,7 +69,14 @@ function markdown(part: MessagePart): string {
   }
 }
 
-function entry({ thread, block, own, anchor }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+/** Cells are quoted the way they are typed, not the way the file saves them. */
+function readable(anchor: Anchor, thread: Thread): Anchor {
+  if (!isCell(anchor) || thread.code !== undefined) return anchor;
+  return { ...anchor, code: cellSource(anchor.code) ?? anchor.code, removed: cellSource(anchor.removed) ?? anchor.removed };
+}
+
+function entry({ thread, block, own, anchor: exact }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+  const anchor = readable(exact, thread);
   const { path } = anchor;
   const comment: MessagePart[] = thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() }];
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });

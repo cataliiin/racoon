@@ -69,7 +69,7 @@ function isAnotherChange(anchor: Anchor, block: Block): boolean {
 }
 
 function findInFile(anchor: Anchor, file: FileChange): Block | null {
-  if (anchor.kind === 'meta') return file.blocks.find((block) => block.kind === 'meta') ?? null;
+  if (anchor.kind === 'meta') return file.blocks.find((block) => block.kind === 'meta' && block.label === anchor.label) ?? null;
   const blocks = file.blocks.filter((block) => block.kind === 'code');
 
   const identical = blocks.filter((block) => block.fingerprint === anchor.fingerprint && !isAnotherChange(anchor, block));

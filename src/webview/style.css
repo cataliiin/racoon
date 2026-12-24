@@ -264,6 +264,14 @@ code {
 .values .cell-added { background: var(--vscode-diffEditor-insertedLineBackground, rgb(70 150 70 / 18%)); }
 .values .cell-removed { background: var(--vscode-diffEditor-removedLineBackground, rgb(200 60 60 / 18%)); }
 .values .cell-changed { background: rgb(128 128 128 / 18%); }
+.cell-part { padding: 8px 16px; border-top: 1px solid var(--line); }
+.cell-part .versions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.cell-part .version { flex: 1 1 280px; min-width: 0; }
+.cell-part .output + .output { margin-top: 8px; }
+.cell-part pre { max-height: 320px; margin: 4px 0 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+.cell-part img { max-width: 100%; margin-top: 4px; background: #fff; }
+.cell-part.changed .version.old pre, .cell-part.changed .version.old img, .cell-part.removed pre, .cell-part.removed img { border-left: 3px solid var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.cell-part.changed .version.new pre, .cell-part.changed .version.new img, .cell-part.added pre, .cell-part.added img { border-left: 3px solid var(--vscode-gitDecoration-addedResourceForeground, var(--good)); }
 .prose > .code-box, .prose > .html-box {
   width: max-content;
   min-width: calc(100% - 40px - var(--depth, 0) * 20px);

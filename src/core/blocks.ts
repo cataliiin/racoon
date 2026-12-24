@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import {
+  cellLabel, type CellLines, compareCells, endsWithComma, type FileLine, isNotebook, type NotebookLines, pairCells, readNotebook,
+} from './notebook.ts';
+import { align } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { enclosingLabel, splitNewFile } from './symbols.ts';
 import type { Block, ChangeKind, DiffLine, FileChange, FileStatus } from './types.ts';
@@ -121,13 +125,120 @@ export interface FileOnDisk {
   editable: boolean;
 }
 
-export function buildFile(raw: RawFile, disk: FileOnDisk): FileChange {
+/** Both versions of a file, from the old one and the changes. Null when they do not fit. */
+function bothVersions(raw: RawFile, oldText: string | null): { old: FileLine[]; now: FileLine[] } | null {
+  const before = oldText?.split('\n') ?? [];
+  const old: FileLine[] = before.map((line, index) => ({ raw: line, noNewline: index === before.length - 1 }));
+  if (before.at(-1) === '') old.pop();
+  const now: FileLine[] = [];
+  let at = 0;
+  for (const hunk of raw.hunks) {
+    const start = hunk.oldCount === 0 ? hunk.oldStart : hunk.oldStart - 1;
+    while (at < start && at < old.length) now.push(old[at++]!);
+    for (const line of hunk.lines) {
+      if (line.kind !== 'added' && old[at++]?.raw !== line.raw) return null;
+      if (line.kind !== 'removed') now.push({ raw: line.raw, noNewline: line.noNewline });
+    }
+  }
+  return { old, now: [...now, ...old.slice(at)] };
+}
+
+/** What a part of a file became, line by line. */
+function partLines(old: readonly FileLine[], now: readonly FileLine[]): RawLine[] {
+  const keyOf = ({ raw, noNewline }: FileLine) => `${noNewline ? '\\' : ' '}${raw}`;
+  const steps = align(old, now, keyOf) ?? [...old.map((line) => [line, null] as const), ...now.map((line) => [null, line] as const)];
+  return steps.map(([from, to]) => ({ kind: from && to ? 'context' : from ? 'removed' : 'added', ...(to ?? from)! }));
+}
+
+const SETTINGS = 'Notebook settings';
+
+/** Lines that every notebook has say nothing. */
+const isEmptyFrame = (lines: readonly FileLine[]) => /^[\s{}[\],]*(?:"cells":)?[\s{}[\],]*$/.test(lines.map((line) => line.raw).join('\n'));
+
+/**
+ * One block for each cell, with all the lines of the cell, so that it can be read as one.
+ * Null when the file is not a notebook that can be taken apart; it is then shown as text.
+ */
+function notebookBlocks(raw: RawFile, context: Context, oldText: string | null): Block[] | null {
+  if (raw.deleted || raw.hunks.length === 0 || (!raw.added && oldText === null)) return null;
+  const versions = bothVersions(raw, oldText);
+  const now = versions && readNotebook(versions.now);
+  const old = raw.added ? { head: [], cells: [], tail: [] } satisfies NotebookLines : versions && readNotebook(versions.old);
+  if (!old || !now) return null;
+
+  const { path, oldBlob, newBlob } = context;
+  const blocks: Block[] = [];
+  const seen = new Map<string, number>();
+  const again: { cell: number; lines: string }[] = [];
+  let [oldLine, newLine] = [0, 0];
+  const add = (label: string, before: readonly FileLine[], after: readonly FileLine[], isBound: boolean) => {
+    const lines = partLines(before, after);
+    const hunk: RawHunk = {
+      oldStart: before.length > 0 ? oldLine + 1 : oldLine, oldCount: before.length,
+      newStart: after.length > 0 ? newLine + 1 : newLine, newCount: after.length, lines,
+    };
+    const { lines: _lines, ...place } = hunk;
+    const print = fingerprintOf(lines);
+    // The same cell twice in one place: an Ok for one must not count for the other.
+    const twin = `${raw.added ? '' : hunk.oldStart} ${print}`;
+    const occurrence = seen.get(twin) ?? 0;
+    seen.set(twin, occurrence + 1);
+    const fingerprint = raw.added || occurrence === 0 ? print : hash(print, occurrence);
+    blocks.push({
+      id: raw.added ? hash(path, 'new', occurrence, fingerprint) : hash(path, oldBlob, hunk.oldStart, fingerprint),
+      path, kind: 'code', change: changeOf(lines), label, ...place, ...(raw.added && { oldStart: 0 }),
+      lines: numbered(hunk), fingerprint, oldBlob, newBlob, inNewFile: raw.added, ...(isBound && { isBound }),
+    });
+  };
+  const frame = (before: readonly FileLine[], after: readonly FileLine[]) => {
+    const isSame = before.length === after.length && before.every((line, index) => line.raw === after[index]!.raw && line.noNewline === after[index]!.noNewline);
+    if (!isSame && !(before.length === 0 && isEmptyFrame(after))) add(SETTINGS, before, after, isFrameBound);
+    oldLine += before.length;
+    newLine += after.length;
+  };
+
+  // Without cells the list opens and closes on one line, with them it takes several.
+  const isFrameBound = (old.cells.length === 0) !== (now.cells.length === 0);
+  frame(old.head, now.head);
+  const lastCell = now.head.length + now.cells.reduce((sum, { lines }) => sum + lines.length, 0);
+  for (const [from, to] of pairCells(old.cells, now.cells)) {
+    const before: CellLines | null = from === null ? null : old.cells[from]!;
+    const after: CellLines | null = to === null ? null : now.cells[to]!;
+    const difference = before && after ? compareCells(before, after) : 'changed';
+    if (difference === 'again') again.push({ cell: to!, lines: fingerprintOf(partLines(before!.lines, after!.lines)) });
+    else if (difference === 'changed') {
+      const commas = [before, after].map((cell) => cell !== null && endsWithComma(cell.lines));
+      const isBound = before && after ? commas[0] !== commas[1]
+        // Without its comma it was the last one, and the cell before it would need another end.
+        : after ? !commas[1] : !commas[0] || newLine >= lastCell;
+      add(cellLabel((to ?? from)!, !after), before?.lines ?? [], after?.lines ?? [], isBound);
+    }
+    oldLine += before?.lines.length ?? 0;
+    newLine += after?.lines.length ?? 0;
+  }
+  frame(old.tail, now.tail);
+  if (again.length > 0) {
+    const cells = again.map(({ cell }) => cell + 1);
+    const note = `${cells.length === 1 ? 'Cell' : 'Cells'} ${cells.join(', ')}: the code and the output are the same. Only the run number, the run time or the way the file is saved is different.`;
+    const fingerprint = hash('again', ...again.map(({ cell, lines }) => `${cell} ${lines}`));
+    blocks.push({
+      id: hash(path, 'again', fingerprint), path, kind: 'meta', change: 'modified', label: 'Only run again', note,
+      oldStart: -1, oldCount: 0, newStart: -1, newCount: 0, lines: [], fingerprint, oldBlob: '', newBlob: '', inNewFile: false,
+    });
+  }
+  return blocks.length > 0 ? blocks : null;
+}
+
+/** `oldText`: the old version, one character per byte; needed only for notebooks. */
+export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null = null): FileChange {
   const path = raw.deleted ? raw.oldPath : raw.newPath;
   const context = { path, oldBlob: raw.oldBlob, newBlob: raw.newBlob };
   const fileLines = disk.text?.split('\n') ?? null;
   const note = metaNote(raw);
   const blocks: Block[] = note ? [metaBlock(raw, context, note)] : [];
-  for (const hunk of raw.hunks) {
+  const cells = isNotebook(path) ? notebookBlocks(raw, context, oldText) : null;
+  if (cells) blocks.push(...cells);
+  else for (const hunk of raw.hunks) {
     if (raw.added) blocks.push(...newFileBlocks(hunk, context));
     else blocks.push(hunkBlock(hunk, context, raw.deleted ? null : fileLines));
   }

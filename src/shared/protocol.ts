@@ -1,4 +1,5 @@
 import type { TableChange } from '../core/csv.ts';
+import type { CellChange } from '../core/notebook.ts';
 import type { DocumentChange } from '../core/markdown.ts';
 import type { ArchivedFile } from '../core/archives.ts';
 import type { FontFacts, MediaKind } from '../core/media.ts';
@@ -74,6 +75,8 @@ export interface BlockView {
   readonly lines: readonly LineView[];
   /** The formatted text, for Markdown, or the table, for separated values. */
   readonly preview: DocumentChange | TableChange | null;
+  /** For a cell of a notebook, whose code is then in `lines`. */
+  readonly cell: CellChange | null;
   /** The block as it is in the file now. */
   readonly code: string;
   /** The first line of `code` in the file. */

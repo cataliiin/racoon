@@ -29,7 +29,7 @@ function same(lines: readonly string[], expected: readonly string[]): boolean {
 
 /** Whether the old code of the block can be put back safely. */
 export function isRevertable(file: FileChange, block: Block): boolean {
-  if (block.kind !== 'code' || block.newStart < 0) return false;
+  if (block.kind !== 'code' || block.newStart < 0 || block.isBound) return false;
   // A deleted file comes back whole or not at all.
   return file.status === 'deleted' ? file.blocks.length === 1 : file.editable;
 }

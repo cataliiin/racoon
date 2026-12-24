@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
+import { isNotebook } from '../core/notebook.ts';
 import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
@@ -296,9 +297,34 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     } else void vscode.window.setStatusBarMessage('$(discard) The code from before your edit is back.', 4000);
   }
 
+  /** Opens a notebook as one, at the cell of a block. False when VS Code cannot. */
+  async function openCell(block: Block): Promise<boolean> {
+    const uri = editors.uriOf(block.path);
+    const at = /^Cell (\d+)$/.exec(block.label ?? '')?.[1];
+    try {
+      const document = await vscode.workspace.openNotebookDocument(uri);
+      const range = at && new vscode.NotebookRange(Number(at) - 1, Number(at));
+      const editor = await vscode.window.showNotebookDocument(document, { viewColumn: besidePanel(), preview: true });
+      if (range) {
+        // A notebook that is still opening goes back to its first cell, and nothing tells when it is done.
+        for (let quiet = 0, tries = 0; quiet < 5 && tries < 20; tries++) {
+          if (editor.selection.start !== range.start) {
+            quiet = 0;
+            editor.selection = range;
+            editor.revealRange(range, vscode.NotebookEditorRevealType.InCenterIfOutsideViewport);
+          } else quiet++;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function isUnsaved(file: string): boolean {
     const target = vscode.Uri.file(path.join(current!.repository.root, file)).fsPath.toLowerCase();
-    return vscode.workspace.textDocuments.some(
+    return [...vscode.workspace.textDocuments, ...vscode.workspace.notebookDocuments].some(
       (document) => document.isDirty && document.uri.fsPath.toLowerCase() === target,
     );
   }
@@ -516,6 +542,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       }
       const block = current?.findBlock(blockId);
       if (!current || !block) return;
+      if (isNotebook(block.path) && await openCell(block)) return;
       if (block.kind === 'code' && fitsEditor(current.findFile(block.path))) {
         await editors.open(block, besidePanel());
         return;

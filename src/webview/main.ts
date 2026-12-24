@@ -9,6 +9,7 @@ import { button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
 import { mediaPreview, receiveMedia } from './media.ts';
+import { cellParts } from './cell.ts';
 import { blockPreview } from './preview.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
@@ -542,6 +543,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   if (state?.file?.whole && state.file.media) card.append(preview(state.file));
   if (block.preview && state?.preview) card.append(blockPreview(block));
   else if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
+  if (block.cell) card.append(...cellParts(block.id, block.cell, currentView(state!)));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
       h('details', {}, h('summary', {}, 'The code before your edit'),

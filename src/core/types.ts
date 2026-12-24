@@ -34,6 +34,8 @@ export interface Block {
   readonly newBlob: string;
   /** The block is a part of a file that does not exist in the base. */
   readonly inNewFile: boolean;
+  /** The lines around depend on it, so it cannot be put back alone. */
+  readonly isBound?: true;
 }
 
 export interface FileChange {
