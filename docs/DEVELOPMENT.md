@@ -1,0 +1,166 @@
+# Developing Racoon
+
+How to build and test Racoon, how the code is organized, and why it works the way it does. For using it, see the [user guide](GUIDE.md).
+
+- [Getting started](#getting-started)
+- [Architecture](#architecture)
+- [How it works](#how-it-works)
+- [Design rules](#design-rules)
+- [VS Code limits](#vs-code-limits)
+- [Risks](#risks)
+- [Scope](#scope)
+
+## Getting started
+
+You need Git, VS Code 1.100 or newer, and a Node.js version that runs TypeScript files directly. Node.js 24 is what the project is developed with.
+
+```powershell
+npm install
+```
+
+To try your changes, open the folder in VS Code and press `F5` (**Run Racoon**). It builds the extension and opens it in a second window.
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Bundles the extension and its pages into `dist/` |
+| `npm run typecheck` | Checks the types of the extension, the tests and the pages |
+| `npm test` | Runs the unit tests, and the integration tests on temporary Git repositories |
+| `npm run test:e2e` | Runs the packaged files in a real VS Code, with a separate profile |
+| `npm run ui` | Opens the panel in a browser, on a sample project |
+| `npm run package` | Creates the `.vsix` file |
+
+The end-to-end tests find VS Code on their own on Windows. Elsewhere, set `VSCODE_PATH` to its executable. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
+
+The project has no public repository yet, so the links and images in the README work in this folder but not on the extension's page inside VS Code. Once it has one, set `repository` in `package.json` and remove `--no-rewrite-relative-links` from the `package` script.
+
+Before committing, run `npm run typecheck`, `npm test` and `npm run test:e2e`.
+
+## Architecture
+
+```
+src/
+  core/       diff, blocks, approvals, tracking, message; no vscode, no disk access
+  git/        runs Git and reads files; no vscode
+  session/    joins core, Git and the saved data; no vscode
+  extension/  lists, commands, editors, page hosts; the only layer that imports vscode
+  webview/    the panel and Review and Send, running in the page
+  shared/     messages between the extension and its pages
+test/
+  unit/         core
+  integration/  sessions on temporary Git repositories
+  e2e/          the extension in a real VS Code
+  ui/           the panel in a browser
+```
+
+`test/unit/layers.test.ts` fails when `core`, `git` or `session` imports something it must not. This keeps the review logic testable without VS Code.
+
+### Where to start reading
+
+| To change | Start with |
+| --- | --- |
+| How changes become blocks | `src/core/blocks.ts`, `src/core/symbols.ts` |
+| When Ok still holds | `src/core/approvals.ts` |
+| How a comment finds its block again | `src/core/tracking.ts` |
+| The text the agent gets | `src/core/message.ts` |
+| What a user action does | `src/session/session.ts` |
+| Commands and notifications | `src/extension/extension.ts` |
+| Highlights and actions in editors | `src/extension/editorReview.ts`, `src/extension/codeEdits.ts` |
+| The panel | `src/webview/main.ts`, `src/webview/codeEditor.ts` |
+| Review and Send | `src/webview/recap.ts` |
+
+## How it works
+
+### Reading changes
+
+Racoon compares a starting commit with the files on disk. Untracked files are registered in a temporary copy of the Git index, so the user's own index is never modified. Diff options are set explicitly, so personal Git settings cannot change the result.
+
+The starting point is saved as a commit hash. It does not move when the agent commits.
+
+### Blocks
+
+A block is a Git hunk with three context lines. Changes with up to six unchanged lines between them share a hunk; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
+
+New files are split at function level, and every line belongs to exactly one block. Function names are read from the text and are only a display aid: a wrong name never affects what counts as reviewed. Changes without lines, such as renames, get a block too.
+
+### Ok
+
+An approval holds only when both of these match:
+
+- **The text:** a fingerprint of the exact bytes in the block, context included.
+- **The place:** the same position in the same old version or in the same new version. The second is what carries an Ok over a commit.
+
+New files have no old version, so the order of their blocks is used instead. If a duplicate block was added or removed, its copies go back to review.
+
+### Comments
+
+A comment remembers its block as it was, and is matched again after every change:
+
+1. An identical block in the same place, or the only identical block in the file.
+2. The same place, with changed text.
+3. A nearly identical block elsewhere, only when there is one clear match.
+4. Otherwise, the comment stays with the file.
+
+### The message
+
+The message is built from parts (`MessagePart`). Both the copied Markdown and the preview come from the same parts, so the screen always shows what is sent. Code fences are longer than any run of backticks inside the code.
+
+If writing to the clipboard fails, nothing is marked as sent.
+
+### Saved data
+
+Each project has one JSON file in the workspace storage that VS Code gives the extension. The file is replaced as a whole on every save. A damaged file is set aside rather than overwritten.
+
+## Design rules
+
+Please keep these when you change something.
+
+**Trust**
+
+- Every change shows up in the list. Ignored files stay visible in their own section.
+- When in doubt, a block goes back to `needs_review`.
+- Text written by the user is never lost, and code that changed in the meantime is never overwritten.
+- Nothing is approved without the user asking. Marking many blocks Ok is always explicit, skips drafts and can be undone.
+
+**Privacy and safety**
+
+- No server, no API key, and no project code sent anywhere.
+- Data stays local, is written only by the extension, and does not show in `git status`.
+- Project code is rendered as text, never as HTML, under a strict Content Security Policy. Invisible characters are marked.
+
+**Interface**
+
+- The interface and the agent's message are in English.
+- Wording does not assume who wrote the code: it may be the user's own.
+- Everything works from the keyboard, and status never depends on color alone.
+- Drafts save themselves. Empty and error states say what to do next.
+
+## VS Code limits
+
+These shaped the interface, and are worth knowing before you try to change it:
+
+- **No VS Code editor inside a page.** The panel uses CodeMirror, which has no IntelliSense. **Continue in VS Code editor** covers the rest.
+- **No floating toolbar over code.** That menu (`editor/content`) is a proposed API, so block actions are CodeLens items, whose color cannot be set.
+- **No buttons on the title of a sidebar with several lists.** `viewContainer/title` is also a proposed API, so the buttons are on the **Changes** row.
+- **No way to read the user's shortcuts.** Racoon reads `keybindings.json` just to display them. On remote machines and in separate profiles, buttons show the defaults.
+- **No events while typing in a native comment box.** That is why comments in the editor need **Save Draft**.
+
+## Risks
+
+| Risk | How it is kept in check |
+| --- | --- |
+| A block nobody read shows as Ok | Strict matching, and tests with identical blocks, moved code and a changed starting point |
+| A change is missing from the list | Tests on real repositories: no commits, renames, conflicts, unusual file names, CRLF |
+| A comment lands on the wrong block | It moves only to a clear match, and otherwise stays with the file |
+| Too much to read | Visible progress, keyboard navigation, generated files last, ignore rules |
+| Slow updates in a large repository | One refresh at a time; measure before optimizing |
+
+## Scope
+
+Left out on purpose: AI review, agent replies inside the extension, sending to a chat automatically, teamwork, and blocking commits.
+
+All planned features are built. What comes next depends on using Racoon on real projects:
+
+- When do you go back to Source Control, and for what?
+- How many blocks does a round have, and when do you start approving without reading?
+- How often do you write code instead of a comment?
+- Did a comment ever get lost, or show up on the wrong block?
