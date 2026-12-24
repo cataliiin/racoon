@@ -11,7 +11,7 @@ import {
   type OutsideChange, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges, type Written,
 } from '../core/proposal.ts';
 import type { Around, CodeVersion } from '../shared/protocol.ts';
-import { button, h } from './dom.ts';
+import { bringIntoView, button, h } from './dom.ts';
 
 const SAVE_DELAY = 300;
 const COLOR_DELAY = 60;
@@ -408,7 +408,7 @@ export class CodeEditor {
 
   focus(): void {
     this.#view.focus();
-    this.#view.dom.scrollIntoView({ block: 'nearest' });
+    bringIntoView(this.#view.dom);
   }
 
   /** Saves what was typed in the last moments. */

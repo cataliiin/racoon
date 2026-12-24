@@ -11,8 +11,9 @@ const post = (message: FromRecap): void => vscode.postMessage(message);
 const app = document.getElementById('app')!;
 let hints: Hints = {};
 let state: RecapState | null = null;
-/** `text` is the message exactly as it gets copied; `later` is what stays out of it. */
-let view: 'message' | 'text' | 'later' = 'message';
+/** `text` is the message exactly as it gets copied; `later` is what stays out of it; `last` was already sent. */
+type View = 'message' | 'text' | 'later' | 'last';
+let view: View = 'message';
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -38,21 +39,17 @@ function typed(key: string, received: string): string {
   return focused instanceof HTMLTextAreaElement && focused.dataset['key'] === key ? focused.value : received;
 }
 
-// --- On the left: what is about the message as a whole ---
+// --- What is about the message as a whole ---
 
-function aside(title: string, hint: string | false, ...children: (HTMLElement | false)[]): HTMLElement {
-  return h(
-    'section',
-    { class: 'part' },
-    h('div', { class: 'part-head' }, h('h2', {}, title), hint && h('p', { class: 'quiet' }, hint)),
-    ...children,
-  );
+function card(title: string, hint: string | false, ...children: (HTMLElement | false)[]): HTMLElement {
+  return h('section', { class: 'part' },
+    h('div', { class: 'part-head' }, h('h2', {}, title), hint && h('p', { class: 'quiet' }, hint)), ...children);
 }
 
 function instructions(current: RecapState): HTMLElement {
   const note = textarea('note', 'Instructions for all changes', typed('note', current.note), (value) => post({ type: 'note', note: value }));
-  note.placeholder = 'For example: Run the tests when you are done.';
-  return aside('General instructions', 'Optional. The agent reads them first, before your comments.', note,
+  note.placeholder = 'Optional. For example: Run the tests when you are done.';
+  return card('General instructions', 'The agent reads them first, before your comments.', note,
     toggle('keep', 'Reuse in the next messages', 'Otherwise they are cleared after sending.', current.keepNote,
       (on) => post({ type: 'form', option: 'keepNote', on })));
 }
@@ -60,58 +57,57 @@ function instructions(current: RecapState): HTMLElement {
 function options(current: RecapState): HTMLElement {
   const option = (name: 'code' | 'verified' | 'reply', label: string, detail: string) =>
     toggle(`form:${name}`, label, detail, current[name], (on) => post({ type: 'form', option: name, on }));
-  return aside('Also tell the agent', false, h('div', { class: 'options' },
+  return card('Include in the message', false, h('div', { class: 'options' },
     option('code', 'The current code', 'Quotes each block. Otherwise only the file and the lines.'),
     option('verified', 'What not to change', 'Lists what is Ok and the changes you took out.'),
-    option('reply', 'To reply briefly', 'Asks for a short answer to each comment.')));
+    option('reply', 'A request for brief replies', 'Asks for a short answer to each comment.')));
 }
 
-function row(place: string, comment: string, ...actions: HTMLElement[]): HTMLElement {
-  return h('div', { class: 'entry' },
-    h('p', { class: 'quiet place' }, place),
-    h('p', { class: 'said' }, comment),
-    h('div', { class: 'tools' }, ...actions));
-}
+// --- What was already sent ---
 
-/** Right after sending; it becomes a detail once the next message is under way. */
+/** Right after sending, until the next message is under way. */
 function isFresh({ last, message }: RecapState): boolean {
   return message === '' && (last?.canTakeBack ?? false);
 }
 
-function sentAt({ at, count }: NonNullable<RecapState['last']>, short: boolean): string {
-  const time = new Date(at).toLocaleString('en-GB', { ...(!short && { dateStyle: 'medium' }), timeStyle: 'short' });
-  return `${count === 0 ? 'instructions only' : plural(count, 'comment')} · ${time}`;
+function hasLast({ last, unanswered }: RecapState): boolean {
+  return last !== null || unanswered.length > 0;
 }
 
-/** Everything about what was already sent: when, its text, and what the agent has not changed. */
-function lastCard(current: RecapState): HTMLElement | false {
+function lastMessage(current: RecapState): HTMLElement[] {
   const { last } = current;
-  if (!last && current.unanswered.length === 0) return false;
-  const fresh = isFresh(current);
-  const waiting = current.message === '';
-  return h(
-    'section',
-    { class: `sent-card${fresh ? ' fresh' : ''}`, attributes: fresh ? { role: 'status' } : {} },
-    h('div', { class: 'part-head' },
-      h('h2', {}, fresh ? '✓ Copied. Now paste it into the agent’s chat.' : last ? 'Last message' : 'Sent before'),
-      last && h('span', { class: 'quiet' }, sentAt(last, fresh))),
-    fresh && h('p', { class: 'quiet' }, 'When the agent changes the code, the changed blocks come back for review.'),
-    last && h('div', { class: 'tools' },
-      quiet('Copy again', () => post({ type: 'copyLast' }), 'copy-last'),
-      last.canTakeBack && quiet('Undo', () => post({ type: 'takeBack' }), 'take-back', 'Not sent after all: the comments become drafts again')),
-    last && h('details', { key: 'last-text' }, h('summary', {}, 'Show message'), h('pre', { attributes: { tabindex: '0' } }, last.text)),
-    current.unanswered.length > 0 && h('div', { class: 'asked' },
-      h('h3', {}, waiting ? 'Waiting for the agent' : 'Asked, but still unchanged'),
-      ...current.unanswered.map((item) => row(
-        item.place,
-        item.comment,
-        quiet('Ask again', () => post({ type: 'resend', threadId: item.id }), `resend:${item.id}`, 'Adds it to this message'),
-        quiet('Drop', () => post({ type: 'discard', threadId: item.id }), `drop:${item.id}`, 'You no longer need this change'),
-      ))),
-  );
+  if (!last) return [];
+  const time = new Date(last.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  return [
+    isFresh(current) && h('div', { class: 'callout good', attributes: { role: 'status' } },
+      h('strong', {}, '✓ Copied. Now paste it into the agent’s chat.'),
+      h('p', { class: 'quiet' }, 'When the agent changes the code, the changed blocks come back for review.')),
+    h('section', { class: 'entry', attributes: { 'aria-label': 'Last message' } },
+      h('div', { class: 'entry-head' },
+        h('strong', {}, `Sent ${time}`),
+        h('span', { class: 'quiet' }, last.count === 0 ? 'instructions only' : plural(last.count, 'comment')),
+        h('span', { class: 'space' }),
+        last.canTakeBack && quiet('Undo sending', () => {
+          view = 'message';
+          post({ type: 'takeBack' });
+        }, 'take-back', 'Not sent after all: the comments become drafts again'),
+        button('Copy again', () => post({ type: 'copyLast' }), { key: 'copy-last' })),
+      h('pre', { attributes: { tabindex: '0' } }, last.text)),
+  ].filter((part) => part !== false);
 }
 
-// --- On the right: the message, which is also where it is edited ---
+/** Requests sent before, in the last message or earlier, on code that is still the same. */
+function unanswered(current: RecapState): HTMLElement {
+  return card(current.message === '' ? 'Waiting for the agent' : 'Asked, but still unchanged', false,
+    ...current.unanswered.map((item) => h('div', { class: 'asked' },
+      h('p', { class: 'quiet place' }, item.place),
+      h('p', { class: 'said' }, item.comment),
+      h('div', { class: 'tools' },
+        quiet('Ask again', () => post({ type: 'resend', threadId: item.id }), `resend:${item.id}`, 'Adds it to the new message'),
+        quiet('Drop', () => post({ type: 'discard', threadId: item.id }), `drop:${item.id}`, 'You no longer need this change')))));
+}
+
+// --- The message, which is also where it is edited ---
 
 function snippet(part: PartView & { kind: 'code' }, key: string): HTMLElement {
   return h('figure', {},
@@ -135,14 +131,14 @@ function commentBox(item: RecapItem): HTMLElement {
     if (comment.value.trim() !== '' || item.hasCode) return;
     comment.value = state?.items.find(({ id }) => id === item.id)?.comment ?? item.comment;
   });
-  return comment;
+  return h('div', {}, h('p', { class: 'caption' }, 'Your comment'), comment);
 }
 
 /** What the user proposes, whole, with a way to change it. */
 function ownCode(item: RecapItem, content: HTMLElement): HTMLElement {
   return h('div', { class: 'own-code' },
     h('div', { class: 'entry-head' },
-      h('strong', {}, 'Proposed code'),
+      h('span', { class: 'caption' }, 'Proposed code'),
       h('span', { class: 'space' }),
       item.canPropose && quiet('Edit code', () => post({ type: 'editCode', threadId: item.id }), `edit:${item.id}`)),
     content);
@@ -152,11 +148,11 @@ function ownCode(item: RecapItem, content: HTMLElement): HTMLElement {
 function entry(item: RecapItem, number: number | null, parts: readonly PartView[]): HTMLElement {
   const act = (type: 'discard' | 'acknowledge' | 'open') => () => post({ type, threadId: item.id });
   const place = item.kind === 'file' ? 'whole file' : [item.title, item.place].filter(Boolean).join(' · ');
-  const section = h('section', { attributes: { 'aria-label': `Comment on ${item.title}` } },
+  const section = h('section', { class: 'entry', attributes: { 'aria-label': `Comment on ${item.title}` } },
     h('div', { class: 'entry-head' },
       number !== null && h('span', { class: 'badge' }, String(number)),
       h('code', { class: 'path' }, item.path),
-      h('span', { class: 'quiet' }, place),
+      h('span', { class: 'quiet place' }, place),
       h('span', { class: 'space' }),
       quiet('Go to code', act('open'), `open:${item.id}`),
       item.held
@@ -196,14 +192,14 @@ function sections(current: RecapState, parts: readonly PartView[]): HTMLElement[
     const head = parts[start]!;
     const body = parts.slice(start + 1, end);
     start = end;
-    if (head.kind === 'closing') all.push(h('section', { class: 'quiet' }, head.text));
+    if (head.kind === 'closing') all.push(h('p', { class: 'entry quiet' }, head.text));
     if (head.kind !== 'heading') continue;
     const item = current.items.find(({ id }) => id === head.threadId);
     if (item) all.push(entry(item, item.held ? null : head.number, body));
-    // The instructions are on the left, where they are written.
+    // The instructions are at the top, where they are written.
     for (const part of body) {
       if (part.kind !== 'list') continue;
-      all.push(h('section', {},
+      all.push(h('section', { class: 'entry' },
         h('h3', {}, head.title),
         h('ul', {}, ...part.items.map(({ path, detail }) => h('li', {}, h('code', { class: 'path' }, path), detail)))));
     }
@@ -211,13 +207,27 @@ function sections(current: RecapState, parts: readonly PartView[]): HTMLElement[
   return all;
 }
 
+/** The title of a list of comments, with what can be done to all of them. */
+function listHead(title: string, hint: string, ...actions: (HTMLElement | false)[]): HTMLElement {
+  return h('div', { class: 'list-head' },
+    h('h2', {}, title), h('p', { class: 'quiet' }, hint), h('span', { class: 'space' }), ...actions);
+}
+
+function deleteAll(): HTMLElement {
+  return quiet('Delete all…', () => post({ type: 'discardAll' }), 'discard-all',
+    'Deletes every comment and all proposed code that was not sent yet, also what is saved for later. Asks first.');
+}
+
+function empty(title: string, text: string): HTMLElement {
+  return h('div', { class: 'nothing' }, h('p', {}, title), h('p', { class: 'quiet' }, text));
+}
+
 /** What is kept for another message, with the same room and actions as the message itself. */
-function laterSections(current: RecapState): HTMLElement[] {
+function laterView(current: RecapState): HTMLElement[] {
   const held = current.items.filter((item) => item.held);
   return [
-    h('div', { class: 'later-head' },
-      h('p', { class: 'quiet' }, 'Not in this message. They wait here until you add or delete them.'),
-      h('span', { class: 'space' }),
+    listHead('Saved for later', 'Not in this message. They wait here until you add or delete them.',
+      deleteAll(),
       held.length > 1 && button('Add all to message', () => {
         for (const item of held) post({ type: 'hold', threadId: item.id, held: false });
       }, { key: 'hold-none' })),
@@ -225,89 +235,91 @@ function laterSections(current: RecapState): HTMLElement[] {
   ];
 }
 
-function messageSections(current: RecapState): HTMLElement[] {
-  if (current.message === '') return [h('section', {}, emptyMessage(current))];
-  if (view === 'text') return [h('section', {}, h('pre', {}, current.message))];
-  const shown = sections(current, current.parts);
-  if (!current.items.some((item) => !item.held)) {
-    shown.unshift(h('section', { class: 'quiet' }, 'No comments in this message, only your instructions.'));
-  }
-  return shown;
+function messageView(current: RecapState): HTMLElement[] {
+  const leaving = current.items.filter((item) => !item.held).length;
+  return [
+    instructions(current),
+    ...(leaving > 0 ? [listHead('Comments', 'The agent gets them in this order.', deleteAll())]
+      : [empty(current.message === '' ? 'Nothing to send yet.' : 'No comments in this message, only your instructions.',
+        'Comment on a block or propose code, then come back here.')]),
+    ...sections(current, current.parts),
+  ];
 }
 
-function emptyMessage(current: RecapState): HTMLElement {
-  return (isFresh(current) && lastCard(current)) || h('div', { class: 'nothing' },
-    h('p', {}, 'Nothing to send yet.'),
-    h('p', { class: 'quiet' }, 'Comment on a block or propose code, then come back here.'));
+function textView(current: RecapState): HTMLElement[] {
+  if (current.message === '') return [empty('Nothing to send yet.', 'The text of the message will show up here.')];
+  return [
+    listHead('Plain text', 'Exactly what gets copied.',
+      quiet('Edit a copy', () => post({ type: 'openText' }), 'text', 'Opens the text in an editor tab. Changes there do not come back here.')),
+    h('section', { class: 'entry' }, h('pre', {}, current.message)),
+  ];
 }
 
-function messagePanel(current: RecapState): HTMLElement {
-  const held = current.items.filter((item) => item.held).length;
-  if (held === 0 && view === 'later') view = 'message';
-  if (current.message === '' && held === 0) return emptyMessage(current);
-  const tab = (label: string, name: typeof view, count = 0) => {
+function tabs(current: RecapState): HTMLElement {
+  const tab = (label: string, name: View, count: number, title: string) => {
     const item = button(label, () => {
       view = name;
       render();
-    }, { key: `view:${name}`, class: 'tab' });
+      window.scrollTo(0, 0);
+    }, { key: `view:${name}`, class: 'view', title, pressed: view === name });
     if (count > 0) item.append(h('span', { class: 'badge' }, String(count)));
-    item.setAttribute('aria-pressed', String(view === name));
     return item;
   };
-  return h('div', { class: 'document' },
-    h('div', { class: 'toolbar' },
-      h('div', { class: 'tabs', attributes: { role: 'group', 'aria-label': 'What to show' } },
-        tab('Message', 'message'), tab('Plain text', 'text'), held > 0 && tab('Saved for later', 'later', held)),
-      h('span', { class: 'space' }),
-      view !== 'later' && current.message !== '' &&
-        quiet('Edit a copy', () => post({ type: 'openText' }), 'text', 'Opens the text in an editor tab. Changes there do not come back here.')),
-    ...(view === 'later' ? laterSections(current) : messageSections(current)));
+  const held = current.items.filter((item) => item.held).length;
+  const waiting = current.unanswered.length;
+  return h('div', { class: 'views', attributes: { role: 'group', 'aria-label': 'What to show' } },
+    tab('Message', 'message', current.items.length - held, 'The new message, to check and change'),
+    tab('Plain text', 'text', 0, 'The new message, exactly as it gets copied'),
+    held > 0 && tab('Saved for later', 'later', held, 'Comments that are not in this message'),
+    hasLast(current) && tab('Last message', 'last', waiting,
+      waiting > 0 ? `What you sent before. Still unchanged: ${plural(waiting, 'request')}` : 'What you sent before'));
 }
+
+const VIEWS: Record<View, (current: RecapState) => HTMLElement[]> = {
+  message: messageView, text: textView, later: laterView, last: lastMessage,
+};
 
 function render(): void {
   if (!state) return;
   const current = state;
+  if (view === 'later' && !current.items.some((item) => item.held)) view = 'message';
+  if (view === 'last' && !hasLast(current)) view = 'message';
   const leaving = current.items.filter((item) => !item.held);
-  const empty = current.message === '';
-  const open = app.querySelector<HTMLDetailsElement>('[data-key="last-text"]')?.open ?? false;
+  const nothing = current.message === '';
   const withCode = leaving.filter((item) => item.hasCode).length;
-  const summary = empty ? 'Nothing to send yet' : [
+  const summary = nothing ? 'Nothing to send yet' : [
     leaving.length > 0 ? plural(leaving.length, 'comment') : 'Instructions only',
     withCode > 0 && `${withCode} with your code`,
   ].filter(Boolean).join(', ');
+  const isNew = view === 'message' || view === 'text';
+  const aside = isNew ? options(current) : view === 'last' && current.unanswered.length > 0 && unanswered(current);
   swap(
     app,
-    h('header', {}, h('div', { class: 'row' },
-      h('h1', {}, 'Review and send'),
-      h('span', { class: 'quiet' }, 'One message, to paste into the agent’s chat'))),
-    h('main', { class: 'recap' },
-      h('aside', { class: 'scroll', key: 'aside', attributes: { 'aria-label': 'About the message' } },
-        instructions(current),
-        options(current),
-        !isFresh(current) && lastCard(current)),
+    h('header', {}, h('div', { class: 'row wrap' },
+      h('div', { class: 'titles' },
+        h('h1', {}, 'Review and send'),
+        h('p', { class: 'quiet' }, 'One message, to paste into the agent’s chat')),
+      tabs(current))),
+    h('main', { class: aside ? 'recap' : 'recap single-column' },
       h('div', { class: 'outbox', attributes: { role: 'region', 'aria-label': 'Message for the agent' } },
         current.error !== null && h('div', { class: 'callout', attributes: { role: 'alert' } }, current.error),
-        current.toReview > 0 && !empty && h('div', { class: 'callout' },
+        isNew && current.toReview > 0 && !nothing && h('div', { class: 'callout' },
           h('span', {}, `You have not checked ${plural(current.toReview, 'block')} yet.`),
           h('span', { class: 'space' }),
           quiet('Continue review', () => post({ type: 'review' }), 'next')),
-        messagePanel(current))),
+        ...VIEWS[view](current)),
+      aside && h('aside', { class: 'scroll', key: `aside:${view}`, attributes: { 'aria-label': isNew ? 'About the message' : 'Requests without a change' } }, aside)),
     h('footer', { class: 'row' },
-      h('span', { class: empty ? 'quiet' : 'count' }, summary),
+      h('span', { class: nothing ? 'quiet' : 'count' }, summary),
       h('span', { class: 'space' }),
-      current.items.length > 0 && button('Delete all…', () => post({ type: 'discardAll' }), {
-        key: 'discard-all', class: 'ghost', title: 'Deletes every comment and all proposed code that was not sent yet. Asks first.',
-      }),
       button('Copy only', () => post({ type: 'copy' }), {
-        key: 'copy', disabled: empty, title: 'Copies the message. Your comments stay here as drafts.',
+        key: 'copy', disabled: nothing, title: 'Copies the message. Your comments stay here as drafts.',
       }),
       button('Copy and mark as sent', () => post({ type: 'send' }), {
-        key: 'send', class: 'primary', shortcut: hints.send, disabled: empty,
+        key: 'send', class: 'primary', shortcut: hints.send, disabled: nothing,
         title: 'Copies the message and starts a new round. You can undo it.',
       })),
   );
-  const details = app.querySelector<HTMLDetailsElement>('[data-key="last-text"]');
-  if (details) details.open = open;
 }
 
 window.addEventListener('message', (event: MessageEvent<ToRecap>) => {
@@ -322,7 +334,11 @@ window.addEventListener('message', (event: MessageEvent<ToRecap>) => {
   }
   if (JSON.stringify(event.data.state) === JSON.stringify(state)) return;
   const sent = isFresh(event.data.state) && event.data.state.last?.at !== state?.last?.at;
+  // Work on the next message began somewhere else; from this page the tab only changes on a click.
+  const started = state?.message === '' && event.data.state.message !== '' && !document.hasFocus();
   state = event.data.state;
+  if (sent) view = 'last';
+  else if (started && view === 'last') view = 'message';
   render();
   if (sent) window.scrollTo(0, 0);
 });

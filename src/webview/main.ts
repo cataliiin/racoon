@@ -5,7 +5,7 @@ import type {
 import { CODE_VIEWS, type CodeView } from '../shared/codeView.ts';
 import { blockCode, plainCode, proposedCode } from './code.ts';
 import { CodeEditor } from './codeEditor.ts';
-import { button, focusKey, h, swap, textarea } from './dom.ts';
+import { bringToTop, button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
 import { mediaPreview, receiveMedia } from './media.ts';
@@ -679,36 +679,37 @@ function withKey(text: string, key: string | undefined): string {
 }
 
 function header(current: PanelState, file: FileView | null): HTMLElement {
-  const slash = file ? file.path.lastIndexOf('/') + 1 : 0;
+  const slash = file ? file.path.lastIndexOf('/') : -1;
   const bar = h('div', { class: 'bar' });
   bar.style.width = `${current.total > 0 ? (100 * current.done) / current.total : 0}%`;
   const count = `${current.done} of ${current.total} Ok`;
   const toReview = current.withOk ? '' : ' to review';
+  const where = file && [
+    current.fileCount > 1 && `File ${current.fileIndex + 1} of ${current.fileCount}`,
+    slash > 0 && file.path.slice(0, slash),
+    file.note,
+  ].filter(Boolean).join(' · ');
   return h(
     'header',
     {},
     h(
       'div',
       { class: 'row' },
-      button('‹', () => post({ type: 'previousFile' }), {
-        key: 'previous', class: 'icon', title: withKey(`Previous file${toReview}`, hints.previousFile), disabled: !current.hasPrevious,
-      }),
-      button('›', () => post({ type: 'nextFile' }), {
-        key: 'next', class: 'icon', title: withKey(`Next file${toReview}`, hints.nextFile), disabled: !current.hasNext,
-      }),
-      file && h(
-        'h1', { title: file.path },
-        h('span', { class: 'folder' }, file.path.slice(0, slash)),
-        file.path.slice(slash),
-      ),
-      file && current.fileCount > 1 && h('span', { class: 'quiet' }, `file ${current.fileIndex + 1}/${current.fileCount}`),
-      file?.note && h('span', { class: 'quiet' }, file.note),
-      h('span', { class: 'space' }),
+      h('div', { class: 'pager' },
+        button('', () => post({ type: 'previousFile' }), {
+          key: 'previous', class: 'chevron back', title: withKey(`Previous file${toReview}`, hints.previousFile), disabled: !current.hasPrevious,
+        }),
+        button('', () => post({ type: 'nextFile' }), {
+          key: 'next', class: 'chevron', title: withKey(`Next file${toReview}`, hints.nextFile), disabled: !current.hasNext,
+        })),
+      h('div', { class: 'titles' },
+        file && h('h1', { title: file.path }, file.path.slice(slash + 1)),
+        where && h('p', { class: 'quiet', title: where }, where)),
       file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
-        key: 'write-file', shortcut: hints.commentFile, class: 'link',
+        key: 'write-file', shortcut: hints.commentFile, class: 'tool',
       }),
-      button(current.scope, () => post({ type: 'scope' }), { key: 'scope', class: 'link', title: 'Change where the review starts from' }),
+      button(current.scope, () => post({ type: 'scope' }), { key: 'scope', class: 'tool menu', title: 'Change where the review starts from' }),
     ),
     current.total > 0 && h(
       'div',
@@ -821,7 +822,7 @@ function setActive(id: string): void {
 function goTo(id: string): void {
   setActive(id);
   const card = cardOf(id);
-  card?.scrollIntoView({ block: 'start' });
+  if (card) bringToTop(card);
   // The code gets the focus, so that the arrows scroll it.
   (card?.querySelector<HTMLElement>('.diff, .prose') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }

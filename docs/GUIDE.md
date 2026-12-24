@@ -210,19 +210,19 @@ Racoon never overwrites code that changed in the meantime. If it cannot undo saf
 
 ## Sending the message
 
-`Alt+M` opens **Review and Send** once you have a draft. The message is on the right, and you can edit your comments and code right there. **Plain text** shows exactly what will be copied.
+`Alt+M` opens **Review and Send** once you have a draft. The **Message** tab shows it the way the agent will read it, and you can edit your comments and code right there. **Plain text** shows exactly what will be copied.
 
 **Adjust the message**
 
 - **General instructions** apply to everything, for example "Run the tests when you are done." Turn on **Reuse in the next messages** to keep them.
-- **Also tell the agent** chooses whether to quote the current code, list what not to change, and ask for brief replies.
+- **Include in the message** chooses whether to quote the current code, list what not to change, and ask for brief replies.
 - **Send later** moves a comment to the **Saved for later** tab.
 - **Edit a copy** opens the text in an editor for changes by hand.
 - **Delete all…** removes every unsent draft, including those saved for later. It asks first and can be undone.
 
 **Copy it**
 
-- **Copy and mark as sent** (`Ctrl+Enter`) copies the message and starts a new round. **Undo** turns the comments back into drafts, until you close the project.
+- **Copy and mark as sent** (`Ctrl+Enter`) copies the message and starts a new round. **Undo sending** turns the comments back into drafts, until you close the project.
 - **Copy only** copies the message and changes nothing.
 
 To skip this screen, run **Racoon: Copy Message and Mark as Sent** from the Command Palette.
@@ -231,7 +231,7 @@ To skip this screen, run **Racoon: Copy Message and Mark as Sent** from the Comm
 
 When the agent changes a block you commented on, it comes back to review with your request and the earlier code above it.
 
-Requests the agent has not acted on are listed in Review and Send. **Ask again** puts one in the next message, and **Drop** gives it up.
+The **Last message** tab in Review and Send shows the whole text you sent, and **Copy again** puts it back on the clipboard. Next to it are the requests the agent has not acted on, and the tab shows how many there are. **Ask again** puts one in the next message, and **Drop** gives it up.
 
 ## Ignoring files
 

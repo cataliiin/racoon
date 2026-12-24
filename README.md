@@ -58,7 +58,7 @@ Has the agent already committed? Choose **Review From…** above the list and pi
 
 ## What the agent receives
 
-![Review and Send: the message on the right, its options on the left](docs/images/review-and-send.png)
+![Review and Send: the message, with what goes into it on the right](docs/images/review-and-send.png)
 
 The message is plain Markdown. This is one comment, followed by what is already settled:
 

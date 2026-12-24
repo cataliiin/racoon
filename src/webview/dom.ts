@@ -68,9 +68,28 @@ export function textarea(
   return element;
 }
 
+/**
+ * Like `scrollIntoView`, which also moves the frame VS Code keeps the page in,
+ * and cuts a few pixels off the bar at the top for good.
+ */
+export function bringToTop(element: HTMLElement): void {
+  const margin = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+  window.scrollBy(0, element.getBoundingClientRect().top - margin);
+}
+
+/** Moves the page only as much as it takes to see the element between the two bars. */
+export function bringIntoView(element: HTMLElement): void {
+  const { top, bottom } = element.getBoundingClientRect();
+  const first = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8;
+  const last = (document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight) - 8;
+  if (top < first || bottom - top > last - first) window.scrollBy(0, top - first);
+  else if (bottom > last) window.scrollBy(0, bottom - last);
+}
+
 export function focusKey(key: string): boolean {
   const target = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
-  target?.focus({ preventScroll: false });
+  target?.focus({ preventScroll: true });
+  if (target) bringIntoView(target);
   return target !== null;
 }
 
