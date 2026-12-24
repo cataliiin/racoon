@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../core/fileTree.ts';
-import type { Block, BlockStatus } from '../core/types.ts';
+import { type Block, type BlockStatus, wholeBlock } from '../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
 import { changeOf, isOpen, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
 
@@ -126,7 +126,10 @@ export class ChangesProvider {
       return part ? { kind: 'file', part, path: file } : null;
     }
     const block = session.findBlock(blockId);
-    if (block) return { kind: 'block', part: session.status(block) === 'ok' ? 'ok' : 'open', path: block.path, block };
+    if (block) {
+      const part = session.status(block) === 'ok' ? 'ok' : 'open';
+      return this.#wholeOf(block.path) ? { kind: 'file', part, path: block.path } : { kind: 'block', part, path: block.path, block };
+    }
     const item = session.reverted(file).find(({ id }) => id === blockId);
     return item ? { kind: 'reverted', part: 'ok', path: file, item } : null;
   }
@@ -148,7 +151,7 @@ export class ChangesProvider {
     if (!session) return [];
     const { part, path: file } = node;
     if (node.kind === 'folder') return this.#nodes(part, node.folder.children, node);
-    if (node.kind !== 'file' || part === 'ignored') return [];
+    if (node.kind !== 'file' || part === 'ignored' || this.#wholeOf(file)) return [];
     return [
       ...this.blocksOf(node).map((block): Node => ({ kind: 'block', part, path: file, block })),
       ...(part === 'ok' ? session.reverted(file) : []).map((item): Node => ({ kind: 'reverted', part, path: file, item })),
@@ -159,6 +162,12 @@ export class ChangesProvider {
     const { part } = node;
     if (node.kind === 'block' || node.kind === 'reverted') return { kind: 'file', part, path: node.path };
     return this.#parents.get(`${part}:${node.kind}:${node.path}`);
+  }
+
+  /** The block a file stands for by itself, without a row of its own. */
+  #wholeOf(file: string): Block | null {
+    const session = this.#session;
+    return session && session.reverted(file).length === 0 ? wholeBlock(session.findFile(file)) : null;
   }
 
   /** The blocks under a row, only those of its list. */
@@ -234,7 +243,9 @@ export class ChangesProvider {
     // Said once, where the file still needs something.
     const comments = isOk && partly ? [] : session.fileThreads(file);
     const drafted = !isOk && comments.some((thread) => thread.state === 'draft');
-    const rows = count + reverted;
+    const whole = this.#wholeOf(file);
+    const status = whole && session.status(whole);
+    const rows = whole ? 0 : count + reverted;
     const item = new vscode.TreeItem(
       path.posix.basename(file),
       rows === 0 ? vscode.TreeItemCollapsibleState.None
@@ -244,17 +255,19 @@ export class ChangesProvider {
     item.id = `${part}:file:${rows > 0}:${file}`;
     const folder = path.posix.dirname(file);
     item.description = [
-      isOk ? partly : count > 0 ? `${count} left` : '',
+      whole && changeOf(whole) !== 'modified' ? changeOf(whole) : '',
+      status === 'draft' || status === 'sent' ? STATUS[status].text : '',
+      whole ? '' : isOk ? partly : count > 0 ? `${count} left` : '',
       drafted ? 'file comment to send' : comments.some((thread) => thread.state === 'sent') ? 'file comment sent' : '',
       loose > 0 ? `${loose} ${loose === 1 ? 'comment' : 'comments'} without a block` : '',
       change?.generated ? 'generated' : '',
       !isOk && session.isKeptForComments(file) ? 'not ignored yet, has comments' : '',
       folder === '.' || this.#layout === 'tree' ? '' : folder,
     ].filter(Boolean).join(' · ');
-    item.tooltip = file;
+    item.tooltip = whole ? [file, whole.note, STATUS[status!].text].filter(Boolean).join('\n') : file;
     item.iconPath = vscode.ThemeIcon.File;
     item.resourceUri = rowUri(file, isOk && partly === '');
-    if (rows === 0) item.command = this.#open(file);
+    if (rows === 0) item.command = this.#open(file, whole?.id);
     item.contextValue = isOk ? (count > 0 ? 'file.ok' : session.reverted(file).some(({ kind }) => kind === 'deleted') ? 'file.gone' : 'file.reverted')
       : !change ? 'file.unlisted' : session.isFileOk(file) ? 'file.done' : 'file';
     return item;

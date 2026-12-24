@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
-import { colorsOf, Highlighter, fileNextTo, linesAround, panelState } from '../session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, picturesOf } from '../session/viewModel.ts';
 import { type CodeView, isCodeView } from '../shared/codeView.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
@@ -194,6 +194,11 @@ export class ReviewPanel {
         this.#active = message.blockId;
         return this.#actions.reading(message.blockId);
       case 'view': return this.#setView(message.view);
+      case 'pictures': {
+        const { path, version } = message;
+        this.#post({ type: 'pictures', path, version, ...(await picturesOf(session, path)) });
+        return;
+      }
       case 'approve': return this.#actions.approve(message.blockId);
       case 'withdraw': return this.#actions.undo(message.blockId);
       case 'undoLast': return this.#actions.undoLast();

@@ -25,7 +25,7 @@ New here? Start with [Your first review](../README.md#your-first-review).
 
 ## Blocks and their status
 
-A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. New files are split by function where Racoon recognizes the language. Renames, binary files and permission changes get a block of their own.
+A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. New files are split by function where Racoon recognizes the language. Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
 
 | Status | Color | Meaning |
 | --- | --- | --- |
@@ -78,6 +78,16 @@ The selector at the top changes how the code is shown, for all blocks. `Alt+L` g
 In **New** and **Old**, changed lines have a colored bar, and a note such as "2 lines deleted here" marks what the view leaves out. Racoon remembers your choice.
 
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
+
+#### Images
+
+The card of an image shows the image itself, with its size. When there is an older version, the same four ways apply:
+
+- **Changes**: both versions, with the changed parts marked in pink on the new one
+- **Side by side**: both versions, without marks
+- **New** and **Old**: only one of them, larger
+
+PNG, JPEG, GIF, WebP, AVIF, BMP and ICO files are shown this way. An SVG is also code, so it has a preview at the top and its blocks below. Images over 20 MB are not shown.
 
 ### In the editor
 

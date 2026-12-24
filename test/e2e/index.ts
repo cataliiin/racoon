@@ -1,7 +1,7 @@
 import { proposalLines } from '../../src/session/viewModel.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { RacoonApi } from '../../src/extension/extension.ts';
@@ -517,6 +517,26 @@ const tests: Record<string, () => Promise<string | void>> = {
       await vscode.env.clipboard.writeText(clipboard);
     }
     assert.equal(statuses()[1], 'saveOrder():sent');
+  },
+
+  'an image is a single row, with a single comment': async () => {
+    const session = api.session()!;
+    const logo = path.join(root, 'logo.png');
+    const image = () => session.findFile('logo.png')?.blocks[0];
+    writeFileSync(logo, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    try {
+      await until(() => image() !== undefined, 'the image is noticed');
+      await vscode.commands.executeCommand('racoon.changes.focus');
+      await api.panel.open('logo.png', image()!.id);
+      const selected = () => api.changesView.selection[0];
+      await until(() => selected()?.path === 'logo.png', 'the image is selected in the list');
+      assert.equal(selected()!.kind, 'file');
+      await vscode.commands.executeCommand('racoon.list.ok', selected());
+      assert.equal(session.status(image()!), 'ok');
+    } finally {
+      rmSync(logo);
+    }
+    await until(() => image() === undefined, 'the image is gone');
   },
 
   'a commit empties the list and its blocks can still be reviewed': async () => {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
-import { allBlocks, type Block, type Thread } from '../core/types.ts';
+import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
@@ -890,7 +890,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         return;
       }
       const inEditor = editor && editors.fileOf(editor.document.uri) === file;
-      if (!fitsEditor(file) || (surface === 'panel' && !inEditor)) {
+      if (!fitsEditor(file) || wholeBlock(file) || (surface === 'panel' && !inEditor)) {
         await panel.commentOnFile(file.path);
         return;
       }

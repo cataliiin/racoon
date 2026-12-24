@@ -133,6 +133,15 @@ export function fileAnchor(file: FileChange): Anchor {
   };
 }
 
+/**
+ * The only block of a file that changed as a whole, such as an image: there is nothing
+ * inside it to talk about apart from the file itself.
+ */
+export function wholeBlock(file: FileChange | undefined): Block | null {
+  const only = file?.blocks.length === 1 ? file.blocks[0]! : null;
+  return only?.kind === 'meta' ? only : null;
+}
+
 export function allBlocks(snapshot: Snapshot): Block[] {
   return snapshot.files.flatMap((file) => file.blocks);
 }

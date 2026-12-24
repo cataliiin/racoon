@@ -8,6 +8,7 @@ import { CodeEditor } from './codeEditor.ts';
 import { button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
+import { pictures, receivePictures } from './pictures.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
 
@@ -182,6 +183,7 @@ function carryEntries(next: PanelState): void {
 
 function openFileComment(): void {
   const file = state?.file;
+  if (file?.whole && !fileDraft(file)) return openComment(file.blocks[0]!);
   if (!file || (!file.canComment && !fileDraft(file))) return;
   fileEntry ??= { path: file.path, threadId: null, comment: '' };
   render();
@@ -536,6 +538,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   const draft = draftOf(block);
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
+  if (state?.file?.whole && state.file.image) card.append(preview(state.file));
   if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
@@ -606,6 +609,15 @@ const VIEWS: Record<CodeView, readonly [label: string, title: string]> = {
   old: ['Old', 'Only the code as it was before the change'],
 };
 
+function preview(file: FileView): HTMLElement {
+  return pictures(file, state!.view, (path, version) => post({ type: 'pictures', path, version }));
+}
+
+/** One version alone looks the same in every view. */
+function hasViews({ blocks, image }: FileView): boolean {
+  return (image?.old && image.new) || blocks.some((block) => block.lines.length > 0);
+}
+
 function setView(view: CodeView): void {
   if (!state || state.view === view) return;
   // The code being read stays where it is, even when the blocks above change their height.
@@ -665,7 +677,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       file && current.fileCount > 1 && h('span', { class: 'quiet' }, `file ${current.fileIndex + 1}/${current.fileCount}`),
       file?.note && h('span', { class: 'quiet' }, file.note),
       h('span', { class: 'space' }),
-      file && viewSelector(current.view),
+      file && hasViews(file) && viewSelector(current.view),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
         key: 'write-file', shortcut: hints.commentFile, class: 'link',
       }),
@@ -734,9 +746,13 @@ function body(current: PanelState): HTMLElement {
       ...file.loose.map(loose),
     );
   }
+  if (file.image && !file.whole) {
+    main.append(h('section', { class: 'block', attributes: { 'aria-label': 'Preview' } },
+      h('div', { class: 'head' }, h('span', { class: 'title' }, 'Preview')), preview(file)));
+  }
   const present = file.blocks.filter((block) => !block.reverted);
   main.append(...file.blocks.map((block) =>
-    blockCard(block, block.reverted ? '' : `${present.indexOf(block) + 1}/${present.length}`)));
+    blockCard(block, block.reverted || file.whole ? '' : `${present.indexOf(block) + 1}/${present.length}`)));
   return main;
 }
 
@@ -841,6 +857,10 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
     entries.get(data.blockId)?.editor?.widen(data.around);
     return;
   }
+  if (data.type === 'pictures') {
+    void receivePictures(data).then(render);
+    return;
+  }
   if (data.type === 'colors') {
     entries.get(data.blockId)?.editor?.paint(data.code, data.lines);
     return;
@@ -939,7 +959,7 @@ function press(action: KeyAction): void {
     case 'previousFile':
     case 'nextFile': return post({ type: action });
     case 'commentFile': return openFileComment();
-    case 'view': return state?.file ? setView(nextView(state.view)) : undefined;
+    case 'view': return state?.file && hasViews(state.file) ? setView(nextView(state.view)) : undefined;
     case 'recap':
       if ((state?.drafts ?? 0) > 0) post({ type: 'recap' });
       return;

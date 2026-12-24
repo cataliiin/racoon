@@ -90,8 +90,18 @@ export interface FileView {
   /** Comments about the whole file. */
   readonly comments: readonly ThreadView[];
   readonly canComment: boolean;
+  /** It changed as a whole, so its only block stands for the file. */
+  readonly whole: boolean;
+  /** For images: which versions there are. Their content is asked for apart. */
+  readonly image: { readonly version: string; readonly old: boolean; readonly new: boolean } | null;
   /** Comments whose block could not be found again. */
   readonly loose: readonly ThreadView[];
+}
+
+/** An image to be shown; without an address when it is too large. */
+export interface PictureData {
+  readonly bytes: number;
+  readonly url: string | null;
 }
 
 interface HintsMessage { readonly type: 'hints'; readonly hints: Hints }
@@ -129,6 +139,8 @@ export type ToPanel =
   | { readonly type: 'write'; readonly blockId: string }
   /** The answer to `around`; null when the file is no longer the one shown. */
   | { readonly type: 'around'; readonly blockId: string; readonly around: Around | null }
+  /** The answer to `pictures`; null for a version that is not there. */
+  | { readonly type: 'pictures'; readonly path: string; readonly version: string; readonly old: PictureData | null; readonly new: PictureData | null }
   /** The answer to `colors`: for each line, its pieces with their styles. */
   | { readonly type: 'colors'; readonly blockId: string; readonly code: string; readonly lines: readonly (readonly (readonly [string, string])[])[] };
 
@@ -137,6 +149,7 @@ export type ToExtension =
   /** The block being read has changed. */
   | { type: 'active'; blockId: string }
   | { readonly type: 'view'; readonly view: CodeView }
+  | { readonly type: 'pictures'; readonly path: string; readonly version: string }
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
   | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }

@@ -1,15 +1,16 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
+import { imageType } from '../core/images.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
-import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread } from '../core/types.ts';
+import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
-import { readBlob } from '../git/snapshot.ts';
+import { readBlob, readOldFile } from '../git/snapshot.ts';
 import type { CodeView } from '../shared/codeView.ts';
 import type {
-  Around, BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
+  Around, BlockView, FileView, LineView, PanelState, PartView, PictureData, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
 import type { RevertedBlock, ReviewSession } from './session.ts';
 
@@ -23,7 +24,7 @@ export function placeOf(block: Block): string {
 }
 
 export function titleOf(block: Block): string {
-  if (block.kind === 'meta') return 'File';
+  if (block.kind === 'meta') return imageType(block.path) ? 'Image' : 'File';
   if (block.label) return block.label;
   const place = placeOf(block);
   return place.charAt(0).toUpperCase() + place.slice(1);
@@ -221,6 +222,37 @@ export async function colorsOf(
   return tokens.map((line) => line.map(([part, style]) => [part, style]));
 }
 
+/** Images saved as text, such as SVG, have a preview on top of their code. */
+function imageOf(file: FileChange): FileView['image'] {
+  const type = imageType(file.path);
+  if (!type || (!wholeBlock(file) && type !== 'image/svg+xml')) return null;
+  return { version: `${file.oldBlob}:${file.newBlob}`, old: file.status !== 'added', new: file.status !== 'deleted' };
+}
+
+const MAX_IMAGE = 20_000_000;
+
+/** Both versions of an image, ready to be shown by a page that cannot read files. */
+export async function picturesOf(
+  session: ReviewSession, name: string,
+): Promise<{ old: PictureData | null; new: PictureData | null }> {
+  const file = session.findFile(name);
+  const image = file && imageOf(file);
+  if (!image) return { old: null, new: null };
+  const { root } = session.repository;
+  const target = path.join(root, file.path);
+  const picture = (content: Buffer): PictureData => ({
+    bytes: content.length,
+    url: content.length > MAX_IMAGE ? null : `data:${imageType(file.path)};base64,${content.toString('base64')}`,
+  });
+  const [before, after] = await Promise.all([
+    image.old ? readOldFile(root, session.snapshot.base, file.oldPath ?? file.path).catch(() => null) : null,
+    // A link could lead out of the project.
+    image.new ? lstat(target).then((info) => !info.isFile() ? null
+      : info.size > MAX_IMAGE ? { bytes: info.size, url: null } : readFile(target).then(picture)).catch(() => null) : null,
+  ]);
+  return { old: before && picture(before.content), new: after };
+}
+
 async function fileView(
   session: ReviewSession, highlighter: Highlighter, file: FileChange, context: number,
 ): Promise<FileView> {
@@ -238,7 +270,8 @@ async function fileView(
     place: block.label ? placeOf(block) : '',
     change: changeOf(block),
     status: session.status(block),
-    note: block.note ?? null,
+    // The preview tells more than that it is a binary file.
+    note: (imageType(file.path) ? block.note?.split(' · ').filter((note) => !note.includes('inary file')).join(' · ') : block.note) || null,
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
@@ -267,7 +300,10 @@ async function fileView(
       : null,
     blocks,
     comments: session.fileThreads(file.path).map((thread) => threadView(session, thread)),
-    canComment: !session.isFileOk(file.path),
+    // A second comment about the same thing would only be confusing.
+    canComment: !session.isFileOk(file.path) && !wholeBlock(file),
+    whole: wholeBlock(file) !== null,
+    image: imageOf(file),
     loose: session.looseThreads(file.path).map((thread) => threadView(session, thread)),
   };
 }
@@ -321,7 +357,7 @@ export async function panelState(
   const view =
     file ? await fileView(session, highlighter, file, context)
     : shown !== null ? {
-        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false,
+        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, image: null,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
         loose: session.looseThreads(shown).map((thread) => threadView(session, thread)),
       }
