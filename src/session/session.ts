@@ -25,6 +25,8 @@ export interface DraftInput {
   code?: string | undefined;
   /** Undefined: stays as it was. */
   outside?: readonly OutsideChange[] | undefined;
+  /** The content of the file that the lines of `outside` are about; the current one when missing. */
+  version?: string | undefined;
   /** The block the code was written over, when the file may hold the new code already. */
   base?: Block | undefined;
 }
@@ -446,7 +448,11 @@ export class ReviewSession {
       id: randomUUID(), state: 'draft', comment: '', origin: anchor, track: anchor,
     };
     // New code is written on top of the version now in the file.
-    if (proposes && target && input.outside) thread.origin = anchorOf(target);
+    if (proposes && target && input.outside) {
+      const moved = input.version !== undefined && input.version !== target.newBlob;
+      // The file changed while the user was writing: these lines are still about the old one.
+      thread.origin = moved ? { ...thread.origin, newBlob: input.version! } : anchorOf(target);
+    }
     if (input.base) thread.track = anchorOf(input.base);
     thread.comment = input.comment;
     if (proposes) {
@@ -481,13 +487,15 @@ export class ReviewSession {
   }
 
   /** Like `saveDraft`, for the code alone. Written over the current code, it proposes nothing. */
-  saveCode(blockId: string, code: string, threadId?: string): boolean {
+  saveCode(
+    blockId: string, code: string, threadId?: string, outside?: readonly OutsideChange[], version?: string,
+  ): boolean {
     const block = this.findBlock(blockId);
     const draft =
       this.drafts.find((thread) => thread.id === threadId) ??
       (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
     return this.saveDraft(
-      blockId, { comment: draft?.comment ?? '', code }, draft?.id ?? threadId,
+      blockId, { comment: draft?.comment ?? '', code, outside, version }, draft?.id ?? threadId,
     );
   }
 

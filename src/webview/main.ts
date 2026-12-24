@@ -1,5 +1,6 @@
+import type { OutsideChange } from '../core/proposal.ts';
 import type {
-  BlockView, FileView, PanelState, Status, ThreadView, ToExtension, ToPanel,
+  BlockView, CodeVersion, FileView, LineView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../shared/protocol.ts';
 import { codeLine, plainCode, proposedCode } from './code.ts';
 import { CodeEditor } from './codeEditor.ts';
@@ -21,8 +22,8 @@ interface Entry {
   /** Open while the user writes their version of the code. */
   editor?: CodeEditor;
   receivedCode?: string | null;
-  /** The code when the editor was opened. */
-  opened?: string;
+  /** The version when the editor was opened. */
+  opened?: CodeVersion;
 }
 
 const STATUS: Record<Status, string> = {
@@ -41,7 +42,7 @@ const entries = new Map<string, Entry>();
 /** The comment being written about the whole file. */
 let fileEntry: { path: string; threadId: string | null; comment: string } | null = null;
 /** Versions dropped with Cancel, until something else is written. */
-const cancelled = new Map<string, { readonly code: string; readonly title: string }>();
+const cancelled = new Map<string, { readonly version: CodeVersion; readonly title: string }>();
 /** Everything in the file was Ok when it was opened: it is here to be read again, not to be finished. */
 let openedDone = false;
 /** Blocks folded or unfolded by hand, or opened from the list. */
@@ -66,6 +67,11 @@ function entryFor(block: BlockView): Entry | undefined {
   const entry = { threadId: draft.id, comment: draft.comment };
   entries.set(block.id, entry);
   return entry;
+}
+
+function isUnchanged(block: BlockView, editor: CodeEditor): boolean {
+  const { code, outside = [] } = editor.version;
+  return code === block.code && outside.length === 0;
 }
 
 function closeEditor(entry: Entry): void {
@@ -145,7 +151,7 @@ function carryEntries(next: PanelState): void {
     const block = owner ? undefined : blocks.find((candidate) => candidate.id === blockId);
     if (block) {
       // Sent or discarded meanwhile; an editor opened just now has no draft yet.
-      const writing = entry.editor && block.status !== 'ok' && (entry.editor.focused || entry.editor.code === block.code);
+      const writing = entry.editor && block.status !== 'ok' && (entry.editor.focused || isUnchanged(block, entry.editor));
       if (writing) {
         // Back to the code in the file: there is nothing to keep, but the editor stays.
         entry.threadId = null;
@@ -267,6 +273,21 @@ function loose(thread: ThreadView): HTMLElement {
   );
 }
 
+/** What a proposal changes away from its block. */
+function elsewhere(changes: readonly OutsideChange[], title: string): (Node | false)[] {
+  const line = (kind: LineView['kind'], text: string, oldNo: number | null = null): LineView =>
+    ({ kind, oldNo, newNo: null, spans: [[text, '', false]] });
+  return changes.length === 0 ? [] : [
+    h('div', { class: 'row label' }, title),
+    proposedCode(changes.flatMap(({ line: at, removed, added }, index) => [
+      ...(index > 0 ? [line('gap', '⋯')] : []),
+      ...removed.map((text, offset) => line('removed', text, at + offset)),
+      // A line that is only added has no number of its own; tell where it goes.
+      ...added.map((text, offset) => line('added', text, removed.length === 0 && offset === 0 ? at : null)),
+    ])),
+  ];
+}
+
 function discardDraft(block: BlockView): void {
   const draft = draftOf(block);
   forget(block.id);
@@ -294,8 +315,9 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
   const parts: (Node | false)[] = [comment];
   if (editor) {
     parts.unshift(
-      h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message')),
-      h('div', { class: 'code-editor' }, editor.dom),
+      h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message'),
+        h('span', { class: 'space' }), editor.more.above),
+      editor.dom,
       h('div', { class: 'row' },
         button('Done', () => finishCode(block, entry), {
           key: `done:${block.id}`, shortcut: hints.done, title: 'Keeps your version for the agent and closes the editor',
@@ -309,14 +331,15 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
         h('span', { class: 'space' }),
         button('Continue in VS Code editor', () => continueCode(block, entry), {
           key: `full:${block.id}`, shortcut: hints.open, class: 'link', title: 'For suggestions and errors from the language support',
-        })),
+        }),
+        editor.more.below),
     );
   } else if (draft?.code) {
+    const onlyAround = draft.outside.length > 0 && draft.code.length > 0 &&
+      draft.code.every(({ kind }) => kind === 'context' || kind === 'gap');
     parts.unshift(
-      h('div', { class: 'row label' }, 'Your code'),
-      proposedCode(draft.code),
-      draft.outside > 0 && h('p', { class: 'quiet' },
-        `Also ${draft.outside} ${draft.outside === 1 ? 'change' : 'changes'} elsewhere in the file.`),
+      ...(onlyAround ? [] : [h('div', { class: 'row label' }, 'Your code'), proposedCode(draft.code)]),
+      ...elsewhere(draft.outside, onlyAround ? 'Your changes elsewhere in this file' : 'Also elsewhere in this file'),
       h('div', { class: 'row' },
         button('Edit code', () => openCode(block), { key: `edit:${block.id}`, shortcut: hints.propose }),
         button('Write to file', () => post({ type: 'apply', threadId: draft.id }), {
@@ -358,25 +381,33 @@ function idOf(entry: Entry): string {
 }
 
 /** Opens the code of the block for writing, right here. */
-function openCode(block: BlockView, restored?: string): void {
+function openCode(block: BlockView, restored?: CodeVersion): void {
   if (block.status === 'ok' || !block.canPropose || !state?.file) return;
   cancelled.delete(block.id);
   const entry = entryFor(block) ?? { threadId: null, comment: '' };
   entries.set(block.id, entry);
-  const before = draftOf(block)?.text ?? block.code;
+  const draft = draftOf(block);
+  const before: CodeVersion = {
+    code: draft?.text ?? block.code,
+    // Lines that are no longer the ones in the file stay in the draft as they are.
+    ...(draft?.outsideFits && draft.outside.length > 0 && { outside: draft.outside }),
+    version: block.version,
+  };
   entry.opened ??= before;
   entry.editor ??= new CodeEditor({
     path: state.file.path,
     label: `Your version of ${block.title}`,
-    code: restored ?? before,
+    original: block.code,
+    start: restored ?? before,
     saved: before,
     firstLine: block.firstLine,
     words: () => (state?.file?.blocks ?? []).flatMap(({ lines }) => lines.flatMap(({ spans }) => spans.map(([text]) => text))).join(' '),
-    save: (code) => post({ type: 'code', blockId: idOf(entry), threadId: entry.threadId, code }),
-    color: (code) => post({ type: 'colors', blockId: idOf(entry) || block.id, code }),
+    save: (version) => post({ type: 'code', blockId: idOf(entry), threadId: entry.threadId, ...version }),
+    color: (code, above, below) => post({ type: 'colors', blockId: idOf(entry) || block.id, code, above, below }),
+    around: (above, below) => post({ type: 'around', blockId: idOf(entry) || block.id, above, below }),
     leave: () => {
       const { editor } = entry;
-      if (editor && editor.code === block.code && entry.comment === '' && !entry.threadId) {
+      if (editor && isUnchanged(block, editor) && entry.comment === '' && !entry.threadId) {
         forget(idOf(entry));
         render();
       }
@@ -398,7 +429,7 @@ function savedDraft(block: BlockView): ThreadView | undefined {
 
 /** Closes the editor; the version stays as a draft for the agent. */
 function finishCode(block: BlockView, entry: Entry): void {
-  const unchanged = entry.editor?.code === block.code;
+  const unchanged = entry.editor !== undefined && isUnchanged(block, entry.editor);
   entry.editor?.flush();
   closeEditor(entry);
   if (unchanged && entry.comment === '' && !savedDraft(block)) forget(block.id);
@@ -408,9 +439,9 @@ function finishCode(block: BlockView, entry: Entry): void {
 
 function writeCode(block: BlockView, entry: Entry): void {
   if (!entry.editor) return;
-  const { code } = entry.editor;
+  const { version } = entry.editor;
   entry.editor.flush();
-  post({ type: 'writeCode', blockId: block.id, threadId: entry.threadId, code });
+  post({ type: 'writeCode', blockId: block.id, threadId: entry.threadId, ...version });
   // If it cannot be written, it is still there as a draft.
   closeEditor(entry);
   render();
@@ -419,14 +450,17 @@ function writeCode(block: BlockView, entry: Entry): void {
 
 /** Goes back to what was there before writing; Undo opens the dropped version again. */
 function cancelCode(block: BlockView, entry: Entry): void {
-  const { editor, opened = block.code } = entry;
+  const { editor, opened = { code: block.code } } = entry;
   if (!editor) return;
-  const { code } = editor;
+  const { version } = editor;
   editor.flush();
   closeEditor(entry);
-  if (code !== opened) {
-    cancelled.set(block.id, { code, title: block.title });
-    post({ type: 'code', blockId: block.id, threadId: entry.threadId, code: opened });
+  if (JSON.stringify([version.code, version.outside ?? []]) !== JSON.stringify([opened.code, opened.outside ?? []])) {
+    cancelled.set(block.id, { version, title: block.title });
+    post({
+      type: 'code', blockId: block.id, threadId: entry.threadId, code: opened.code,
+      ...(version.outside && { ...version, code: opened.code, outside: opened.outside ?? [] }),
+    });
   }
   if (entry.comment === '' && !savedDraft(block)) forget(block.id);
   render();
@@ -443,7 +477,7 @@ function continueCode(block: BlockView, entry: Entry): void {
 /** Takes back the last decision about the block. */
 function undoBlock(block: BlockView): void {
   const dropped = cancelled.get(block.id);
-  if (dropped !== undefined) openCode(block, dropped.code);
+  if (dropped !== undefined) openCode(block, dropped.version);
   else if (block.status === 'ok' || (block.edited && block.edited.before !== null)) post({ type: 'withdraw', blockId: block.id });
   // After a decision the page has moved on to the next block.
   else post({ type: 'undoLast' });
@@ -483,7 +517,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   );
   const card = h('article', {
     class: `block ${block.status}${block.id === activeId ? ' active' : ''}`,
-    attributes: { 'data-block': block.id, 'aria-label': `Block ${position.replace('/', ' of ')}, ${block.title}, ${text}` },
+    attributes: { 'data-block': block.id, ...(block.id === activeId && { 'aria-current': 'true' }), 'aria-label': `Block ${position.replace('/', ' of ')}, ${block.title}, ${text}` },
   });
   card.append(head);
   card.addEventListener('focusin', () => setActive(block.id));
@@ -701,9 +735,13 @@ function announce(): void {
 
 function setActive(id: string): void {
   if (activeId === id) return;
-  cardOf(activeId)?.classList.remove('active');
+  const before = cardOf(activeId);
+  before?.classList.remove('active');
+  before?.removeAttribute('aria-current');
   activeId = id;
-  cardOf(id)?.classList.add('active');
+  const card = cardOf(id);
+  card?.classList.add('active');
+  card?.setAttribute('aria-current', 'true');
   announce();
 }
 
@@ -740,7 +778,7 @@ function visible(next: PanelState): string {
   return JSON.stringify(next, (name, value: unknown) => {
     if (name !== 'threads' && name !== 'comments') return value;
     return (value as ThreadView[]).map((thread) =>
-      thread.state === 'draft' ? { ...thread, comment: '', ...(writing && { code: null, text: null }) } : thread,
+      thread.state === 'draft' ? { ...thread, comment: '', ...(writing && { code: null, text: null, outside: [] }) } : thread,
     );
   });
 }
@@ -767,6 +805,10 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   if (data.type === 'write') {
     const block = state?.file?.blocks.find(({ id }) => id === data.blockId);
     if (block) openCode(block);
+    return;
+  }
+  if (data.type === 'around') {
+    entries.get(data.blockId)?.editor?.widen(data.around);
     return;
   }
   if (data.type === 'colors') {

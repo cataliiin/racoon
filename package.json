@@ -1031,18 +1031,18 @@
         "racoon.blocksInEditors": {
           "type": "string",
           "enum": [
-            "always",
-            "fromRacoon"
+            "fromRacoon",
+            "always"
           ],
           "enumItemLabels": [
-            "In Every Changed File",
-            "Only in Files Opened From Racoon"
+            "Only in Files Opened From Racoon",
+            "In Every Changed File"
           ],
           "enumDescriptions": [
-            "Highlights, actions and comments show up however you open the file.",
-            "Files you open on your own stay clean, and the Racoon shortcuts do nothing in them."
+            "Files you open on your own stay clean, and the Racoon shortcuts do nothing in them.",
+            "Highlights, actions and comments show up however you open the file."
           ],
-          "default": "always",
+          "default": "fromRacoon",
           "markdownDescription": "Where to show the blocks in editors. Choose **Toggle Blocks in Editors** from the `…` menu of the Racoon list, or use its shortcut, to switch quickly.",
           "order": 2
         },

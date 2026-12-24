@@ -1,13 +1,15 @@
 import * as vscode from 'vscode';
 import type { Shortcuts } from './shortcuts.ts';
 import { placeBlocks } from '../core/placeBlocks.ts';
-import { readWritten, type Region, shiftRegion, type Written } from '../core/proposal.ts';
+import { placesElsewhere, readWritten, type Region, shiftRegion, type Written } from '../core/proposal.ts';
 import type { Block } from '../core/types.ts';
 import type { Adopted, ReviewSession } from '../session/session.ts';
 import { titleOf } from '../session/viewModel.ts';
 import type { EditorReview } from './editorReview.ts';
 
 const SETTLE = 60;
+/** Comparing the whole file waits for a pause in typing. */
+const LOOK_DELAY = 80;
 
 interface CodeEdit {
   readonly block: Block;
@@ -37,9 +39,13 @@ export class CodeEdits {
   readonly #restored: (uri: vscode.Uri) => void;
   readonly #lensesChanged = new vscode.EventEmitter<void>();
   readonly #style: vscode.TextEditorDecorationType;
+  readonly #elsewhereStyle: vscode.TextEditorDecorationType;
   readonly #disposables: vscode.Disposable[];
   readonly #shortcuts: Shortcuts;
   #edit: CodeEdit | null = null;
+  /** What the user changed away from the block; it is part of their version too. */
+  #elsewhere: readonly { start: number; count: number }[] = [];
+  #looking: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     session: () => ReviewSession | null,
@@ -55,7 +61,7 @@ export class CodeEdits {
     this.#adopted = adopted;
     this.#restored = restored;
     this.#shortcuts = shortcuts;
-    this.#style = vscode.window.createTextEditorDecorationType({
+    const style = () => vscode.window.createTextEditorDecorationType({
       isWholeLine: true,
       borderStyle: 'solid',
       borderWidth: '0 0 0 3px',
@@ -64,10 +70,13 @@ export class CodeEdits {
       overviewRulerColor: new vscode.ThemeColor('charts.orange'),
       overviewRulerLane: vscode.OverviewRulerLane.Center,
     });
+    this.#style = style();
+    this.#elsewhereStyle = style();
     this.#disposables = [
       shortcuts.onChange(() => this.#lensesChanged.fire()),
       this.#lensesChanged,
       this.#style,
+      this.#elsewhereStyle,
       vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
         onDidChangeCodeLenses: this.#lensesChanged.event,
         provideCodeLenses: (document) => this.#lenses(document),
@@ -90,11 +99,15 @@ export class CodeEdits {
       vscode.workspace.onDidCloseTextDocument((document) => {
         if (document === this.#edit?.document) this.#end();
       }),
-      vscode.window.onDidChangeVisibleTextEditors(() => this.#draw()),
+      vscode.window.onDidChangeVisibleTextEditors(() => {
+        this.#draw();
+        this.#drawElsewhere();
+      }),
     ];
   }
 
   dispose(): void {
+    clearTimeout(this.#looking);
     for (const item of this.#disposables) item.dispose();
   }
 
@@ -374,6 +387,38 @@ export class CodeEdits {
     });
     this.#lensesChanged.fire();
     this.#draw();
+    clearTimeout(this.#looking);
+    if (edit) this.#looking = setTimeout(() => this.#look(), LOOK_DELAY);
+    else this.#look();
+  }
+
+  #look(): void {
+    const before = this.#elsewhere.length;
+    this.#elsewhere = this.#edit ? placesElsewhere(this.#edit.place, this.#read()) : [];
+    this.#drawElsewhere();
+    if (this.#elsewhere.length !== before) this.#lensesChanged.fire();
+  }
+
+  #drawElsewhere(): void {
+    for (const editor of vscode.window.visibleTextEditors) {
+      const mine = editor.document === this.#edit?.document ? this.#elsewhere : [];
+      // Where lines were only deleted there is nothing to color.
+      editor.setDecorations(this.#elsewhereStyle, mine.filter(({ count }) => count > 0)
+        .map(({ start, count }) => new vscode.Range(start, 0, start + count - 1, 0)));
+    }
+  }
+
+  /** Goes to the next change away from the block, and from the last one to the first. */
+  async showElsewhere(): Promise<void> {
+    if (!this.#edit) return;
+    this.#look();
+    await this.#show();
+    const editor = vscode.window.activeTextEditor;
+    const next = this.#elsewhere.find(({ start }) => start > (editor?.selection.active.line ?? 0)) ?? this.#elsewhere[0];
+    if (!editor || !next) return;
+    const at = editor.document.validatePosition(new vscode.Position(next.start, 0));
+    editor.selection = new vscode.Selection(at, at);
+    editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   }
 
   #draw(): void {
@@ -396,6 +441,11 @@ export class CodeEdits {
       { title: 'Propose to Agent', command: 'racoon.write.propose', tooltip: this.#shortcuts.tip('The agent gets your code; the file goes back to what it was', 'done') },
       { title: 'Write to File', command: 'racoon.write.file', tooltip: `Saves your code now, without the agent; you can still comment on it${save}` },
       { title: 'Cancel', command: 'racoon.write.cancel', tooltip: this.#shortcuts.tip('Drops your version', 'cancel') },
+      ...(this.#elsewhere.length > 0 ? [{
+        title: `+${this.#elsewhere.length} ${this.#elsewhere.length === 1 ? 'change' : 'changes'} elsewhere`,
+        command: 'racoon.write.elsewhere',
+        tooltip: 'You also changed this file away from the block. It is part of your version. Click to see where.',
+      }] : []),
     ].map((command) => new vscode.CodeLens(new vscode.Range(start, start), command));
   }
 }

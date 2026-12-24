@@ -138,9 +138,40 @@ export function readWritten(
   return whole.outside.length <= without.outside.length ? whole : without;
 }
 
+/** Makes a range of lines longer until no change is only partly inside. */
+export function widerRange(from: number, to: number, changes: readonly OutsideChange[]): readonly [number, number] {
+  for (const { line, removed } of [...changes, ...changes]) {
+    const last = line + removed.length - 1;
+    if (removed.length === 0 || line > to || last < from) continue;
+    from = Math.min(from, line);
+    to = Math.max(to, last);
+  }
+  return [from, to];
+}
+
+/** Some lines of a file, the first one being `from`, with the changes that fall among them already made. */
+export function withChanges(
+  lines: readonly string[], from: number, changes: readonly OutsideChange[],
+): { lines: string[]; left: OutsideChange[] } {
+  const isInside = ({ line, removed }: OutsideChange) => line >= from && line + removed.length <= from + lines.length;
+  const result = [...lines];
+  for (const { line, removed, added } of changes.filter(isInside).sort((a, b) => b.line - a.line)) {
+    result.splice(line - from, removed.length, ...added);
+  }
+  return { lines: result, left: changes.filter((change) => !isInside(change)) };
+}
+
+/** Where the changes away from the block are in the edited text, lines counted from 0. */
+export function placesElsewhere(
+  place: { start: number; count: number }, { lines, outside }: Pick<Written, 'lines' | 'outside'>,
+): { start: number; count: number }[] {
+  const block = { newStart: place.count === 0 ? place.start : place.start + 1, newCount: place.count };
+  return placesAfter(block, lines, outside).reversed.map(({ line, removed }) => ({ start: line - 1, count: removed.length }));
+}
+
 /** Where everything ends up once the block and the outside changes are written. */
 export function placesAfter(
-  block: Block,
+  block: Pick<Block, 'newStart' | 'newCount'>,
   lines: readonly string[],
   outside: readonly OutsideChange[],
 ): { first: number; added: Map<number, string>; reversed: OutsideChange[] } {

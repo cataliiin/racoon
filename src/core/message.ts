@@ -88,14 +88,16 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   if (anchor.removed.length > 0 && block?.change === 'removed') code('deleted', 'Deleted code', anchor.removed.join('\n'));
   parts.push(...comment);
   if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.', proposal: true });
-  else if (thread.code !== undefined) {
+  // Sometimes only the code around the block has to change.
+  const around = thread.outside?.length && thread.code === thread.origin.code.join('\n').replaceAll('\r', '');
+  if (thread.code && !around) {
     code('proposed', 'Proposed code', thread.code);
   }
   if (thread.outside?.length) {
     const changes = thread.outside.map(({ line, removed, added }) =>
       [`@@ line ${line} @@`, ...removed.map((text) => `-${text}`), ...added.map((text) => `+${text}`)].join('\n'),
     );
-    code('outside', 'It also needs these changes in the same file', changes.join('\n'));
+    code('outside', around ? 'Proposed changes elsewhere in the same file' : 'It also needs these changes in the same file', changes.join('\n'));
   }
   return parts;
 }

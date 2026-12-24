@@ -3,9 +3,14 @@
  * keys pressed in our pages too, and only has to know when they have the focus.
  */
 export function reportFocus(report: (focused: boolean) => void): void {
-  window.addEventListener('focus', () => report(true));
-  window.addEventListener('blur', () => report(false));
-  report(document.hasFocus());
+  const set = (focused: boolean): void => {
+    // Without the focus, the shortcuts go somewhere else, and the page has to show it.
+    document.body.classList.toggle('focused', focused);
+    report(focused);
+  };
+  window.addEventListener('focus', () => set(true));
+  window.addEventListener('blur', () => set(false));
+  set(document.hasFocus());
 }
 
 let held = false;

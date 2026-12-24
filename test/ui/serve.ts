@@ -12,7 +12,7 @@ import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
-import { colorsOf, Highlighter, fileNextTo, panelState } from '../../src/session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, linesAround, panelState } from '../../src/session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 
 const PORT = 4173;
@@ -127,9 +127,9 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       console.log('opens the editor');
       break;
     }
-    case 'code': session.saveCode(message.blockId, message.code, message.threadId ?? undefined); break;
+    case 'code': session.saveCode(message.blockId, message.code, message.threadId ?? undefined, message.outside, message.version); break;
     case 'writeCode': {
-      session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+      session.saveCode(message.blockId, message.code, message.threadId ?? undefined, message.outside, message.version);
       const target = session.findBlock(message.blockId);
       const draft = target && session.threadsOf(target).find((thread) => thread.code !== undefined);
       if (draft) console.log('apply:', await session.apply(draft.id));
@@ -137,7 +137,12 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
     }
     case 'colors': {
       const target = session.findBlock(message.blockId);
-      return target ? [{ ...message, lines: await colorsOf(session, target, message.code) }] : [];
+      return target ? [{ ...message, lines: await colorsOf(session, target, message.code, message.above, message.below) }] : [];
+    }
+    case 'around': {
+      const { type, blockId, above, below } = message;
+      const target = session.findBlock(blockId);
+      return [{ type, blockId, around: target ? await linesAround(session, target, above, below) : null }];
     }
     case 'revert': console.log('revert:', await session.revert(message.blockId)); break;
     case 'fileDraft': session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined); break;

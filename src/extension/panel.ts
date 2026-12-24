@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
-import { colorsOf, Highlighter, fileNextTo, panelState } from '../session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, linesAround, panelState } from '../session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
@@ -169,16 +169,22 @@ export class ReviewPanel {
       case 'undoLast': return this.#actions.undoLast();
       case 'revert': return this.#actions.revert(message.blockId);
       case 'colors': {
-        const { blockId, code } = message;
+        const { blockId, code, above, below } = message;
         const block = session.findBlock(blockId);
-        if (block) this.#post({ type: 'colors', blockId, code, lines: await colorsOf(session, block, code) });
+        if (block) this.#post({ type: 'colors', blockId, code, lines: await colorsOf(session, block, code, above, below) });
+        return;
+      }
+      case 'around': {
+        const { blockId, above, below } = message;
+        const block = session.findBlock(blockId);
+        this.#post({ type: 'around', blockId, around: block ? await linesAround(session, block, above, below) : null });
         return;
       }
       case 'code':
-        session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+        session.saveCode(message.blockId, message.code, message.threadId ?? undefined, message.outside, message.version);
         return;
       case 'writeCode': {
-        session.saveCode(message.blockId, message.code, message.threadId ?? undefined);
+        session.saveCode(message.blockId, message.code, message.threadId ?? undefined, message.outside, message.version);
         const block = session.findBlock(message.blockId);
         const draft = session.drafts.find((thread) => thread.id === message.threadId) ??
           (block && session.threadsOf(block).find((thread) => thread.state === 'draft'));

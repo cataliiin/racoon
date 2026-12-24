@@ -57,7 +57,7 @@ Din meniul `…` al listei, „Settings” deschide setările Racoon din VS Code
 | Setare | Ce face | Implicit |
 | --- | --- | --- |
 | `racoon.openInEditor` | Fișierul deschis din panou apare peste panou sau alături, în paralel | peste panou |
-| `racoon.blocksInEditors` | Blocurile apar în orice fișier modificat sau doar în cele deschise din Racoon; `Alt+B` o schimbă | în orice fișier |
+| `racoon.blocksInEditors` | Blocurile apar doar în fișierele deschise din Racoon sau în orice fișier modificat; `Alt+B` o schimbă | doar în cele deschise din Racoon |
 | `racoon.navigateOkBlocks` | Navigarea se oprește și la blocurile și fișierele Ok | nu |
 | `racoon.contextLines` | Câte linii neschimbate se văd în panou deasupra și dedesubtul unei modificări, între 0 și 50. Contează doar la afișare: ce e Ok rămâne Ok | 3 |
 | `racoon.shortcuts.showHints` | Arată tastele pe butoane și în explicații | da |
@@ -74,6 +74,8 @@ Blocul se mută la „Ok”, iar mesajul îi spune agentului ce ai scos, ca să 
 ## Varianta ta de cod
 
 În panou scrii chiar sub bloc, într-un editor mic: culori, sugestii din cuvintele fișierului, căutare, mai multe cursoare, `Ctrl+/`, `Ctrl+D`, indentare. Se salvează singur ca ciornă pentru agent. „Write to file” o scrie direct în fișier și marchează blocul Ok.
+
+Trebuie să schimbi ceva și lângă bloc? „↑ Extend 10 lines” și „↓ Extend 10 lines”, din dreapta editorului mic, sus și jos, aduc liniile vecine. Ce schimbi în ele se marchează cu portocaliu și pleacă la agent separat, ca modificare în același fișier; liniile neatinse nu se trimit.
 
 Dacă agentul poate schimba ceva la codul tău, spune-i în comentariu, sub cod. „Delete draft” șterge ciorna cu tot cu comentariu, iar `Alt+U` o aduce înapoi.
 
@@ -107,15 +109,21 @@ Când ai încredere într-o modificare, bifa dublă de pe un fișier sau folder 
 
 ## Când lucrezi normal
 
-`Alt+B` ascunde din editoare tot ce ține de Racoon: evidențierea, acțiunile, comentariile, poziția din bara de jos și scurtăturile. Verificarea merge mai departe în listă și în panou, iar fișierele pe care le deschizi din Racoon își arată în continuare blocurile, până le închizi. Încă un `Alt+B` le arată peste tot. Alegerea se ține minte.
+Fișierele pe care le deschizi tu rămân curate: fără evidențiere, acțiuni, comentarii sau scurtături Racoon. Blocurile apar doar în cele deschise din Racoon, până le închizi. `Alt+B` le arată în orice fișier modificat, iar încă un `Alt+B` le ascunde din nou, și din cele deschise din Racoon. Alegerea se ține minte.
 
 În panou, un fișier în care totul e Ok se deschide cu tot codul la vedere. Cât timp mai ai ceva de verificat în el, blocurile Ok se strâng, ca să rămână loc pentru celelalte; se deschid cu un click, aici sau în listă.
+
+## Ce card răspunde la taste
+
+În panou, scurtăturile se referă la un singur bloc: cel cu chenar în culoarea statusului și butonul „Ok” plin. La celelalte tastele de pe butoane sunt estompate. Când lucrezi în altă parte din VS Code, chenarul se subțiază și se estompează toate.
 
 ## Direct în editor
 
 De pe rândul „Changes”, „Review in the Editor” mută verificarea în editorul obișnuit: fișierul întreg, cu blocurile evidențiate și acțiunile deasupra fiecăruia. „Review in the Racoon Panel” te aduce înapoi. Ciornele și stările sunt aceleași în ambele.
 
 Cât timp scrii o variantă, ai culorile și IntelliSense-ul obișnuite. „Propose to Agent” o păstrează ca ciornă și aduce fișierul la loc; „Write to File” o salvează și marchează blocul Ok. Dacă ai și un comentariu, pleacă la agent cu referire la codul nou.
+
+Poți modifica orice în fișier, nu doar blocul. Ce e în afara lui se marchează tot cu portocaliu, iar deasupra blocului scrie, de exemplu, „+2 changes elsewhere”; un clic te duce la următoarea.
 
 Sub bloc vezi ce schimbă propunerea ta: verde ce adaugi, roșu ce scoți.
 

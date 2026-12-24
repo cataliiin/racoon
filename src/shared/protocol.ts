@@ -1,3 +1,4 @@
+import type { OutsideChange } from '../core/proposal.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
 
 /** Messages between the extension and the review panel. */
@@ -24,13 +25,34 @@ export interface ThreadView {
   /** The proposed code itself. */
   readonly text: string | null;
   /** Changes the proposed code needs elsewhere in the file. */
-  readonly outside: number;
+  readonly outside: readonly OutsideChange[];
+  /** The lines of `outside` are still the ones in the file. */
+  readonly outsideFits: boolean;
   /** About code the user wrote. */
   readonly own: boolean;
   /** The block is no longer as it was when this was written or sent. */
   readonly changed: boolean;
   readonly oldCode: string;
   readonly place: string;
+}
+
+/** The user's version of a block, with what it changes in the lines around it. */
+export interface CodeVersion {
+  readonly code: string;
+  /** Missing: only the block was in sight, so what was changed elsewhere before stays. */
+  readonly outside?: readonly OutsideChange[];
+  /** The content of the file that the lines of `outside` are about. */
+  readonly version?: string;
+}
+
+/** Lines right next to a block, as they are in the file. */
+export interface Around {
+  readonly above: readonly string[];
+  readonly below: readonly string[];
+  /** Where the block starts, and how many lines the file has. */
+  readonly first: number;
+  readonly total: number;
+  readonly version: string;
 }
 
 export interface BlockView {
@@ -49,6 +71,8 @@ export interface BlockView {
   readonly code: string;
   /** The first line of `code` in the file. */
   readonly firstLine: number;
+  /** Tells apart the contents the file had; line numbers only hold for one of them. */
+  readonly version: string;
   /** What putting the old code back is called for this block; null when it cannot be done. */
   readonly revert: string | null;
   /** The old code was put back: what happened, and what Undo is called. */
@@ -100,6 +124,8 @@ export type ToPanel =
   | { readonly type: 'commentFile' }
   /** Opens the code of a block for writing. */
   | { readonly type: 'write'; readonly blockId: string }
+  /** The answer to `around`; null when the file is no longer the one shown. */
+  | { readonly type: 'around'; readonly blockId: string; readonly around: Around | null }
   /** The answer to `colors`: for each line, its pieces with their styles. */
   | { readonly type: 'colors'; readonly blockId: string; readonly code: string; readonly lines: readonly (readonly (readonly [string, string])[])[] };
 
@@ -110,9 +136,11 @@ export type ToExtension =
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
   | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }
-  | { readonly type: 'colors'; readonly blockId: string; readonly code: string }
+  /** `code` may come with lines around the block: so many of the file's lines above and below it. */
+  | { readonly type: 'colors'; readonly blockId: string; readonly code: string; readonly above: number; readonly below: number }
+  | { readonly type: 'around'; readonly blockId: string; readonly above: number; readonly below: number }
   /** `code` keeps it as a draft; `writeCode` also writes it into the file. */
-  | { readonly type: 'code' | 'writeCode'; readonly blockId: string; readonly threadId: string | null; readonly code: string }
+  | ({ readonly type: 'code' | 'writeCode'; readonly blockId: string; readonly threadId: string | null } & CodeVersion)
   | {
       readonly type: 'draft';
       readonly blockId: string;

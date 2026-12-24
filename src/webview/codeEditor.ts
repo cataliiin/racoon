@@ -2,14 +2,21 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, closeCompletion, co
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, indentService, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorState, StateEffect, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
 import {
   Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap,
   lineNumbers, rectangularSelection,
 } from '@codemirror/view';
+import {
+  type OutsideChange, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges, type Written,
+} from '../core/proposal.ts';
+import type { Around, CodeVersion } from '../shared/protocol.ts';
+import { button, h } from './dom.ts';
 
 const SAVE_DELAY = 300;
 const COLOR_DELAY = 60;
+/** Lines that one click brings into the editor. */
+const MORE = 10;
 const nonce = (document.currentScript as HTMLScriptElement | null)?.nonce ?? '';
 
 type Lines = readonly (readonly (readonly [string, string])[])[];
@@ -25,15 +32,81 @@ const colors = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+/** What the editor shows: the block, and maybe lines of the file around it. */
+interface Zone {
+  /** The block in the text being edited. */
+  readonly region: Region;
+  /** The same lines as they are in the file, and where the block is among them. */
+  readonly original: readonly string[];
+  readonly above: number;
+  readonly count: number;
+  /** The first line shown, counted from 1. */
+  readonly top: number;
+}
+
+const setZone = StateEffect.define<Zone>();
+const zoneField = StateField.define<Zone>({
+  create: () => ({ region: { start: 0, end: 0 }, original: [], above: 0, count: 0, top: 1 }),
+  update(zone, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setZone)) return effect.value;
+    if (!transaction.docChanged) return zone;
+    const edits: { offset: number; length: number; text: string }[] = [];
+    transaction.changes.iterChanges((from, to, _fromB, _toB, text) =>
+      edits.push({ offset: from, length: to - from, text: text.toString() }));
+    // Offsets are about the text before, so start from the end.
+    return { ...zone, region: edits.reverse().reduce(shiftRegion, zone.region) };
+  },
+});
+
+function isWide({ original, count }: Zone): boolean {
+  return original.length > count;
+}
+
+/** Tells the user's version of the block from what they changed around it. */
+function written(state: EditorState): Written {
+  const zone = state.field(zoneField);
+  const code = state.doc.toString();
+  if (!isWide(zone)) return { code, lines: code.split('\n'), outside: [] };
+  // The last line break makes an empty last line count.
+  return readWritten(
+    `${zone.original.join('\n')}\n`, `${code}\n`, { start: zone.above, count: zone.count }, zone.region,
+  );
+}
+
+const aroundLine = Decoration.line({ class: 'cm-around' });
+const elsewhereLine = Decoration.line({ class: 'cm-around cm-elsewhere' });
+/** Sets the lines around the block apart, and shows which of them the user changed. */
+const surroundings = EditorView.decorations.compute([zoneField, 'doc'], (state) => {
+  const zone = state.field(zoneField);
+  if (!isWide(zone)) return Decoration.none;
+  const { doc } = state;
+  const changed = new Set(placesElsewhere({ start: zone.above, count: zone.count }, written(state))
+    .flatMap(({ start, count }) => Array.from({ length: count }, (_, index) => start + index + 1)));
+  const first = doc.lineAt(Math.min(zone.region.start, doc.length)).number;
+  const last = doc.lineAt(Math.min(zone.region.end, doc.length)).number;
+  const marks = [];
+  for (let number = 1; number <= doc.lines; number++) {
+    if (changed.has(number)) marks.push(elsewhereLine.range(doc.line(number).from));
+    else if (number < first || number > last) marks.push(aroundLine.range(doc.line(number).from));
+  }
+  return Decoration.set(marks);
+});
+
 const theme = EditorView.theme({
-  '&': { color: 'var(--vscode-editor-foreground)', backgroundColor: 'var(--vscode-editor-background)', maxHeight: '60vh' },
+  '&': { color: 'var(--vscode-editor-foreground)', backgroundColor: 'var(--vscode-editor-background)', maxHeight: 'calc(60vh + var(--room, 0px))' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { font: 'var(--vscode-editor-font-size, 13px) / 1.5 var(--vscode-editor-font-family, monospace)' },
   '.cm-gutters': {
-    color: 'var(--vscode-editorLineNumber-foreground)', backgroundColor: 'transparent', border: 'none',
+    // Long lines pass below the numbers when scrolled.
+    color: 'var(--vscode-editorLineNumber-foreground)', backgroundColor: 'var(--vscode-editor-background)', border: 'none',
   },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '5ch', paddingRight: '2ch' },
   '.cm-activeLine': { backgroundColor: 'var(--vscode-editor-lineHighlightBackground, transparent)' },
+  '.cm-around': { backgroundColor: 'color-mix(in srgb, var(--vscode-foreground) 7%, transparent)' },
+  '.cm-elsewhere': {
+    backgroundColor: 'var(--vscode-racoon-editBackground, #d1861620)',
+    boxShadow: 'inset 3px 0 var(--vscode-charts-orange, #d18616)',
+  },
   '.cm-cursor': { borderLeftColor: 'var(--vscode-editorCursor-foreground)', borderLeftWidth: '2px' },
   '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
     background: 'var(--vscode-editor-selectionBackground)',
@@ -80,35 +153,67 @@ function commentOf(path: string): { line?: string; block?: { open: string; close
 export interface CodeEditorOptions {
   readonly path: string;
   readonly label: string;
-  readonly code: string;
-  /** What the extension knows already; `code` when missing. */
-  readonly saved?: string;
+  /** The block as it is in the file. */
+  readonly original: string;
+  readonly start: CodeVersion;
+  /** What the extension knows already. */
+  readonly saved: CodeVersion;
   readonly firstLine: number;
   /** Code seen on the page, for word suggestions. */
   readonly words: () => string;
   /** Called when the typing pauses. */
-  readonly save: (code: string) => void;
-  readonly color: (code: string) => void;
+  readonly save: (version: CodeVersion) => void;
+  /** Asks for the colors of the text, which holds so many lines of the file around the block. */
+  readonly color: (text: string, above: number, below: number) => void;
+  /** Asks for lines of the file around the block; the answer goes to `widen`. */
+  readonly around: (above: number, below: number) => void;
   readonly leave: () => void;
 }
 
+function sameVersion(some: CodeVersion, other: CodeVersion): boolean {
+  const text = ({ code, outside = [] }: CodeVersion) => JSON.stringify([code, outside]);
+  return text(some) === text(other);
+}
+
+let editors = 0;
+
 /** A small code editor inside the page. */
 export class CodeEditor {
+  readonly dom: HTMLElement;
   readonly #view: EditorView;
+  /** Buttons that bring in more lines; the page puts them next to the others. */
+  readonly more: Readonly<Record<'above' | 'below', HTMLButtonElement>>;
+  /** Changes farther away in the file, not in sight here. */
+  #far: readonly OutsideChange[];
+  #version: string | undefined;
+  /** Lines in the file; unknown until the first answer. */
+  #total = 0;
+  /** The file has changed since: its lines no longer go with the ones shown here. */
+  #apart = false;
+  /** How much taller the editor may be, for the lines that were brought in. */
+  #room = 0;
   readonly #options: CodeEditorOptions;
-  #saved: string;
+  #saved: CodeVersion;
   #saving: ReturnType<typeof setTimeout> | undefined;
   #coloring: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: CodeEditorOptions) {
     this.#options = options;
-    this.#saved = options.saved ?? options.code;
-    const unit = unitOf(options.code || options.words());
+    this.#saved = options.saved;
+    this.#version = options.start.version;
+    this.#far = options.start.outside ?? [];
+    const { code } = options.start;
+    const original = options.original === '' ? [] : options.original.split('\n');
+    const unit = unitOf(code || options.words());
     this.#view = new EditorView({
-      doc: options.code,
+      doc: code,
       extensions: [
         EditorView.cspNonce.of(nonce),
-        lineNumbers({ formatNumber: (line) => String(line + options.firstLine - 1) }),
+        lineNumbers({ formatNumber: (line, state) => String(line + state.field(zoneField).top - 1) }),
+        zoneField.init(() => ({
+          region: { start: 0, end: code.length }, original, above: 0, count: original.length, top: options.firstLine,
+        })),
+        surroundings,
         highlightSpecialChars(), history(), drawSelection(), rectangularSelection(),
         EditorState.allowMultipleSelections.of(true), EditorState.tabSize.of(4), indentUnit.of(unit),
         EditorState.languageData.of(() => [{ commentTokens: commentOf(options.path) }]),
@@ -150,15 +255,139 @@ export class CodeEditor {
         }),
       ],
     });
-    options.color(options.code);
+    const id = ++editors;
+    const more = (side: 'above' | 'below') => {
+      const element = button('', () => this.#ask(side), { key: `${side}:${id}`, class: 'link more' });
+      element.hidden = true;
+      return element;
+    };
+    this.more = { above: more('above'), below: more('below') };
+    this.dom = h('div', { class: 'code-editor' }, this.#view.dom);
+    this.#color();
+    // Tells how long the file is, so that the buttons know what they can offer.
+    options.around(0, 0);
   }
 
-  get dom(): HTMLElement {
-    return this.#view.dom;
-  }
-
+  /** The user's version of the block alone. */
   get code(): string {
-    return this.#view.state.doc.toString();
+    return written(this.#view.state).code;
+  }
+
+  /** All of the user's version. */
+  get version(): CodeVersion {
+    const zone = this.#view.state.field(zoneField);
+    const { code, outside } = written(this.#view.state);
+    if (!isWide(zone) && this.#far.length === 0) return { code };
+    return {
+      code,
+      outside: [...outside.map((change) => ({ ...change, line: change.line + zone.top - 1 })), ...this.#far]
+        .sort((a, b) => a.line - b.line),
+      ...(this.#version !== undefined && { version: this.#version }),
+    };
+  }
+
+  #below({ original, above, count }: Zone): number {
+    return original.length - above - count;
+  }
+
+  #ask(side: 'above' | 'below'): void {
+    const zone = this.#view.state.field(zoneField);
+    const block = zone.top + zone.above;
+    const end = zone.top + zone.original.length - 1;
+    // What was changed there before has to come along whole.
+    if (side === 'above') {
+      const [from] = widerRange(Math.max(1, zone.top - MORE), zone.top - 1, this.#far);
+      this.#options.around(block - from, this.#below(zone));
+    } else {
+      const [, to] = widerRange(end + 1, Math.min(this.#total, end + MORE), this.#far);
+      this.#options.around(zone.above, to - (block + zone.count - 1));
+    }
+  }
+
+  /** Takes in the lines that were asked for. */
+  widen(around: Around | null): void {
+    const { state } = this.#view;
+    const zone = state.field(zoneField);
+    const pinned = isWide(zone) || this.#far.length > 0;
+    if (!around || (pinned && around.version !== this.#version)) {
+      this.#apart = true;
+      this.#offer();
+      return;
+    }
+    this.#version = around.version;
+    this.#total = around.total;
+    const newAbove = around.above.slice(0, Math.max(0, around.above.length - zone.above));
+    const newBelow = around.below.slice(this.#below(zone));
+    const top = around.first - zone.above - newAbove.length;
+    const before = withChanges(newAbove, top, newAbove.length > 0 ? this.#far : []);
+    const end = around.first + zone.count + this.#below(zone);
+    const after = withChanges(newBelow, end, newBelow.length > 0 ? this.#far : []);
+    if (newAbove.length > 0) this.#far = before.left;
+    if (newBelow.length > 0) this.#far = after.left;
+    const head = before.lines.map((line) => `${line}\n`).join('');
+    const tail = after.lines.map((line) => `\n${line}`).join('');
+    const shift = head.length;
+    const { selection, doc } = state;
+    const place = this.dom.getBoundingClientRect().top;
+    this.#view.dispatch({
+      changes: [{ from: 0, insert: head }, { from: doc.length, insert: tail }],
+      selection: EditorSelection.create(
+        selection.ranges.map(({ anchor, head: to }) => EditorSelection.range(anchor + shift, to + shift)), selection.mainIndex,
+      ),
+      effects: [
+        setZone.of({
+          region: { start: zone.region.start + shift, end: zone.region.end + shift },
+          original: [...newAbove, ...zone.original, ...newBelow],
+          above: zone.above + newAbove.length, count: zone.count, top,
+        }),
+      ],
+      // Undo is about what the user typed.
+      annotations: Transaction.addToHistory.of(false),
+    });
+    this.#offer();
+    if (!head && !tail) return;
+    this.#color();
+    this.#room += (before.lines.length + after.lines.length) * this.#view.defaultLineHeight;
+    this.dom.style.setProperty('--room', `${this.#room}px`);
+    this.#hold(place, tail ? 'below' : 'above');
+  }
+
+  /** Keeps the page where it was while the editor grows, with the new lines in sight inside it. */
+  #hold(place: number, side: 'above' | 'below', frames = 2): void {
+    const { scrollDOM } = this.#view;
+    // The new lines are read from their beginning.
+    scrollDOM.scrollLeft = 0;
+    scrollDOM.scrollTop = side === 'above' ? 0 : scrollDOM.scrollHeight;
+    window.scrollBy(0, this.dom.getBoundingClientRect().top - place);
+    if (side === 'below') {
+      // Only as far as it takes to see the new lines and the button, for one more click.
+      const row = (this.more.below.parentElement ?? this.dom).getBoundingClientRect();
+      const limit = document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight;
+      window.scrollBy(0, Math.max(0, row.bottom + 8 - limit));
+    }
+    // The editor and the browser measure again after the change, and move things on their own.
+    if (frames > 0) requestAnimationFrame(() => this.#hold(place, side, frames - 1));
+  }
+
+  #offer(): void {
+    const zone = this.#view.state.field(zoneField);
+    const left = { above: zone.top - 1, below: this.#total - (zone.top + zone.original.length - 1) };
+    for (const side of ['above', 'below'] as const) {
+      const element = this.more[side];
+      const count = Math.min(MORE, left[side]);
+      const hadFocus = document.activeElement === element;
+      element.hidden = this.#apart || count <= 0;
+      const lines = `${count} ${count === 1 ? 'line' : 'lines'}`;
+      element.textContent = `${side === 'above' ? '↑' : '↓'} Extend ${lines}`;
+      element.setAttribute('aria-label', `Extend ${lines} ${side}`);
+      element.title = `Brings in ${lines} from ${side}, to change them too. The agent only gets what you change.`;
+      if (element.hidden && hadFocus) this.#view.focus();
+    }
+  }
+
+  #color(): void {
+    const zone = this.#view.state.field(zoneField);
+    this.#options.color(this.#view.state.doc.toString(), zone.above, this.#below(zone));
   }
 
   get focused(): boolean {
@@ -185,15 +414,15 @@ export class CodeEditor {
   /** Saves what was typed in the last moments. */
   flush(): void {
     clearTimeout(this.#saving);
-    const { code } = this;
-    if (code === this.#saved) return;
-    this.#saved = code;
-    this.#options.save(code);
+    const { version } = this;
+    if (sameVersion(version, this.#saved)) return;
+    this.#saved = version;
+    this.#options.save(version);
   }
 
   /** Colors for a text that may have changed since they were asked for. */
   paint(code: string, lines: Lines): void {
-    if (code !== this.code) return;
+    if (code !== this.#view.state.doc.toString()) return;
     const marks = [];
     let position = 0;
     for (const [index, text] of code.split('\n').entries()) {
@@ -220,13 +449,13 @@ export class CodeEditor {
     clearTimeout(this.#saving);
     this.#saving = setTimeout(() => this.flush(), SAVE_DELAY);
     clearTimeout(this.#coloring);
-    this.#coloring = setTimeout(() => this.#options.color(this.code), COLOR_DELAY);
+    this.#coloring = setTimeout(() => this.#color(), COLOR_DELAY);
   }
 
   #words(context: Parameters<typeof completeAnyWord>[0]): ReturnType<typeof completeAnyWord> {
     const word = context.matchBefore(/[\p{L}\p{N}_$]+/u);
     if (!word && !context.explicit) return null;
-    const known = new Set(this.code.match(/[\p{L}_$][\p{L}\p{N}_$]{2,}/gu));
+    const known = new Set(this.#view.state.doc.toString().match(/[\p{L}_$][\p{L}\p{N}_$]{2,}/gu));
     const words = new Set(this.#options.words().match(/[\p{L}_$][\p{L}\p{N}_$]{2,}/gu));
     return {
       from: word?.from ?? context.pos,

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { currentCode } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { colorsOf, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { colorsOf, Highlighter, linesAround, panelState } from '../../src/session/viewModel.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 const revert = async (session: ReviewSession, label: string) => {
@@ -180,4 +180,52 @@ test('code written in the panel is kept as a draft and colored in its place', as
   const lines = await colorsOf(session, target, `${code}\n// a comment`);
   assert.equal(lines.length, code.split('\n').length + 1);
   assert.deepEqual(lines.at(-1), [['// a comment', 'comment']]);
+});
+
+test('a version from the panel can change lines around the block', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', `import a;\n\n${fn('one')}`);
+  project.commit('start');
+  project.edit('a.ts', 'step3', 'x');
+  const session = await project.open();
+  const target = block(session, 'one()');
+  const code = currentCode(target).join('\n');
+  const file = project.read('a.ts').split('\n').slice(0, -1);
+  const around = (await linesAround(session, target, 100, 1))!;
+  assert.deepEqual(around.above, file.slice(0, target.newStart - 1), 'no more than there are');
+  assert.deepEqual(around.below, [file[target.newStart - 1 + target.newCount]]);
+  assert.deepEqual([around.first, around.total], [target.newStart, file.length]);
+
+  // Only the import changes; the block itself stays as it is.
+  const outside = [{ line: 1, removed: ['import a;'], added: ['import a, b;'] }];
+  session.saveCode(target.id, code, undefined, outside, around.version);
+  const [draft] = session.drafts;
+  assert.deepEqual(draft?.outside, outside);
+  const message = session.preview();
+  assert.match(message, /Proposed changes elsewhere in the same file[\s\S]*\+import a, b;/);
+  assert.doesNotMatch(message, /Proposed code/, 'the block itself is not proposed anew');
+  assert.deepEqual((await panelState(session, new Highlighter(), 'a.ts')).file!.blocks[0]!.threads[0]!.outsideFits, true);
+
+  // The file moves on while the user is still writing: the lines are about the old one, and nothing is written over.
+  project.edit('a.ts', 'import a;', '// new\nimport a;');
+  await session.refresh();
+  assert.ok(session.saveCode(block(session, 'one()').id, `${code} // more`, draft!.id, outside, around.version));
+  assert.deepEqual(session.drafts[0]?.outside, outside, 'nothing the user wrote is lost');
+  assert.deepEqual(session.outsideOf(draft!.id), []);
+  const before = project.read('a.ts');
+  assert.equal(await session.apply(draft!.id), 'changed');
+  assert.equal(project.read('a.ts'), before);
+});
+
+test('a version with lines around the block is written whole', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', `import a;\n\n${fn('one')}`);
+  project.commit('start');
+  project.edit('a.ts', 'step3', 'x');
+  const session = await project.open();
+  const target = block(session, 'one()');
+  const code = currentCode(target).join('\n').replace('x(', 'mine(');
+  session.saveCode(target.id, code, undefined, [{ line: 1, removed: ['import a;'], added: ['import a, b;'] }], target.newBlob);
+  assert.notEqual(await session.apply(session.drafts[0]!.id), 'changed');
+  assert.match(project.read('a.ts'), /^import a, b;\n[\s\S]*mine\(/);
 });

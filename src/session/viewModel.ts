@@ -8,7 +8,7 @@ import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob } from '../git/snapshot.ts';
 import type {
-  BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
+  Around, BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
 import type { RevertedBlock, ReviewSession } from './session.ts';
 
@@ -163,7 +163,8 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     comment: thread.comment,
     code: proposalLines(thread),
     text: thread.code?.replaceAll('\r', '') ?? null,
-    outside: thread.outside?.length ?? 0,
+    outside: thread.outside ?? [],
+    outsideFits: session.outsideOf(thread.id).length === (thread.outside?.length ?? 0),
     own: thread.own ?? false,
     changed: session.changedSince(thread),
     oldCode: withoutCarriageReturns(origin.code.length > 0 ? origin.code : origin.removed),
@@ -178,18 +179,43 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
     id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: linesOf(block.lines, null, null), code: '', firstLine: 0,
+    lines: linesOf(block.lines, null, null), code: '', firstLine: 0, version: '',
     revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
   };
 }
 
-/** Colors for code that is still being written, seen in its place in the file. */
-export async function colorsOf(session: ReviewSession, block: Block, code: string): Promise<[string, string][][]> {
+async function fileLines(session: ReviewSession, block: Block): Promise<string[]> {
   const text = await readFile(path.join(session.repository.root, block.path), 'utf8').catch(() => '');
-  const lines = text.replaceAll('\r', '').split('\n');
-  const start = block.newCount === 0 ? block.newStart : block.newStart - 1;
+  return text.replace(/^\ufeff/, '').replaceAll('\r', '').split('\n');
+}
+
+/** The first line of the block in the file, from 0. */
+function startOf(block: Block): number {
+  return block.newCount === 0 ? block.newStart : block.newStart - 1;
+}
+
+/** Lines right above and below a block. Null when the block is no longer there. */
+export async function linesAround(session: ReviewSession, block: Block, above: number, below: number): Promise<Around | null> {
+  const lines = await fileLines(session, block);
+  if (lines.at(-1) === '') lines.pop();
+  const start = startOf(block);
+  const end = start + block.newCount;
+  const code = currentCode(block).map((line) => line.replace(/^\ufeff/, '').replace(/\r$/, ''));
+  if (lines.slice(start, end).join('\n') !== code.join('\n')) return null;
+  return {
+    above: lines.slice(Math.max(0, start - above), start), below: lines.slice(end, end + below),
+    first: start + 1, total: lines.length, version: block.newBlob,
+  };
+}
+
+/** Colors for code that is still being written, seen in its place in the file, maybe with lines around it. */
+export async function colorsOf(
+  session: ReviewSession, block: Block, code: string, above = 0, below = 0,
+): Promise<[string, string][][]> {
+  const lines = await fileLines(session, block);
+  const start = Math.max(0, startOf(block) - above);
   const written = code.split('\n');
-  lines.splice(start, block.newCount, ...written);
+  lines.splice(start, above + block.newCount + below, ...written);
   const tokens = highlightLines(block.path, lines.join('\n'))?.slice(start, start + written.length) ?? [];
   return tokens.map((line) => line.map(([part, style]) => [part, style]));
 }
@@ -201,7 +227,7 @@ async function fileView(
   // Only wider blocks need more than what they already have.
   const old = context > CONTEXT_LINES ? await readBlob(session.repository.root, file.oldBlob) : null;
   const oldLines = old ? old.split('\n') : [];
-  const linesAround = (block: Block): LineView[] => {
+  const shownLines = (block: Block): LineView[] => {
     const { above, lines, below } = contextAround(block, file.blocks, oldLines, context);
     return [above, lines, below].flatMap((part) => linesOf(part, before, after));
   };
@@ -215,9 +241,10 @@ async function fileView(
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: linesAround(block),
+    lines: shownLines(block),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
+    version: block.newBlob,
     revert: session.canRevert(block) ? revertWords(session.isOwn(block)).action : null,
     reverted: null,
     canPropose: file.editable && block.kind === 'code',

@@ -59,7 +59,7 @@ export class EditorReview {
   /** The block being rewritten, which has its own look and actions. */
   #writing: Writing | null = null;
   /** Blocks are shown in every changed file, not only in those opened from Racoon. */
-  #everywhere = true;
+  #everywhere = false;
   /** Files opened from Racoon, as long as they have a tab. */
   readonly #opened = new Set<string>();
   readonly #opening = new Set<string>();
@@ -117,7 +117,7 @@ export class EditorReview {
     };
     showKeys();
     const readSetting = () => {
-      this.#everywhere = vscode.workspace.getConfiguration('racoon').get('blocksInEditors') !== 'fromRacoon';
+      this.#everywhere = vscode.workspace.getConfiguration('racoon').get('blocksInEditors') === 'always';
     };
     readSetting();
     this.#disposables = [

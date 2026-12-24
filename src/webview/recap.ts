@@ -172,6 +172,8 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
   const before: HTMLElement[] = [];
   const after: HTMLElement[] = [];
   let commented = false;
+  // When only the code around the block has to change, that is where it is edited from.
+  const hasOwn = parts.some((part) => (part.kind === 'code' && part.role === 'proposed') || (part.kind === 'text' && part.proposal));
   parts.forEach((part, index) => {
     const key = `code:${item.id}:${index}`;
     if (part.kind === 'comment') commented = true;
@@ -179,7 +181,7 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
       const text = h('p', { class: 'said' }, part.text);
       if (part.proposal) after.push(ownCode(item, text));
       else (commented ? after : before).push(text);
-    } else if (part.kind === 'code' && part.role === 'proposed') after.push(ownCode(item, snippet(part, key)));
+    } else if (part.kind === 'code' && (part.role === 'proposed' || (part.role === 'outside' && !hasOwn))) after.push(ownCode(item, snippet(part, key)));
     else if (part.kind === 'code') (part.role === 'outside' ? after : before).push(snippet(part, key));
   });
   section.append(...before, commentBox(item), ...after);

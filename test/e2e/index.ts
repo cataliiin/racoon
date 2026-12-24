@@ -150,17 +150,15 @@ const tests: Record<string, () => Promise<string | void>> = {
     }
   },
 
-  'files opened by the user stay clean when they prefer so': async () => {
+  'files opened by the user stay clean, unless they prefer otherwise': async () => {
     const settings = () => vscode.workspace.getConfiguration('racoon');
     const uri = vscode.Uri.file(order);
     const lenses = async () =>
       (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', uri)).length;
     const close = () => vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await close();
+    await until(() => !api.editors.isMarked(uri), 'the file starts clean');
     await vscode.window.showTextDocument(uri);
-    assert.ok(await lenses() > 0);
-    await vscode.commands.executeCommand('racoon.toggleMarks');
-    assert.equal(settings().get('blocksInEditors'), 'fromRacoon');
     assert.equal(await lenses(), 0);
     assert.equal(api.editors.target(undefined), undefined, 'commands leave the file alone');
 
@@ -177,6 +175,9 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.toggleMarks');
     assert.equal(settings().get('blocksInEditors'), 'always');
     assert.ok(await lenses() > 0);
+    await vscode.commands.executeCommand('racoon.toggleMarks');
+    assert.equal(settings().get('blocksInEditors'), 'fromRacoon');
+    assert.equal(await lenses(), 0);
     await settings().update('blocksInEditors', undefined, vscode.ConfigurationTarget.Global);
   },
 
@@ -270,12 +271,14 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.equal(statuses().length, 2, 'the block left the list');
     assert.equal(readFileSync(order, 'utf8').split('  step();').length - 1, 19);
     const document = await vscode.workspace.openTextDocument(order);
+    // The next block took the place of this file; go back to it, as from the list.
+    const reopen = () => api.editors.show(document.uri, () => vscode.window.showTextDocument(document));
+    const editor = await reopen();
     await until(() => document.getText() === readFileSync(order, 'utf8'), 'the editor shows the old code');
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
     const undo = lenses.find((lens) => lens.command!.title === 'Bring Change Back');
     assert.ok(undo, lenses.map((lens) => lens.command!.title).join(' | '));
     // With the cursor there, the same as Alt+U.
-    const editor = await vscode.window.showTextDocument(document);
     editor.selection = new vscode.Selection(undo.range.start, undo.range.start);
     await vscode.commands.executeCommand('racoon.block.undo');
     assert.equal(readFileSync(order, 'utf8'), before);
@@ -288,7 +291,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.block.ok', blockId('validate()'));
     const approved = session.status(session.findBlock(blockId('calcTotal()'))!) === 'ok';
     session.withdrawApproval(blockId('calcTotal()'));
-    const first = await vscode.window.showTextDocument(document);
+    const first = await reopen();
     const calc = api.editors.rangeOf(session.findBlock(blockId('calcTotal()'))!)!;
     first.selection = new vscode.Selection(calc.start, calc.start);
     await vscode.commands.executeCommand('racoon.block.undo');
@@ -353,6 +356,13 @@ const tests: Record<string, () => Promise<string | void>> = {
       edit.replace(document.lineAt(line).range, '  Math.floor(1);');
       edit.insert(new vscode.Position(0, 0), "import x from 'x';\n");
     });
+    const elsewhere = async () => (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri))
+      .find((lens) => lens.command!.command === 'racoon.write.elsewhere')?.command!.title;
+    const wait = Date.now() + 5000;
+    while ((await elsewhere()) === undefined && Date.now() < wait) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(await elsewhere(), '+1 change elsewhere', 'what is outside the block counts too');
+    await vscode.commands.executeCommand('racoon.write.elsewhere');
+    assert.equal(editor.selection.active.line, 0, 'and can be found');
     await vscode.commands.executeCommand('racoon.write.propose');
     assert.equal(readFileSync(order, 'utf8'), before, 'the file on disk was never touched');
     assert.equal(document.isDirty, false);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Thread } from '../../src/core/types.ts';
 import { proposalLines } from '../../src/session/viewModel.ts';
-import { compareLines, readWritten, type Region, shiftRegion } from '../../src/core/proposal.ts';
+import { compareLines, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges } from '../../src/core/proposal.ts';
 
 const ORIGINAL = ['top', '', 'a', 'b', 'c', '', 'end', ''].join('\n');
 const PLACE = { start: 2, count: 3 };
@@ -77,4 +77,32 @@ test('a proposal shows its changes with their words, and leaves out what is far'
   assert.equal(lines[4]!.oldNo, 26);
   assert.equal(lines[5]!.newNo, 26);
   assert.equal(lines[5]!.spans.filter(([, , mark]) => mark).map(([text]) => text).join(''), 'half');
+});
+
+test('lines brought in around a block carry the changes already made there', () => {
+  const changes = [
+    { line: 1, removed: [], added: ['import'] },
+    { line: 4, removed: ['d', 'e'], added: ['D'] },
+    { line: 9, removed: ['i'], added: [] },
+  ];
+  assert.deepEqual(widerRange(5, 7, changes), [4, 7], 'a change is never cut in two');
+  assert.deepEqual(widerRange(6, 7, changes), [6, 7]);
+  const { lines, left } = withChanges(['d', 'e', 'f'], 4, changes);
+  assert.deepEqual(lines, ['D', 'f']);
+  assert.deepEqual(left.map(({ line }) => line), [1, 9]);
+  assert.deepEqual(withChanges(['a', 'b'], 1, changes).lines, ['import', 'a', 'b']);
+});
+
+test('changes away from the block are found where they are in the edited text', () => {
+  const place = { start: 3, count: 2 };
+  const lines = ['x', 'y', 'z'];
+  const outside = [
+    { line: 1, removed: [], added: ['new', 'new'] },
+    { line: 2, removed: ['b'], added: [] },
+    { line: 7, removed: ['g'], added: ['G'] },
+  ];
+  // new new a c | x y z | f G
+  assert.deepEqual(placesElsewhere(place, { lines, outside }), [
+    { start: 0, count: 2 }, { start: 3, count: 0 }, { start: 8, count: 1 },
+  ]);
 });

@@ -867,6 +867,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     shared('done', () => edits.propose()),
     shared('write', () => edits.write()),
     shared('cancel', () => edits.cancel()),
+    command('racoon.write.elsewhere', () => edits.showElsewhere()),
     command('racoon.block.open', () => panel.press('open')),
     command('racoon.block.compare', onBlock(async (block, session) => {
       if (session.findFile(block.path)?.status === 'added') {

@@ -94,7 +94,21 @@ kbd {
 .draft { --accent: var(--vscode-charts-blue, #3794ff); }
 .sent { --accent: var(--vscode-charts-purple, #b180d7); }
 .ok { --accent: var(--good); }
-.block.active { box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+/* The active card is the one the shortcuts are about, as long as the page has the focus. */
+.block.active { border-color: color-mix(in srgb, var(--accent) 45%, transparent); border-left-color: var(--accent); }
+.focused .block.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 14px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* The frame of the card already shows where the focus is. */
+.focused .block.active > .diff:focus-visible { outline: none; }
+.focused .block.active kbd { opacity: 1; }
+.block:not(.active) kbd, body:not(.focused) kbd { opacity: 0.25; }
+.block:not(.active) button.primary {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+.block:not(.active) button.primary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 
 .head {
   width: 100%;
@@ -108,6 +122,8 @@ kbd {
 }
 .head:focus-visible { outline-offset: -2px; }
 .head .title { font-weight: 600; font-family: var(--vscode-editor-font-family, monospace); overflow-wrap: anywhere; }
+/* What was decided shows in the count; what is still to be read stays quiet. */
+.block:not(.needs_review) .position { color: var(--accent); font-weight: 600; }
 .plus { color: var(--vscode-gitDecoration-addedResourceForeground, var(--good)); }
 .minus { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
 
@@ -171,8 +187,11 @@ main > .history { margin-bottom: 14px; border: 1px solid var(--line); border-rad
 details { margin-top: 6px; }
 summary { cursor: pointer; color: var(--quiet); }
 
-.composer { display: grid; gap: 8px; }
+/* Long lines scroll inside their own box instead of making the card wider. */
+.composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .label { display: flex; gap: 8px; font-weight: 600; }
+button[hidden] { display: none; }
+.label .more { font-weight: 400; }
 .code-editor { border: 1px solid var(--vscode-focusBorder); border-radius: 4px; overflow: clip; }
 textarea {
   display: block;

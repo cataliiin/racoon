@@ -264,6 +264,8 @@ O extensie nu poate întreba VS Code ce taste a ales utilizatorul. Racoon citeș
 - [x] Blocurile se pot ascunde din editoare, cu o tastă sau din setări; ce deschizi din Racoon rămâne marcat
 - [x] Navigarea sare peste ce e Ok, dacă nu ceri altfel din setări
 - [x] „Saved for later” are tabul lui în „Review and Send”
+- [x] Varianta ta poate cuprinde și linii din jurul blocului, în panou și în editor, fără ca blocul să se schimbe
+- [x] Cardul la care se referă scurtăturile iese clar în evidență
 
 **Gata când:** poți lucra într-un fișier modificat fără nimic de la Racoon în el și fără să oprești extensia.
 
