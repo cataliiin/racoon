@@ -239,4 +239,4 @@ It needs Git: `git --version` in a terminal has to answer. On a new Mac, that co
 
 Found a problem, or missing something? [Open an issue](https://github.com/cataliiin/racoon/issues).
 
-Racoon is free, under the [MIT license](LICENSE). The licenses of the libraries it includes come with the extension, in `dist/licenses.txt`.
+Racoon is free software, under the [GNU General Public License v3](LICENSE). Copyright (C) 2026 cataliiin. The licenses of the libraries it includes come with the extension, in `dist/licenses.txt`.
