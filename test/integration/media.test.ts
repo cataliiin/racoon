@@ -12,6 +12,8 @@ test('sound and video have one card, with both versions to play', async (t) => {
   project.write('words.mp3', 'other text\n');
   project.write('clip.mp4', Buffer.from('\0\0stsd\0\0\0\x01\0\0\0\0\0\0\0\0mp4a', 'latin1'));
   project.write('bad.ttf', Buffer.from([0, 1, 2]));
+  project.write('bad.zip', Buffer.from([0, 1, 2]));
+  project.write('none.zip', Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18)]));
   const session = await project.open();
   const view = async (name: string) => (await panelState(session, new Highlighter(), name)).file!;
 
@@ -26,6 +28,10 @@ test('sound and video have one card, with both versions to play', async (t) => {
 
   assert.equal((await view('bad.ttf')).blocks[0]!.title, 'Font');
   assert.deepEqual((await mediaOf(session, 'bad.ttf')).new, { bytes: 3, url: 'data:font/ttf;base64,AAEC', font: null });
+
+  assert.equal((await view('bad.zip')).blocks[0]!.title, 'Archive');
+  assert.deepEqual((await mediaOf(session, 'bad.zip')).new, { bytes: 3, url: null, files: null });
+  assert.deepEqual((await mediaOf(session, 'none.zip')).new, { bytes: 22, url: null, files: [] });
 
   // Whatever its name says, a file with lines is read as lines.
   assert.deepEqual([(await view('words.mp3')).media, (await view('words.mp3')).whole], [null, false]);

@@ -109,6 +109,12 @@ The card of a TTF, OTF, WOFF or WOFF2 font shows a few lines written with it, it
 
 With two versions, **Changes** also lists the removed characters, the added ones, and those that are drawn differently, old next to new. The spacing between certain pairs of letters and other finer rules are not compared.
 
+#### Archives
+
+The card of a ZIP archive lists the files inside, with their size. The same goes for the formats built on it: JAR, WAR, EAR, AAR, APK, VSIX, NUPKG, WHL and XPI. Nothing is unpacked.
+
+With two versions, **Changes** lists only the files that were added, deleted or changed inside, and says how many are the same. It does not show what changed in them. The other views show the full lists. In encrypted archives, a file with the same size may be marked as **encrypted** when nothing tells whether its content changed. Archives over 50 MB are not read.
+
 ### In the editor
 
 ![A block highlighted in the editor, with its actions above](images/editor.png)

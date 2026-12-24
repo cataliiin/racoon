@@ -1,7 +1,7 @@
 import { imageType } from './images.ts';
 
-/** Files with something to see or hear instead of lines to read. */
-export type MediaKind = 'image' | 'audio' | 'video' | 'font';
+/** Files with something to see, hear or look into instead of lines to read. */
+export type MediaKind = 'image' | 'audio' | 'video' | 'font' | 'archive';
 
 const TYPES: ReadonlyMap<string, readonly [MediaKind, string]> = new Map(Object.entries({
   mp3: ['audio', 'audio/mpeg'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], oga: ['audio', 'audio/ogg'],
@@ -10,6 +10,8 @@ const TYPES: ReadonlyMap<string, readonly [MediaKind, string]> = new Map(Object.
   mp4: ['video', 'video/mp4'], m4v: ['video', 'video/mp4'], mov: ['video', 'video/mp4'], webm: ['video', 'video/webm'],
   ogv: ['video', 'video/ogg'], mkv: ['video', 'video/webm'], avi: ['video', 'video/x-msvideo'],
   ttf: ['font', 'font/ttf'], otf: ['font', 'font/otf'], woff: ['font', 'font/woff'], woff2: ['font', 'font/woff2'],
+  ...Object.fromEntries(['zip', 'jar', 'war', 'ear', 'aar', 'apk', 'vsix', 'nupkg', 'whl', 'xpi']
+    .map((extension) => [extension, ['archive', 'application/zip'] as [MediaKind, string]])),
 } satisfies Record<string, [MediaKind, string]>));
 
 export function mediaType(path: string): { readonly kind: MediaKind; readonly type: string } | null {

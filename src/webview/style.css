@@ -170,6 +170,15 @@ button.view.compact { display: none; }
 .player .icon { font-size: 1em; }
 .pictures video { max-width: 100%; max-height: 65vh; background: #000; }
 .picture .marks { position: absolute; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.pictures figure.archive { justify-items: stretch; }
+.archive-changes { display: grid; flex: 1 0 100%; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.archived { max-height: 60vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.archived li { display: flex; gap: 12px; align-items: baseline; padding: 4px 8px; border-top: 1px solid var(--line); }
+.archived .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); }
+.archived .size { flex: none; text-align: right; }
+.archived .added .change { color: var(--vscode-gitDecoration-addedResourceForeground, var(--good)); }
+.archived .deleted .change { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.archived .changed .change { color: var(--vscode-gitDecoration-modifiedResourceForeground, #d7a65f); }
 .pictures figure.font { justify-items: stretch; }
 .specimen { display: grid; gap: 10px; }
 .sample { line-height: 1.35; overflow-wrap: anywhere; }

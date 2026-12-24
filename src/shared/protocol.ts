@@ -1,4 +1,5 @@
 import type { DocumentChange } from '../core/markdown.ts';
+import type { ArchivedFile } from '../core/archives.ts';
 import type { FontFacts, MediaKind } from '../core/media.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { CodeView } from './codeView.ts';
@@ -96,7 +97,7 @@ export interface FileView {
   readonly canComment: boolean;
   /** It changed as a whole, so its only block stands for the file. */
   readonly whole: boolean;
-  /** For images, sound, video and fonts: which versions there are. Their content is asked for apart. */
+  /** For images, sound, video, fonts and archives: which versions there are. Their content is asked for apart. */
   readonly media: { readonly kind: MediaKind; readonly version: string; readonly old: boolean; readonly new: boolean } | null;
   /** Comments whose block could not be found again. */
   readonly loose: readonly ThreadView[];
@@ -110,6 +111,8 @@ export interface MediaData {
   readonly aac?: boolean;
   /** For fonts; null when only the page may be able to read it. */
   readonly font?: FontFacts | null;
+  /** For archives, which have no address; null when damaged, left out when too large. */
+  readonly files?: readonly ArchivedFile[] | null;
 }
 
 interface HintsMessage { readonly type: 'hints'; readonly hints: Hints }
