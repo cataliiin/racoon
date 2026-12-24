@@ -138,6 +138,29 @@ export function readWritten(
   return whole.outside.length <= without.outside.length ? whole : without;
 }
 
+/**
+ * Puts other code in the place of the block and leaves the lines around it alone.
+ * @param first the line where the block starts in the edited text, from 0, and `count` how many it has there
+ */
+export function replaceBlock(
+  edited: string, { first, count }: { first: number; count: number }, code: string,
+): { offset: number; length: number; text: string; region: Region } {
+  const lines = edited.split('\n');
+  const offset = lines.slice(0, first).reduce((sum, line) => sum + line.length + 1, 0);
+  const block = lines.slice(first, first + count).join('\n');
+  const isLast = first + count >= lines.length;
+  const region = { start: offset, end: offset + code.length };
+  // Without lines there is no line break either, on one side or the other.
+  if (count === 0 && code !== '') {
+    return isLast && first > 0
+      ? { offset: offset - 1, length: 0, text: `\n${code}`, region }
+      : { offset, length: 0, text: edited === '' ? code : `${code}\n`, region };
+  }
+  // At the end an empty line stays, to show where the block was.
+  if (count > 0 && code === '' && !isLast) return { offset, length: block.length + 1, text: '', region };
+  return { offset, length: block.length, text: code, region };
+}
+
 /** Makes a range of lines longer until no change is only partly inside. */
 export function widerRange(from: number, to: number, changes: readonly OutsideChange[]): readonly [number, number] {
   for (const { line, removed } of [...changes, ...changes]) {

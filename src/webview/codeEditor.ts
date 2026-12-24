@@ -1,5 +1,5 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, closeCompletion, completeAnyWord, completionKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, invertedEffects, isolateHistory } from '@codemirror/commands';
 import { bracketMatching, indentService, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { EditorSelection, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
@@ -8,7 +8,7 @@ import {
   lineNumbers, rectangularSelection,
 } from '@codemirror/view';
 import {
-  type OutsideChange, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges, type Written,
+  type OutsideChange, placesElsewhere, readWritten, replaceBlock, type Region, shiftRegion, widerRange, withChanges, type Written,
 } from '../core/proposal.ts';
 import type { Around, CodeVersion } from '../shared/protocol.ts';
 import { bringIntoView, button, h } from './dom.ts';
@@ -45,10 +45,22 @@ interface Zone {
 }
 
 const setZone = StateEffect.define<Zone>();
+/** Where the block is after all of it was replaced; Undo knows where it was before. */
+const setRegion = StateEffect.define<Region>({
+  map({ start, end }, changes) {
+    const from = changes.mapPos(start, 1);
+    return { start: from, end: Math.max(from, changes.mapPos(end, -1)) };
+  },
+});
+const undoRegion = invertedEffects.of(({ effects, startState }) =>
+  (effects.some((effect) => effect.is(setRegion)) ? [setRegion.of(startState.field(zoneField).region)] : []));
 const zoneField = StateField.define<Zone>({
   create: () => ({ region: { start: 0, end: 0 }, original: [], above: 0, count: 0, top: 1 }),
   update(zone, transaction) {
-    for (const effect of transaction.effects) if (effect.is(setZone)) return effect.value;
+    for (const effect of transaction.effects) {
+      if (effect.is(setZone)) return effect.value;
+      if (effect.is(setRegion)) return { ...zone, region: effect.value };
+    }
     if (!transaction.docChanged) return zone;
     const edits: { offset: number; length: number; text: string }[] = [];
     transaction.changes.iterChanges((from, to, _fromB, _toB, text) =>
@@ -155,6 +167,8 @@ export interface CodeEditorOptions {
   readonly label: string;
   /** The block as it is in the file. */
   readonly original: string;
+  /** The block before the change, when there is something to start from. */
+  readonly old: string | null;
   readonly start: CodeVersion;
   /** What the extension knows already. */
   readonly saved: CodeVersion;
@@ -183,6 +197,8 @@ export class CodeEditor {
   readonly #view: EditorView;
   /** Buttons that bring in more lines; the page puts them next to the others. */
   readonly more: Readonly<Record<'above' | 'below', HTMLButtonElement>>;
+  /** Buttons that start again from one of the two versions; null when there is only one. */
+  readonly from: HTMLElement | null;
   /** Changes farther away in the file, not in sight here. */
   #far: readonly OutsideChange[];
   #version: string | undefined;
@@ -193,6 +209,7 @@ export class CodeEditor {
   /** How much taller the editor may be, for the lines that were brought in. */
   #room = 0;
   readonly #options: CodeEditorOptions;
+  readonly #sources: (readonly [HTMLButtonElement, string])[] = [];
   #saved: CodeVersion;
   #saving: ReturnType<typeof setTimeout> | undefined;
   #coloring: ReturnType<typeof setTimeout> | undefined;
@@ -213,7 +230,7 @@ export class CodeEditor {
         zoneField.init(() => ({
           region: { start: 0, end: code.length }, original, above: 0, count: original.length, top: options.firstLine,
         })),
-        surroundings,
+        surroundings, undoRegion,
         highlightSpecialChars(), history(), drawSelection(), rectangularSelection(),
         EditorState.allowMultipleSelections.of(true), EditorState.tabSize.of(4), indentUnit.of(unit),
         EditorState.languageData.of(() => [{ commentTokens: commentOf(options.path) }]),
@@ -246,7 +263,11 @@ export class CodeEditor {
           ...defaultKeymap, indentWithTab,
           // VS Code would handle the same key again, and Undo would come out as nothing.
         ].map((binding) => ({ ...binding, stopPropagation: true }))),
-        EditorView.updateListener.of((update) => update.docChanged && this.#typed()),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
+          this.#typed();
+          this.#markSource();
+        }),
         EditorView.domEventHandlers({
           blur: (_event, view) => {
             this.flush();
@@ -262,10 +283,47 @@ export class CodeEditor {
       return element;
     };
     this.more = { above: more('above'), below: more('below') };
+    const { old, original: now } = options;
+    const source = (name: string, code: string, title: string) => {
+      const element = button(name, () => this.#startFrom(code), { key: `from-${name}:${id}`, class: 'view', pressed: false, title });
+      this.#sources.push([element, code]);
+      return element;
+    };
+    this.from = old === null || old === now ? null : h('div', { class: 'views from', attributes: { role: 'group', 'aria-label': 'Start from' } },
+      h('span', { class: 'quiet' }, 'Start from'),
+      source('Old code', old, 'Puts the code from before the change here. Undo brings back what you wrote.'),
+      source('New code', now, 'Puts the code as it is in the file here. Undo brings back what you wrote.'));
     this.dom = h('div', { class: 'code-editor' }, this.#view.dom);
+    this.#markSource();
     this.#color();
     // Tells how long the file is, so that the buttons know what they can offer.
     options.around(0, 0);
+  }
+
+  /** Replaces the block alone: the lines around it, and what was changed there, stay. */
+  #startFrom(code: string): void {
+    const { state } = this.#view;
+    const zone = state.field(zoneField);
+    const text = state.doc.toString();
+    const place = isWide(zone)
+      ? { first: state.doc.lineAt(zone.region.start).number - 1, count: written(state).lines.length }
+      : { first: 0, count: text === '' ? 0 : state.doc.lines };
+    const { offset, length, text: insert, region } = replaceBlock(text, place, code);
+    this.#view.dispatch({
+      changes: { from: offset, to: offset + length, insert },
+      selection: { anchor: region.start },
+      effects: setRegion.of(region),
+      // A step of its own for Undo, apart from the typing around it.
+      annotations: isolateHistory.of('full'),
+    });
+    this.#view.focus();
+  }
+
+  /** Shows which version is here, for as long as nothing is changed in it. */
+  #markSource(): void {
+    if (this.#sources.length === 0) return;
+    const { code } = this;
+    for (const [element, source] of this.#sources) element.setAttribute('aria-pressed', String(source === code));
   }
 
   /** The user's version of the block alone. */

@@ -81,6 +81,8 @@ export interface BlockView {
   readonly cell: CellChange | null;
   /** The block as it is in the file now. */
   readonly code: string;
+  /** The block as it was before the change; null when there was nothing. */
+  readonly oldCode: string | null;
   /** The first line of `code` in the file. */
   readonly firstLine: number;
   /** Tells apart the contents the file had; line numbers only hold for one of them. */

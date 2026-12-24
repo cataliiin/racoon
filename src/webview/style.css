@@ -416,7 +416,9 @@ summary { cursor: pointer; color: var(--quiet); }
 .composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .label { display: flex; gap: 8px; font-weight: 600; }
 button[hidden] { display: none; }
-.label .more { font-weight: 400; }
+.label .more, .label .views { font-weight: 400; }
+.views.from { align-items: center; }
+.views.from > .quiet { padding: 0 8px; }
 .code-editor { border: 1px solid var(--vscode-focusBorder); border-radius: 4px; overflow: clip; }
 textarea {
   display: block;

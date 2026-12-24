@@ -345,7 +345,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
   if (editor) {
     parts.unshift(
       h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message'),
-        h('span', { class: 'space' }), editor.more.above),
+        h('span', { class: 'space' }), editor.from, editor.more.above),
       editor.dom,
       h('div', { class: 'row' },
         button('Done', () => finishCode(block, entry), {
@@ -409,8 +409,20 @@ function idOf(entry: Entry): string {
   return [...entries].find(([, other]) => other === entry)?.[0] ?? '';
 }
 
-/** Opens the code of the block for writing, right here. */
-function openCode(block: BlockView, restored?: CodeVersion): void {
+/** Whether to write over the old code: only when that is the one in sight. */
+function startsOld(block: BlockView): boolean {
+  return block.oldCode !== null && state?.view === 'old';
+}
+
+function proposeTitle(block: BlockView): string {
+  return `Write your version here${startsOld(block) ? ', starting from the old code' : ''}, for the agent or straight to the file`;
+}
+
+/**
+ * Opens the code of the block for writing, right here.
+ * @param start what to begin with, instead of the draft or the code in sight
+ */
+function openCode(block: BlockView, start?: CodeVersion): void {
   if (block.status === 'ok' || !block.canPropose || !state?.file) return;
   cancelled.delete(block.id);
   const entry = entryFor(block) ?? { threadId: null, comment: '' };
@@ -427,7 +439,8 @@ function openCode(block: BlockView, restored?: CodeVersion): void {
     path: state.file.path,
     label: `Your version of ${block.title}`,
     original: block.code,
-    start: restored ?? before,
+    old: block.oldCode,
+    start: start ?? (startsOld(block) && draft?.text == null ? { ...before, code: block.oldCode! } : before),
     saved: before,
     firstLine: block.firstLine,
     words: () => (state?.file?.blocks ?? []).flatMap(({ lines }) => lines.flatMap(({ spans }) => spans.map(([text]) => text))).join(' '),
@@ -614,7 +627,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: hints.comment }),
       block.status !== 'ok' && block.canPropose && !draft?.code && !entry?.editor &&
         button('Propose code', () => openCode(block), {
-          key: `propose:${block.id}`, shortcut: hints.propose, title: 'Write your version here, for the agent or straight to the file',
+          key: `propose:${block.id}`, shortcut: hints.propose, title: proposeTitle(block),
         }),
       block.status !== 'ok' && block.revert !== null &&
         button(block.revert, () => post({ type: 'revert', blockId: block.id }), {
@@ -654,7 +667,7 @@ function partButtons(part: BlockView): HTMLElement[] {
   return [
     !entry && button('Comment', () => openComment(part), { key: `write:${id}`, shortcut: hints.comment }),
     part.canPropose && !draftOf(part)?.code && !entry?.editor && button('Propose code', () => openCode(part), {
-      key: `propose:${id}`, shortcut: hints.propose, title: 'Write your version here, for the agent or straight to the file',
+      key: `propose:${id}`, shortcut: hints.propose, title: proposeTitle(part),
     }),
     part.edited && part.edited.before !== null &&
       button('Undo my edit', () => post({ type: 'withdraw', blockId: id }), { key: `unedit:${id}` }),

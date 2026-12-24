@@ -202,6 +202,16 @@ If the block also holds changes that are not yours, it stays to be reviewed afte
 
 To let the agent adapt your version, say so in a comment on the same block.
 
+### Starting from the old code
+
+In the panel, choose above the editor what to **Start from**: **Old code** or **New code**. It is the new code at first, or the old one if you are in the **Old** view.
+
+For code that was only added, the old code is the lines around it, as they were without it. The choice is missing where nothing was there before, as in a new file.
+
+You can switch at any time. Only the block is replaced: the lines around it stay as they are, and `Ctrl+Z` brings back what you had.
+
+Whichever you start from, your version replaces the code that is in the file now. Leaving the old code as it is asks the agent to put it back.
+
 ### Changing code around the block
 
 Your version can reach beyond the block, for example to add an import:

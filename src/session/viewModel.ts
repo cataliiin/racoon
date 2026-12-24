@@ -38,6 +38,16 @@ export function titleOf(block: Block): string {
   return place.charAt(0).toUpperCase() + place.slice(1);
 }
 
+/**
+ * From the whole block: the lines shown depend on how much context the user wants.
+ * Around added code it is what was there without it; blank lines alone are nothing to start from.
+ */
+function oldCode({ lines }: Block): string | null {
+  const old = lines.filter((line) => line.kind !== 'added');
+  if (!old.some((line) => line.kind === 'removed' || line.text.trim() !== '')) return null;
+  return old.map((line) => line.text).join('\n').replaceAll('\r', '');
+}
+
 export function changeOf(block: Block): string {
   return CHANGE[block.change];
 }
@@ -227,7 +237,7 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
     id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: lines.filter((line) => line.kind === 'added').length,
     removed: lines.filter((line) => line.kind === 'removed').length,
-    lines: linesOf(lines, null, null), preview: null, cell, code: '', firstLine: 0, version: '',
+    lines: linesOf(lines, null, null), preview: null, cell, code: '', oldCode: null, firstLine: 0, version: '',
     revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
   };
 }
@@ -356,6 +366,7 @@ async function fileView(
     cell,
     ...(cell ? cellLines(cell) : shownLines(block)),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
+    oldCode: oldCode(block),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     version: block.newBlob,
     revert: session.canRevert(block) ? (isOnePiece(file) ? pieceWords(file).action : revertWords(session.isOwn(block)).action) : null,
