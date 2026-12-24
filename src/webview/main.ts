@@ -700,14 +700,15 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
     }));
 }
 
-/** Keeps the buttons of a long section in sight while it is being read. */
+/** The row above the active section; once it is out of sight, it floats over the code and follows the reading. */
 function placeTools(): void {
+  const tools = app.querySelector<HTMLElement>('.file-part.active > .part-tools');
+  if (!tools) return;
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-  for (const tools of app.querySelectorAll<HTMLElement>('.part-tools')) {
-    const { top: start, height } = tools.parentElement!.getBoundingClientRect();
-    const down = Math.max(0, Math.min(top + 4 - start, height - 34));
-    (tools.firstElementChild as HTMLElement).style.transform = `translateY(${down}px)`;
-  }
+  const { top: start, height } = tools.parentElement!.getBoundingClientRect();
+  const down = Math.max(0, Math.min(top - start, height - tools.offsetHeight));
+  tools.classList.toggle('floating', down > 0);
+  (tools.firstElementChild as HTMLElement).style.transform = `translateY(${down}px)`;
 }
 window.addEventListener('scroll', placeTools, { passive: true });
 window.addEventListener('resize', placeTools);
@@ -1037,16 +1038,23 @@ function announce(): void {
 function setActive(id: string): void {
   if (activeId === id) return;
   const before = cardOf(activeId);
+  activeId = id;
+  const card = cardOf(id);
+  // The row with the actions opens above a section and closes above another: the code must not move under the mouse.
+  const code = card?.classList.contains('file-part') ? card.querySelector(':scope > :not(.part-tools)') : null;
+  const place = code?.getBoundingClientRect().top ?? 0;
   before?.classList.remove('active');
   before?.removeAttribute('aria-current');
   before?.closest('.piece')?.classList.remove('active');
-  activeId = id;
-  const card = cardOf(id);
   card?.classList.add('active');
   card?.setAttribute('aria-current', 'true');
   const piece = card?.closest('.piece');
   piece?.classList.add('active');
   piece?.querySelector(':scope > .actions')?.replaceWith(pieceActions(partsOf(state?.file)));
+  if (code) {
+    window.scrollBy(0, code.getBoundingClientRect().top - place);
+    placeTools();
+  }
   announce();
 }
 
