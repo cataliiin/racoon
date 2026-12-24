@@ -5,14 +5,15 @@
 
 interface Declaration {
   name: string;
-  kind: 'function' | 'class' | 'type';
+  /** `suite` and `section` are known by a text, not by a name: a group of tests, a single test, a part of a Vue file. */
+  kind: 'function' | 'class' | 'namespace' | 'type' | 'suite' | 'section';
 }
 
 const CODE =
   /\.(?:[cm]?[jt]sx?|vue|svelte|py|rs|go|java|kt|kts|swift|cs|c|cc|cpp|cxx|h|hh|hpp|php|rb|scala|dart|lua|zig)$/i;
 
 const WORDS =
-  'export|default|abstract|public|private|protected|internal|static|final|sealed|partial|open|data|async|extern|inline|override|virtual|suspend|unsafe|const|declare|pub(?:\\([^)]*\\))?';
+  'export|default|abstract|public|private|protected|internal|static|final|sealed|partial|open|data|async|extern|inline|local|override|virtual|suspend|unsafe|const|declare|pub(?:\\([^)]*\\))?';
 const TYPE_LIKE = new RegExp(
   `^(?:(?:${WORDS})\\s+)*(class|interface|enum|struct|trait|impl|type|namespace|module|object|record|protocol|extension|mod|union)(?:<[^>]*>)?\\s+([\\w$]+)`,
 );
@@ -22,16 +23,21 @@ const FUNCTION = new RegExp(
 const RUBY_DEF = /^def\s+([\w.]+[?!=]?)/;
 const ARROW =
   /^(?:export\s+)?(?:default\s+)?(?:const|let|var)\s+([\w$]+)\s*(?::.+?)?=\s*(?:async\s*)?(?:function\b|\(|<|[\w$]+\s*=>)/;
-const METHOD = /^((?:[\w$<>[\],.?&*:@~]+\s+)*)\*?([\w$~#]+)\s*(?:<[^>()]*>)?\(/;
+/** Such as `const Card = memo((props) => {`. Only for names of components: other calls just make a value. */
+const WRAPPED = /^(?:export\s+)?const\s+([A-Z][\w$]*[a-z][\w$]*)\s*(?::.+?)?=\s*[\w$.]+(?:<.*>)?\((?:.*(?:=>|\bfunction\b.*\)))?\s*[{(]?$/;
+const TEST = /^(describe|context|suite|it|test)(?:\.\w+(?:\([^)]*\))?)*\(\s*(['"`])(.+?)\2\s*,.*(?:[{(]|=>)$/;
+const TAG = /^<(script|template|style)\b/;
+const METHOD = /^((?:[\w$<>[\],.?&*:@~]+\s+)*)[*&]*((?:[\w$]+(?:<[^>()]*>)?::)*[\w$~#]+)\s*(?:<[^>()]*>)?\(/;
 const MODIFIER = /\b(?:public|private|protected|internal|static|override|virtual)\b/;
 const NOT_A_METHOD =
   /^(?:if|for|foreach|while|switch|catch|return|await|throw|new|else|do|try|with|yield|case|typeof|delete|using|lock|synchronized|when|match|elif|unless|assert|print|function|super|go|defer|import)\b/;
-const TRIVIA = /^(?:\/\/|\/\*|\*|@|#(?!\s*(?:include|define|if|endif|pragma|else|ifdef|ifndef|import|region)\b))/;
-const CLOSER = /^(?:[)\]}]|\{$)/;
-const CONTINUATION = /^(?:else|catch|finally|except|elif)\b/;
+// Comments, and what is written on a line of its own above a declaration.
+const TRIVIA = /^(?:template\s*<.*>$|\[[\w.]+(?:\(.*\))?\]$|\/\/|\/\*|\*|@|#(?!\s*(?:include|define|if|endif|pragma|else|ifdef|ifndef|import|region)\b))/;
+const CLOSER = /^(?:[)\]}]|\{$|<\/|end\b[\s;,)]*$)/;
+const CONTINUATION = /^(?:else|catch|finally|except|elif|elsif|rescue|ensure)\b/;
 
 const CONTAINERS = new Set([
-  'class', 'struct', 'trait', 'impl', 'namespace', 'module', 'object', 'record', 'protocol',
+  'class', 'struct', 'trait', 'impl', 'module', 'object', 'record', 'protocol',
   'extension', 'mod',
 ]);
 
@@ -44,10 +50,21 @@ function balanced(line: string): boolean {
   return depth === 0;
 }
 
-function declaration(line: string): Declaration | null {
+/** @param next the line after it, where some styles put the brace */
+function declaration(line: string, next = ''): Declaration | null {
   const text = line.trim();
+  const test = TEST.exec(text);
+  if (test) {
+    const title = test[3]!.replaceAll('`', "'");
+    const name = `${test[1]}('${title.length > 60 ? `${title.slice(0, 59)}…` : title}')`;
+    return { name, kind: /^(?:it|test)$/.test(test[1]!) ? 'section' : 'suite' };
+  }
+  const tag = TAG.exec(line);
+  if (tag) return { name: `<${tag[1]}>`, kind: 'section' };
   const typeLike = TYPE_LIKE.exec(text);
   if (typeLike) {
+    // Without a body it is about the whole file.
+    if (typeLike[1] === 'namespace') return text.endsWith(';') ? null : { name: typeLike[2]!, kind: 'namespace' };
     return { name: typeLike[2]!, kind: CONTAINERS.has(typeLike[1]!) ? 'class' : 'type' };
   }
   const named = FUNCTION.exec(text) ?? RUBY_DEF.exec(text);
@@ -56,9 +73,11 @@ function declaration(line: string): Declaration | null {
   if (arrow && (/=>|\bfunction\b/.test(text) || text.endsWith('('))) {
     return { name: arrow[1]!, kind: 'function' };
   }
+  const wrapped = WRAPPED.exec(text);
+  if (wrapped) return { name: wrapped[1]!, kind: 'function' };
   const method = METHOD.exec(text);
   if (method && !NOT_A_METHOD.test(text) && !text.includes('=>') && !/=.*\(/.test(method[0])) {
-    const opensBody = text.endsWith('{') && balanced(text);
+    const opensBody = (text.endsWith('{') || (next.trim() === '{' && !text.endsWith(';'))) && balanced(text);
     const hasModifier = MODIFIER.test(method[1]!) && /[(),]$/.test(text);
     if (opensBody || hasModifier) return { name: method[2]!, kind: 'function' };
   }
@@ -96,7 +115,7 @@ export function enclosingLabel(
     changed.find((line) => line.trim() !== '');
   if (seed === undefined) return null;
 
-  let found = declaration(seed);
+  let found = declaration(seed, changed[changed.indexOf(seed) + 1]);
   // Closing and opening braces sit at the level of their header, so that level
   // still has to be searched.
   let limit = indentOf(seed) + (!found && CLOSER.test(seed.trim()) ? 1 : 0);
@@ -104,7 +123,7 @@ export function enclosingLabel(
     const line = above[i]!;
     const text = line.trim();
     if (text === '' || indentOf(line) >= limit) continue;
-    const declared = declaration(line);
+    const declared = declaration(line, above[i + 1] ?? changed[0]);
     if (declared) {
       if (!found) {
         found = declared;
@@ -130,19 +149,16 @@ export interface Segment {
 /** Containers up to this many lines are read as a single block. */
 const LONG_CONTAINER = 60;
 
-function split(
-  lines: readonly string[],
-  start: number,
-  end: number,
-  container: string | null,
-): Segment[] {
-  const base = Math.min(
-    ...lines
-      .slice(start, end)
-      // The brace that closes the container sits outside its members.
-      .filter((line) => line.trim() !== '' && !CLOSER.test(line.trim()))
-      .map(indentOf),
-  );
+/** How the parts of a container are called: by its name when they have none, and before their own name. */
+interface Container { rest: string | null; prefix: string | null }
+
+function baseOf(lines: readonly string[]): number {
+  // The brace that closes the container sits outside its members.
+  return Math.min(...lines.filter((line) => line.trim() !== '' && !CLOSER.test(line.trim())).map(indentOf));
+}
+
+function split(lines: readonly string[], start: number, end: number, { rest, prefix }: Container): Segment[] {
+  const base = baseOf(lines.slice(start, end));
   const segments: (Segment & { own: boolean })[] = [];
   let trivia: number | null = null;
 
@@ -157,16 +173,16 @@ function split(
     }
     const first = trivia ?? i;
     trivia = null;
-    const declared = declaration(line);
+    const declared = declaration(line, lines[i + 1]);
     const own = declared !== null && declared.kind !== 'type';
     const previous = segments.at(-1);
-    if (!own && previous && !previous.own) continue;
+    if (!own && previous && (!previous.own || previous.label?.startsWith('<'))) continue;
     segments.push({
       start: first, end, own,
-      label: own ? display(declared, container) : container,
+      label: own ? display(declared, declared.kind === 'suite' || declared.kind === 'section' ? null : prefix) : rest,
     });
   }
-  if (segments.length === 0) return [{ start, end, label: container }];
+  if (segments.length === 0) return [{ start, end, label: rest }];
 
   segments[0]!.start = start;
   segments.forEach((segment, index) => {
@@ -175,24 +191,71 @@ function split(
   return segments.map(({ start: from, end: to, label }) => ({ start: from, end: to, label }));
 }
 
-/** Splits a new file into declarations. Every line belongs to exactly one segment. */
+/** Takes a long container apart, and what is long inside it. A namespace is only a wrapper, whatever its length. */
+function refine(lines: readonly string[], segment: Segment): Segment[] {
+  const inside = lines.slice(segment.start, segment.end);
+  const base = baseOf(inside);
+  const at = inside.findIndex((line) => line.trim() !== '' && indentOf(line) === base && !TRIVIA.test(line.trim()) && !CLOSER.test(line.trim()));
+  const header = at < 0 ? null : declaration(inside[at]!, inside[at + 1]);
+  if (!header || !['class', 'namespace', 'suite'].includes(header.kind)) return [segment];
+  if (inside.length <= LONG_CONTAINER && header.kind !== 'namespace') return [segment];
+  const members = split(lines, segment.start + at + 1, segment.end, {
+    rest: header.kind === 'namespace' ? null : segment.label,
+    prefix: header.kind === 'class' ? header.name : null,
+  });
+  if (members.length < 2 && header.kind !== 'namespace') return [segment];
+  const parts = members.flatMap((member) => refine(lines, member));
+  // The header stays with the first member's leading lines.
+  parts[0]!.start = segment.start;
+  return parts;
+}
+
+const MARKDOWN = /\.(?:md|mdx|markdown)$/i;
+
+/** One section for each heading of the first two levels; long ones are split at the next levels too. */
+function splitMarkdown(lines: readonly string[]): Segment[] {
+  const headings: { line: number; level: number; label: string | null }[] = [];
+  let fence: string | null = null;
+  // Settings at the start of a page may have comments that look like headings.
+  const closing = lines[0]?.trim() === '---' ? lines.findIndex((line, index) => index > 0 && line.trim() === '---') : -1;
+  for (let line = closing + 1; line < lines.length; line++) {
+    const text = lines[line]!;
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text.trimEnd());
+    if (fence !== null) {
+      if (mark && mark[1]!.startsWith(fence) && mark[2]!.trim() === '') fence = null;
+      continue;
+    }
+    if (mark) {
+      fence = mark[1]!;
+      continue;
+    }
+    const heading = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(text);
+    if (!heading) continue;
+    const label = heading[2]!.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*]|<[^>]*>/g, '').trim();
+    headings.push({ line, level: heading[1]!.length, label: label || null });
+  }
+  const cut = (start: number, end: number, own: string | null, level: number): Segment[] => {
+    const inside = headings.filter((heading) => heading.line > start && heading.line < end);
+    const starts = inside.filter((heading) => heading.level <= level);
+    if (level > 6 || inside.length === 0) return [{ start, end, label: own }];
+    return [{ line: start, label: own }, ...starts].flatMap(({ line, label }, index) => {
+      const until = starts[index]?.line ?? end;
+      return until - line > LONG_CONTAINER ? cut(line, until, label, level + 1) : [{ start: line, end: until, label }];
+    });
+  };
+  // What comes before the first heading belongs to it when it is only blank or settings.
+  const first = headings[0];
+  const isFirst = first !== undefined && lines.slice(closing + 1, first.line).every((line) => line.trim() === '');
+  return cut(0, lines.length, isFirst ? first.label : null, 2)
+    .filter((segment, index, all) => !(isFirst && index === 0 && all.length > 1 && segment.end === first.line))
+    .map((segment, index) => (index === 0 ? { ...segment, start: 0 } : segment));
+}
+
+/** Splits a file into declarations, or into chapters. Every line belongs to exactly one segment. */
 export function splitNewFile(path: string, lines: readonly string[]): Segment[] {
   const whole = [{ start: 0, end: lines.length, label: null }];
-  if (!CODE.test(path) || lines.every((line) => line.trim() === '')) return whole;
-
-  return split(lines, 0, lines.length, null).flatMap((segment) => {
-    if (segment.end - segment.start <= LONG_CONTAINER) return [segment];
-    const header = lines
-      .slice(segment.start, segment.end)
-      .findIndex((line) => declaration(line)?.kind === 'class');
-    if (header < 0 || indentOf(lines[segment.start + header]!) > 0) return [segment];
-    const bodyStart = segment.start + header + 1;
-    const members = split(lines, bodyStart, segment.end, segment.label).filter(
-      (member) => member.end > member.start,
-    );
-    if (members.length < 2) return [segment];
-    // The header stays with the first member's leading lines.
-    members[0]!.start = segment.start;
-    return members;
-  });
+  if (lines.every((line) => line.trim() === '')) return whole;
+  if (MARKDOWN.test(path)) return splitMarkdown(lines);
+  if (!CODE.test(path)) return whole;
+  return split(lines, 0, lines.length, { rest: null, prefix: null }).flatMap((segment) => refine(lines, segment));
 }

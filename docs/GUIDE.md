@@ -43,7 +43,9 @@ An Ok block is finished: to comment on it or propose code, choose **Undo** first
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
-Inside it, each function is a **section**. Point at one, and its name shows up at the top right with **Comment** and **Propose code**. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next section, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each section. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
+Inside it, each function is a **section**. A class of more than 60 lines has a section for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single section. Racoon finds the names by reading the text, in most popular languages; where it does not recognize one, the section is only longer or has no name.
+
+Point at one, and its name shows up at the top right with **Comment** and **Propose code**. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next section, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each section. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
 
 - With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the sections with a comment stay open until the agent has changed them.
 - When the agent changes a file that was Ok, only the sections that changed come back. The others stay folded in a single row, and **Show** opens them.

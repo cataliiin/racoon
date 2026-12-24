@@ -24,7 +24,7 @@ test('names the enclosing declaration in several languages', () => {
   assert.equal(label('a.rs', 'impl Order {\n    pub fn total(&self) -> u32 {\n        1<<'), 'Order.total()');
   assert.equal(label('a.cs', 'class A\n{\n    public void Run()\n    {\n        Go();<<'), 'A.Run()');
   assert.equal(label('a.ts', 'function done() {\n  x();\n}\n\nstart();<<'), null);
-  assert.equal(label('a.ts', "describe('x', () => {\n  go();<<"), null);
+  assert.equal(label('a.ts', "describe('x', () => {\n  go();<<"), "describe('x')");
   assert.equal(label('notes.md', 'class of things\n  text<<'), null);
 });
 
