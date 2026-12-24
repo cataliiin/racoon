@@ -33,7 +33,7 @@ To try your changes, open the folder in VS Code and press `F5` (**Run Racoon**).
 
 The end-to-end tests find VS Code on their own on Windows and macOS. Elsewhere, set `VSCODE_PATH` to its executable. `node scripts/e2e.mjs --link` runs them on a project opened through a symbolic link, after `npm run test:e2e` has built the files. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
 
-The project has no public repository yet, so the links and images in the README work in this folder but not on the extension's page inside VS Code. Once it has one, set `repository` in `package.json` and remove `--allow-missing-repository` and `--no-rewrite-relative-links` from the `package` script.
+In the package, the links and images of the README point to the `main` branch on GitHub. Push before publishing, or the page of the extension shows the old ones.
 
 ### Publishing
 

@@ -237,4 +237,6 @@ It needs Git: `git --version` in a terminal has to answer. On a new Mac, that co
 - **[Development](docs/DEVELOPMENT.md):** building, testing, architecture and the reasons behind the design.
 - **[Changelog](CHANGELOG.md):** what is new in each version.
 
+Found a problem, or missing something? [Open an issue](https://github.com/cataliiin/racoon/issues).
+
 Racoon is free, under the [MIT license](LICENSE). The licenses of the libraries it includes come with the extension, in `dist/licenses.txt`.
