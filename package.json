@@ -367,6 +367,11 @@
         "command": "racoon.toggleMarks",
         "title": "Toggle Blocks in Editors",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.nextView",
+        "title": "Show Code Another Way in the Panel",
+        "category": "Racoon"
       }
     ],
     "menus": {
@@ -701,6 +706,10 @@
         {
           "command": "racoon.toggleMarks",
           "when": "racoon.state == ready"
+        },
+        {
+          "command": "racoon.nextView",
+          "when": "activeWebviewPanelId == racoon.review"
         }
       ],
       "editor/title": [
@@ -996,6 +1005,12 @@
         "key": "alt+b",
         "mac": "ctrl+alt+b",
         "when": "config.racoon.shortcuts.enabled && racoon.state == ready && !terminalFocus"
+      },
+      {
+        "command": "racoon.nextView",
+        "key": "alt+l",
+        "mac": "ctrl+alt+l",
+        "when": "config.racoon.shortcuts.enabled && racoon.panelFocused"
       }
     ],
     "submenus": [
@@ -1060,14 +1075,38 @@
           "maximum": 50,
           "description": "How many unchanged lines the Racoon panel shows above and below a change. Only affects what you see: what is Ok stays Ok, and the message for the agent is the same."
         },
-        "racoon.shortcuts.showHints": {
+        "racoon.codeView": {
           "order": 5,
+          "type": "string",
+          "enum": [
+            "changes",
+            "sideBySide",
+            "new",
+            "old"
+          ],
+          "enumItemLabels": [
+            "Changes",
+            "Side by Side",
+            "New",
+            "Old"
+          ],
+          "enumDescriptions": [
+            "Deleted and added lines, one below the other.",
+            "The old code on the left, the new code on the right.",
+            "Only the code as it is after the change.",
+            "Only the code as it was before the change."
+          ],
+          "default": "changes",
+          "description": "How the Racoon panel shows the code of a block. The buttons at the top of the panel change it too."
+        },
+        "racoon.shortcuts.showHints": {
+          "order": 6,
           "type": "boolean",
           "default": true,
           "description": "Show the shortcuts on buttons and in tooltips."
         },
         "racoon.shortcuts.enabled": {
-          "order": 6,
+          "order": 7,
           "type": "boolean",
           "default": true,
           "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."

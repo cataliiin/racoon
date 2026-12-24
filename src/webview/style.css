@@ -110,6 +110,24 @@ kbd {
 }
 .block:not(.active) button.primary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 
+.views { display: flex; flex: none; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
+button.view { padding: 2px 9px; border: 0; color: var(--quiet); background: none; white-space: nowrap; }
+button.view:hover { color: var(--vscode-foreground); }
+button.view[aria-pressed='true'] {
+  color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
+  background: var(--vscode-inputOption-activeBackground, color-mix(in srgb, var(--vscode-focusBorder) 35%, transparent));
+  box-shadow: inset 0 0 0 1px var(--vscode-inputOption-activeBorder, transparent);
+}
+button.view.compact { display: none; }
+@media (max-width: 960px) {
+  button.view:not(.compact) { display: none; }
+  button.view.compact { display: inline-flex; }
+}
+/* The name of the file matters more than what the list on the side offers too. */
+@media (max-width: 700px) {
+  header .folder, header kbd, header [data-key='scope'] { display: none; }
+}
+
 .head {
   width: 100%;
   flex-wrap: wrap;
@@ -135,6 +153,15 @@ kbd {
 .diff:focus-visible { outline-offset: -1px; }
 .lines { width: max-content; min-width: 100%; padding: 4px 0; }
 .line { display: flex; }
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split > .diff + .diff { border-left: 1px solid var(--line); }
+.focused .block.active > .split > .diff:focus-visible { outline: none; }
+.line.missing { background: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, var(--vscode-foreground) 7%, transparent) 5px 6px); }
+/* One version alone is there to be read as code: what changed only gets a bar on the side. */
+.single .line.added, .single .line.removed, .single .line .mark { background: none; }
+.single .line.added { box-shadow: inset 3px 0 var(--vscode-gitDecoration-addedResourceForeground, var(--good)); }
+.single .line.removed { box-shadow: inset 3px 0 var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.single .line.gap code { font-style: italic; }
 .proposed { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 .line.gap { opacity: 0.6; }
 .line.added { background: var(--vscode-diffEditor-insertedLineBackground, rgb(70 150 70 / 18%)); }

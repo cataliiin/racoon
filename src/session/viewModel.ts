@@ -7,6 +7,7 @@ import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, typ
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob } from '../git/snapshot.ts';
+import type { CodeView } from '../shared/codeView.ts';
 import type {
   Around, BlockView, FileView, LineView, PanelState, PartView, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
@@ -312,6 +313,7 @@ export async function panelState(
   context = CONTEXT_LINES,
   /** Previous and next stop at what is OK too. */
   withOk = false,
+  codeView: CodeView = 'changes',
 ): Promise<PanelState> {
   const paths = listedPaths(session);
   const shown = path !== null && paths.includes(path) ? path : (paths[0] ?? null);
@@ -334,6 +336,7 @@ export async function panelState(
     hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
     hasNext: fileNextTo(session, shown, 1, withOk) !== null,
     withOk,
+    view: codeView,
     file: view,
   };
 }

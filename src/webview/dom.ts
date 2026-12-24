@@ -30,7 +30,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 export function button(
   label: string,
   onClick: () => void,
-  options: { key: string; class?: string; shortcut?: string | undefined; title?: string; disabled?: boolean },
+  options: {
+    key: string; class?: string; shortcut?: string | undefined; title?: string; disabled?: boolean;
+    /** For a button that stays on. */
+    pressed?: boolean;
+  },
 ): HTMLButtonElement {
   const element = h(
     'button',
@@ -45,6 +49,7 @@ export function button(
     options.shortcut && h('kbd', { attributes: { 'aria-hidden': 'true' } }, options.shortcut),
   );
   if (options.shortcut) element.setAttribute('aria-keyshortcuts', options.shortcut);
+  if (options.pressed !== undefined) element.setAttribute('aria-pressed', String(options.pressed));
   element.disabled = options.disabled ?? false;
   return element;
 }

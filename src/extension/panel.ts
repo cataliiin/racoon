@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
 import { colorsOf, Highlighter, fileNextTo, linesAround, panelState } from '../session/viewModel.ts';
+import { type CodeView, isCodeView } from '../shared/codeView.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
@@ -22,6 +23,11 @@ export interface PanelActions {
   pickScope(): Promise<void>;
 }
 
+function preferredView(): CodeView {
+  const view: unknown = vscode.workspace.getConfiguration('racoon').get('codeView');
+  return isCodeView(view) ? view : 'changes';
+}
+
 /** The page where one file is read, block after block. */
 export class ReviewPanel {
   readonly #extensionUri: vscode.Uri;
@@ -38,6 +44,9 @@ export class ReviewPanel {
   #ready = false;
   #focused = false;
   #version = 0;
+  #view = preferredView();
+  /** Choices made in the page that are still on their way to the settings. */
+  #savingView = 0;
 
   constructor(
     extensionUri: vscode.Uri,
@@ -98,6 +107,26 @@ export class ReviewPanel {
     await this.update();
   }
 
+  /** Follows the setting, unless it is only catching up with the page. */
+  async followView(): Promise<void> {
+    if (this.#savingView > 0 || preferredView() === this.#view) return;
+    this.#view = preferredView();
+    await this.update();
+  }
+
+  /** The page shows its choice already; this remembers it. */
+  async #setView(view: CodeView): Promise<void> {
+    this.#view = view;
+    const settings = vscode.workspace.getConfiguration('racoon');
+    const inWorkspace = settings.inspect('codeView')?.workspaceValue !== undefined;
+    this.#savingView++;
+    try {
+      await settings.update('codeView', view, inWorkspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+    } finally {
+      this.#savingView--;
+    }
+  }
+
   /** Shows the current state, if the page is open. */
   async update(): Promise<void> {
     const session = this.#session();
@@ -106,7 +135,7 @@ export class ReviewPanel {
     // Written by hand, the setting can hold anything.
     const asked = Number(vscode.workspace.getConfiguration('racoon').get('contextLines'));
     const context = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), 50) : undefined;
-    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk());
+    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view);
     // A newer update has started in the meantime.
     if (version !== this.#version || !this.#panel) return;
     this.#path = state.file?.path ?? this.#path;
@@ -164,6 +193,7 @@ export class ReviewPanel {
       case 'active':
         this.#active = message.blockId;
         return this.#actions.reading(message.blockId);
+      case 'view': return this.#setView(message.view);
       case 'approve': return this.#actions.approve(message.blockId);
       case 'withdraw': return this.#actions.undo(message.blockId);
       case 'undoLast': return this.#actions.undoLast();

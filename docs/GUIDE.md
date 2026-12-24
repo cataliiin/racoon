@@ -66,6 +66,17 @@ The panel shows all the changed blocks of a file, one below the other. Best for 
 
 Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
 
+The selector at the top changes how the code is shown, for all blocks. `Alt+L` goes to the next view:
+
+| View | What you see | Good for |
+| --- | --- | --- |
+| **Changes** | Deleted lines in red and added lines in green, one below the other | Seeing exactly what changed |
+| **Side by side** | The old code on the left, the new code on the right | Rewritten code |
+| **New** | Only the code as it is now | Reading it as finished code |
+| **Old** | Only the code as it was | Remembering how it worked |
+
+In **New** and **Old**, changed lines have a colored bar, and a note such as "2 lines deleted here" marks what the view leaves out. Racoon remembers your choice.
+
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
 
 ### In the editor
@@ -192,6 +203,7 @@ They work in the panel and in the editor, even while you type.
 | `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok |
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
+| `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
 | `Alt+M` | `Ctrl+Option+M` | Review and Send |
 | `Alt+B` | `Ctrl+Option+B` | Show or hide blocks in editors |
 
@@ -234,6 +246,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
+| `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

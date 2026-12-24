@@ -782,6 +782,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (['racoon.contextLines', 'racoon.navigateOkBlocks'].some((name) => event.affectsConfiguration(name))) void panel.update();
+      if (event.affectsConfiguration('racoon.codeView')) void panel.followView();
     }),
     view,
     ignoredView,
@@ -869,6 +870,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     shared('cancel', () => edits.cancel()),
     command('racoon.write.elsewhere', () => edits.showElsewhere()),
     command('racoon.block.open', () => panel.press('open')),
+    command(SHORTCUTS.view, () => panel.press('view')),
     command('racoon.block.compare', onBlock(async (block, session) => {
       if (session.findFile(block.path)?.status === 'added') {
         void vscode.window.setStatusBarMessage('This file is new; there is no old version.', 4000);

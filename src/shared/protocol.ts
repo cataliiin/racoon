@@ -1,4 +1,5 @@
 import type { OutsideChange } from '../core/proposal.ts';
+import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
 
 /** Messages between the extension and the review panel. */
@@ -110,6 +111,8 @@ export interface PanelState {
   readonly hasNext: boolean;
   /** Previous and next stop at what is OK too. */
   readonly withOk: boolean;
+  /** How the code of the blocks is shown. */
+  readonly view: CodeView;
   readonly file: FileView | null;
 }
 
@@ -133,6 +136,7 @@ export type ToExtension =
   | FocusMessage
   /** The block being read has changed. */
   | { type: 'active'; blockId: string }
+  | { readonly type: 'view'; readonly view: CodeView }
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
   | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }

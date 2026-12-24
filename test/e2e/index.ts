@@ -150,6 +150,21 @@ const tests: Record<string, () => Promise<string | void>> = {
     }
   },
 
+  'the way code is shown is remembered': async () => {
+    const chosen = () => vscode.workspace.getConfiguration('racoon').get('codeView');
+    await api.panel.open('order.ts', blockId('saveOrder()'));
+    await until(() => api.panel.ready, 'the panel is loaded');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      for (const view of ['sideBySide', 'new', 'old', 'changes']) {
+        await vscode.commands.executeCommand('racoon.nextView');
+        await until(() => chosen() === view, `the panel shows ${view}`);
+      }
+    } finally {
+      await vscode.workspace.getConfiguration('racoon').update('codeView', undefined, vscode.ConfigurationTarget.Global);
+    }
+  },
+
   'files opened by the user stay clean, unless they prefer otherwise': async () => {
     const settings = () => vscode.workspace.getConfiguration('racoon');
     const uri = vscode.Uri.file(order);

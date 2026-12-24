@@ -2,7 +2,8 @@ import type { OutsideChange } from '../core/proposal.ts';
 import type {
   BlockView, CodeVersion, FileView, LineView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../shared/protocol.ts';
-import { codeLine, plainCode, proposedCode } from './code.ts';
+import { CODE_VIEWS, type CodeView, nextView } from '../shared/codeView.ts';
+import { blockCode, plainCode, proposedCode } from './code.ts';
 import { CodeEditor } from './codeEditor.ts';
 import { button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
@@ -535,15 +536,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   const draft = draftOf(block);
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
-  if (block.lines.length > 0) {
-    card.append(
-      h(
-        'div',
-        { class: 'diff', key: `diff:${block.id}`, attributes: { tabindex: '0', role: 'region', 'aria-label': `Code: ${block.title}` } },
-        h('div', { class: 'lines' }, ...block.lines.map(codeLine)),
-      ),
-    );
-  }
+  if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
       h('details', {}, h('summary', {}, 'The code before your edit'),
@@ -604,6 +597,42 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   return card;
 }
 
+// --- How the code is shown ---
+
+const VIEWS: Record<CodeView, readonly [label: string, title: string]> = {
+  changes: ['Changes', 'Deleted and added lines, one below the other'],
+  sideBySide: ['Side by side', 'The old code on the left, the new code on the right'],
+  new: ['New', 'Only the code as it is after the change'],
+  old: ['Old', 'Only the code as it was before the change'],
+};
+
+function setView(view: CodeView): void {
+  if (!state || state.view === view) return;
+  // The code being read stays where it is, even when the blocks above change their height.
+  const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const seen = [...app.querySelectorAll<HTMLElement>('[data-block]')].find((card) => card.getBoundingClientRect().bottom > top + 40);
+  const place = seen?.getBoundingClientRect().top ?? 0;
+  state = { ...state, view };
+  rendered = visible(state);
+  post({ type: 'view', view });
+  render();
+  const card = cardOf(seen?.dataset['block'] ?? null);
+  if (card) window.scrollBy(0, card.getBoundingClientRect().top - place);
+}
+
+function viewSelector(current: CodeView): HTMLElement {
+  const next = nextView(current);
+  return h('div', { class: 'views', attributes: { role: 'group', 'aria-label': 'How to show the code' } },
+    ...CODE_VIEWS.map((view) => button(VIEWS[view][0], () => setView(view), {
+      key: `view:${view}`, class: 'view', pressed: view === current,
+      title: withKey(VIEWS[view][1], view === next ? hints.view : undefined),
+    })),
+    // Takes the place of the others when there is no room for them.
+    button(`${VIEWS[current][0]} ⇄`, () => setView(nextView(current)), {
+      key: 'next-view', class: 'view compact', title: withKey(`Show: ${VIEWS[next][0]}`, hints.view),
+    }));
+}
+
 // --- Page ---
 
 function withKey(text: string, key: string | undefined): string {
@@ -636,6 +665,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       file && current.fileCount > 1 && h('span', { class: 'quiet' }, `file ${current.fileIndex + 1}/${current.fileCount}`),
       file?.note && h('span', { class: 'quiet' }, file.note),
       h('span', { class: 'space' }),
+      file && viewSelector(current.view),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
         key: 'write-file', shortcut: hints.commentFile, class: 'link',
       }),
@@ -909,6 +939,7 @@ function press(action: KeyAction): void {
     case 'previousFile':
     case 'nextFile': return post({ type: action });
     case 'commentFile': return openFileComment();
+    case 'view': return state?.file ? setView(nextView(state.view)) : undefined;
     case 'recap':
       if ((state?.drafts ?? 0) > 0) post({ type: 'recap' });
       return;

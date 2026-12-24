@@ -13,6 +13,7 @@ import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
 import { colorsOf, Highlighter, fileNextTo, linesAround, panelState } from '../../src/session/viewModel.ts';
+import type { CodeView } from '../../src/shared/codeView.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 
 const PORT = 4173;
@@ -100,6 +101,7 @@ const session = new ReviewSession(repository, emptyState(), new Store(path.join(
 const highlighter = new Highlighter();
 await session.refresh();
 let shown: string | null = null;
+let view: CodeView = 'changes';
 
 async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPanel[]> {
   let focus: string | undefined;
@@ -114,6 +116,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       await session.refresh();
       break;
     }
+    case 'view': ({ view } = message); break;
     case 'approve':
       session.approve(message.blockId);
       go(session.nextToReview(message.blockId)?.id);
@@ -159,7 +162,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       break;
     }
   }
-  const state = await panelState(session, highlighter, shown);
+  const state = await panelState(session, highlighter, shown, undefined, false, view);
   shown = state.file?.path ?? null;
   return [...(message.type === 'ready' ? [{ type: 'hints' as const, hints: HINTS }] : []), { type: 'state', state }, ...(focus ? [{ type: 'focus' as const, blockId: focus }] : [])];
 }
