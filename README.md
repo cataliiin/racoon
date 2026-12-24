@@ -2,19 +2,18 @@
 
 **Review changed code block by block in VS Code, then send your AI agent one precise message.**
 
-Coding agents change a lot at once. Racoon splits those changes into small blocks, remembers which ones you have read, and turns your remarks into a single message to paste into the agent's chat. When the agent changes the code again, only what is different comes back for review.
+Coding agents change a lot at once. Racoon splits those changes into small blocks, remembers which ones you have read, and turns your remarks into a single message to paste into the agent's chat. When the code changes again, only what is different comes back for review.
 
 You do the reviewing: Racoon has no AI of its own. It works with any agent, and just as well for changes you made yourself.
 
 ![The Racoon panel: one block to review, and one with proposed code](docs/images/panel.png)
 
-## Why use it
-
 - **Nothing slips through.** Every change is in the list, including new files, renames, binaries and permissions.
 - **You never read the same thing twice.** Ok holds for as long as the block stays exactly the same.
 - **The agent knows exactly what you mean.** Each remark carries its file, function, lines and code.
-- **You can fix things yourself.** Propose code to the agent, write it straight to the file, or put the old code back.
-- **It stays on your machine.** No server, no API key, no telemetry. Code reaches the agent only when you paste the message.
+- **It stays on your machine.** No server, no API key, no telemetry.
+
+**Contents:** [Install](#install) · [How to use it](#how-to-use-it) · [Shortcuts](#shortcuts) · [Settings](#settings) · [Your data](#your-data) · [Troubleshooting](#troubleshooting) · [More documentation](#more-documentation)
 
 ## Install
 
@@ -34,33 +33,62 @@ code --install-extension racoon-0.0.1.vsix --force
 
 Then run **Developer: Reload Window** from the Command Palette.
 
-## Your first review
+## How to use it
 
-1. **Let the agent work.** Changed blocks show up on their own under the Racoon icon in the Activity Bar.
-2. **Open a block** and read it.
-3. **Decide**, with a button or a key:
+In short: read each block, press `Alt+A` if it is fine or `Alt+C` if it is not, then `Alt+M` to get one message for the agent. Repeat with what the agent changes.
 
-   | Decision | Shortcut | What happens |
-   | --- | --- | --- |
-   | Ok | `Alt+A` | The block is done, and you move on to the next one |
-   | Comment | `Alt+C` | You tell the agent what to change |
-   | Propose code | `Alt+P` | You write your own version of the block |
-   | Revert change | `Alt+X` | The old code goes back into the file |
+> On macOS, use `Ctrl+Option` in place of `Alt`.
 
-4. **Press `Alt+M`** to open Review and Send. Check the message, choose **Copy and mark as sent**, and paste it into the agent's chat.
-5. **Review the next round.** Blocks the agent changed come back, with what you asked for shown above the new code.
+### 1. Open the changes
 
-Changed your mind? `Alt+U` undoes a decision. Comments save themselves as you type.
+Click the Racoon icon in the Activity Bar. Everything not committed yet is already there and updates on its own while the agent works.
 
-> On macOS, use `Ctrl+Option` in place of `Alt`. [All shortcuts](docs/GUIDE.md#shortcuts) can be changed or turned off.
+**Has the agent already committed?** Choose **Review From…** above the list and pick the first commit to review. Racoon shows that commit and everything after it.
 
-Has the agent already committed? Choose **Review From…** above the list and pick the first commit to review.
+The list has up to three sections:
 
-## What the agent receives
+| Section | What is in it |
+| --- | --- |
+| **Changes** | What still needs you, with your progress |
+| **Ok** | What you finished |
+| **Ignored** | Files you chose not to review |
+
+Click a block to open it. A block is a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
+
+### 2. Decide on each block
+
+| If you want to | Choose | Shortcut |
+| --- | --- | --- |
+| Accept it and go to the next one | **Ok** | `Alt+A` |
+| Tell the agent what to change | **Comment** | `Alt+C` |
+| Write the code yourself | **Propose code** | `Alt+P` |
+| Put the old code back in the file | **Revert change** | `Alt+X` |
+| Take back a decision | **Undo** | `Alt+U` |
+
+`Alt+J` and `Alt+K` go to the previous and next block. To comment on the whole file, press `Alt+W`.
+
+Comments and code are saved as drafts. The agent sees nothing until you send them.
+
+The color of a block tells where it stands:
+
+| Color | Status | Meaning |
+| --- | --- | --- |
+| Yellow | To review | You have not decided yet |
+| Blue | Draft | It has a comment or code you did not send |
+| Purple | Sent | You sent a request, and the block has not changed since |
+| Green | Ok | You read it and it is fine |
+
+**When you propose code,** you also choose where it goes. **Done** (`Alt+Enter`) keeps it as a draft for the agent. **Write to file** (`Ctrl+S`) saves it in the file right away, without the agent.
+
+**To save time,** use the double check mark on a file or folder to mark all of it Ok, and right-click what you never want to review and choose **Ignore**.
+
+### 3. Send the message
+
+Press `Alt+M` to open **Review and Send**. Read the message, change what you like, then choose **Copy and mark as sent** (`Ctrl+Enter`) and paste it into the agent's chat.
 
 ![Review and Send: the message, with what goes into it on the right](docs/images/review-and-send.png)
 
-The message is plain Markdown. This is one comment, followed by what is already settled:
+The message is plain Markdown: your comments with their code, then what the agent should leave alone.
 
 ````markdown
 ## 1. `src/validate.ts` · validateOrder() · lines 3-5
@@ -84,7 +112,120 @@ export function validateOrder(order: Order): boolean {
 Reply briefly to each comment, by its number.
 ````
 
-## Learn more
+### 4. Review the next round
 
-- **[User guide](docs/GUIDE.md):** every feature, all shortcuts and settings, and answers to common problems.
+When the agent changes a block you commented on, it comes back to review with your request above the new code. Blocks that were Ok come back only if they changed too.
+
+Requests the agent has not dealt with stay open. In the **Last message** tab of Review and Send, **Ask again** puts one in the next message and **Done** closes it.
+
+You are finished when everything is in the **Ok** section. Commit as usual: Racoon never commits for you.
+
+### Panel or editor
+
+You can review in two places, with the same drafts and shortcuts:
+
+- **In the Racoon panel,** all changed blocks of a file are one below the other. Best for reading quickly. The selector at the top, or `Alt+L`, shows the code as **Changes**, **Side by side**, **New** or **Old**. Images, Markdown, notebooks and [other kinds of files](docs/GUIDE.md#kinds-of-files) are shown as what they are.
+- **In the editor,** you see the whole file, with the actions above each block. Best when you need the surrounding code or IntelliSense.
+
+Switch between them with **Review in the Editor** and **Review in the Racoon Panel** on the **Changes** row.
+
+### Good to know
+
+- **Your files change only when you ask:** with **Write to file**, **Revert change**, **Delete file**, or by undoing one of these.
+- **When in doubt, a block comes back.** Ok holds only for the same text in the same place.
+- **An Ok block is finished.** To comment on it, choose **Undo** first.
+- **Comments are never lost.** If the code leaves the review, the comment stays in the list until you close it.
+- **Files you open yourself have no blocks in them.** Press `Alt+B` to show blocks in every changed file.
+
+## Shortcuts
+
+They work in the panel and in the editor, even while you type.
+
+**Moving around**
+
+| Windows, Linux | macOS | Action |
+| --- | --- | --- |
+| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file |
+| `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
+| `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
+| `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
+| `Alt+I` | `Ctrl+Option+I` | In the panel, turn **Preview** on or off |
+| `Alt+M` | `Ctrl+Option+M` | Review and Send, once you have a draft |
+| `Alt+B` | `Ctrl+Option+B` | Show or hide blocks in editors |
+
+**Deciding**
+
+| Windows, Linux | macOS | Action |
+| --- | --- | --- |
+| `Alt+A` | `Ctrl+Option+A` | Ok, then go to the next block |
+| `Alt+C` | `Ctrl+Option+C` | Comment on the block or section |
+| `Alt+W` | `Ctrl+Option+W` | Comment on the whole file |
+| `Alt+P` | `Ctrl+Option+P` | Propose code |
+| `Alt+X` | `Ctrl+Option+X` | Revert the change |
+| `Alt+D` | `Ctrl+Option+D` | Delete the block's draft |
+| `Alt+U` | `Ctrl+Option+U` | Undo |
+
+**Writing**
+
+| Windows, Linux | macOS | Action |
+| --- | --- | --- |
+| `Alt+Enter` | `Option+Enter` | Finish your code and keep it for the agent |
+| `Ctrl+S` | `Cmd+S` | Write your code to the file |
+| `Alt+Q` | `Ctrl+Option+Q` | Cancel what you just wrote |
+| `Alt+O` | `Ctrl+Option+O` | From the panel, continue in the VS Code editor |
+| `Ctrl+Enter` | `Cmd+Enter` | In a comment in the panel: done. In Review and Send: copy and mark as sent |
+| `Esc` | `Esc` | Leave the text field in the panel. The draft stays |
+
+To change one, choose **Keyboard Shortcuts** from the `…` menu of the list. The buttons then show your key. On Windows and Linux, avoid `Alt` with `F`, `E`, `S`, `V`, `G`, `R`, `T` or `H`: those open VS Code's menus.
+
+## Settings
+
+Choose **Settings** from the `…` menu of the list.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `racoon.openInEditor` | Opens files from the panel over it (`fullWidth`) or next to it (`beside`) | `fullWidth` |
+| `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
+| `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
+| `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
+| `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
+| `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel | `true` |
+| `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
+| `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
+
+## Your data
+
+Your decisions, drafts and ignore rules are kept in VS Code's storage for the workspace, on your computer. [Categories](docs/GUIDE.md#filtering-by-kind-of-file) are in its storage for all workspaces. Nothing is added to the project, so nothing shows in `git status`, and your Git index is never touched.
+
+Code reaches the agent only when you paste the message.
+
+## Troubleshooting
+
+**The list is empty, but the agent did change code.**
+The changes are probably committed. Choose **Review From…** and pick the first commit you want to see. If files are missing, check the **Ignored** section and your `.gitignore`.
+
+**There is nothing in my editor.**
+Open the file from Racoon, or press `Alt+B` to show blocks in every changed file.
+
+**A shortcut does nothing.**
+Click inside the panel first: shortcuts act there only when it has the focus. Then check `racoon.shortcuts.enabled`, and look for another extension using the same key in **Keyboard Shortcuts**.
+
+**The buttons show the wrong key.**
+On a remote machine or in a separate VS Code profile, buttons show the default keys. Your own keys still work.
+
+**Write to file refuses.**
+Either the block changed since you wrote your version, the file has unsaved changes, or it is not regular UTF-8 text. Nothing was overwritten, and your draft is still there.
+
+**A block I marked Ok is back.**
+Its text or its place changed, or Racoon could not tell identical blocks apart. It prefers asking again to showing unread code as Ok.
+
+**A file has no lines to read.**
+Another program may be keeping it for itself, or it is over 20 MB. Racoon still lists it, so that you know it changed. In very long files the panel shows the first 20,000 lines; open the file in the editor for the rest.
+
+**Racoon does not start.**
+It runs Git in your project, so the workspace has to be trusted. Virtual workspaces are not supported. In a window with several folders, it uses the first one with a Git repository.
+
+## More documentation
+
+- **[User guide](docs/GUIDE.md):** each feature in detail, for when you want to know exactly how something behaves.
 - **[Development](docs/DEVELOPMENT.md):** building, testing, architecture and the reasons behind the design.

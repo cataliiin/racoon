@@ -1,11 +1,12 @@
 # Developing Racoon
 
-How to build and test Racoon, how the code is organized, and why it works the way it does. For using it, see the [user guide](GUIDE.md).
+How to build and test Racoon, how the code is organized, and why it works the way it does. For using it, see the [README](../README.md#how-to-use-it) and the [user guide](GUIDE.md).
 
 - [Getting started](#getting-started)
 - [Architecture](#architecture)
 - [How it works](#how-it-works)
 - [Design rules](#design-rules)
+- [Documentation](#documentation)
 - [VS Code limits](#vs-code-limits)
 - [Risks](#risks)
 - [Scope](#scope)
@@ -75,7 +76,7 @@ test/
 
 ### Reading changes
 
-Racoon compares a starting commit with the files on disk. Untracked files are registered in a temporary copy of the Git index, so the user's own index is never modified. Diff options are set explicitly, so personal Git settings cannot change the result.
+Racoon compares a starting commit with the files on disk. Untracked files are registered in a temporary copy of the Git index, so the user's own index is never modified. Diff options are set explicitly, so personal Git settings cannot change the result. One file must never stop the others: those that vanish or cannot be read meanwhile are left out of the comparison, and the second kind is still listed.
 
 The starting point is saved as a commit hash. It does not move when the agent commits.
 
@@ -83,7 +84,13 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 A block is a Git hunk with three context lines. Changes with up to six unchanged lines between them share a hunk; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
-New files are split at function level (`src/core/symbols.ts`), Markdown at its headings, and every line belongs to exactly one block. There is no parser for each language: a declaration is a line at the base indentation that looks like one, and it lasts until the next. To the user such a file is one piece (`src/core/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change. A modified file is treated the same when it was rewritten (`isRewritten` in `src/core/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Its blocks are then not hunks: each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change. Notebooks are the exception, with a card for each cell. Function names are read from the text and are only a display aid: a wrong name never affects what counts as reviewed. Changes without lines, such as renames, get a block too.
+Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
+
+**New files** are split at function level (`src/core/symbols.ts`), Markdown at its headings, and every line belongs to exactly one block. There is no parser for each language: a declaration is a line at the base indentation that looks like one, and it lasts until the next. Names are only a display aid: a wrong one never affects what counts as reviewed.
+
+To the user such a file is one piece (`src/core/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change.
+
+**Rewritten files** are treated the same (`isRewritten` in `src/core/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
 
 ### Ok
 
@@ -111,7 +118,7 @@ If writing to the clipboard fails, nothing is marked as sent.
 
 ### Saved data
 
-Each project has one JSON file in the workspace storage that VS Code gives the extension. The file is replaced as a whole on every save. A damaged file is set aside rather than overwritten.
+Each project has one JSON file in the workspace storage that VS Code gives the extension. The file is replaced as a whole, and only when something changed. A damaged file is set aside rather than overwritten.
 
 ### Categories
 
@@ -142,6 +149,16 @@ Please keep these when you change something.
 - Wording does not assume who wrote the code: it may be the user's own.
 - Everything works from the keyboard, and status never depends on color alone.
 - Drafts save themselves. Empty and error states say what to do next.
+
+## Documentation
+
+Each fact has one home, so that it changes in one place:
+
+- **`README.md`:** installing, how to use Racoon, shortcuts, settings, data and troubleshooting. A user should need nothing else.
+- **`docs/GUIDE.md`:** how each feature behaves in detail.
+- **This file:** how and why it is built so.
+
+A new shortcut or setting goes in the README's tables. When the interface changes, take the images in `docs/images/` again.
 
 ## VS Code limits
 

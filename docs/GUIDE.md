@@ -1,12 +1,15 @@
 # Racoon user guide
 
-New here? Start with [Your first review](../README.md#your-first-review).
+Each feature in detail. To install Racoon and learn how to use it, start with the [README](../README.md#how-to-use-it); [shortcuts](../README.md#shortcuts), [settings](../README.md#settings) and [troubleshooting](../README.md#troubleshooting) are there too.
 
-**Reviewing**
-- [Blocks and their status](#blocks-and-their-status)
+**Reading changes**
+- [Blocks and Ok](#blocks-and-ok)
+- [New and rewritten files](#new-and-rewritten-files)
 - [The list](#the-list)
-- [Panel or editor](#panel-or-editor)
 - [Choosing what to review](#choosing-what-to-review)
+- [The panel](#the-panel)
+- [The editor](#the-editor)
+- [Kinds of files](#kinds-of-files)
 
 **Responding**
 - [Commenting](#commenting)
@@ -16,30 +19,19 @@ New here? Start with [Your first review](../README.md#your-first-review).
 - [Sending the message](#sending-the-message)
 - [The next round](#the-next-round)
 
-**Making it yours**
+**Leaving files out**
 - [Filtering by kind of file](#filtering-by-kind-of-file)
 - [Ignoring files](#ignoring-files)
-- [Shortcuts](#shortcuts)
-- [Settings](#settings)
-- [Your data](#your-data)
-- [Troubleshooting](#troubleshooting)
 
-## Blocks and their status
+## Blocks and Ok
 
-A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. A new file [is one piece, made of sections](#new-and-rewritten-files). Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
+A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block.
 
-| Status | Color | Meaning |
-| --- | --- | --- |
-| To review | Yellow | You have not decided yet |
-| Draft | Blue | It has a comment or proposed code that was not sent |
-| Sent | Purple | The agent has your request, and the block has not changed since |
-| Ok | Green | You read it and it is fine |
+Renames, binary files and permission changes concern the file as a whole: the file is a single row in the list, with a single card and a single comment.
 
 **Ok is strict.** It holds only while the text is identical and in the same place. When Racoon cannot be sure, the block goes back to review. Committing does not lose your progress.
 
-An Ok block is finished: to comment on it or propose code, choose **Undo** first.
-
-### New and rewritten files
+## New and rewritten files
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
@@ -61,11 +53,7 @@ Notebooks keep a card for each cell.
 
 ## The list
 
-The Racoon view in the Activity Bar has up to three sections:
-
-- **Changes:** what still needs you, with your progress and where the review starts from.
-- **Ok:** what you finished. A half-reviewed file appears in both sections, each with its own blocks.
-- **Ignored:** files your [ignore rules](#ignoring-files) cover. It shows up only when there are any.
+A half-reviewed file appears both in **Changes** and in **Ok**, each time with its own blocks. **Ignored** shows up only when your [ignore rules](#ignoring-files) cover something.
 
 Blocks to review have a yellow square: `+` for new code, `−` for deleted, `•` for modified. Generated files, such as lockfiles, come last.
 
@@ -77,13 +65,16 @@ When you trust a whole change, use the double check mark on a file or folder. Yo
 
 Blocks with an unsent draft are skipped, so nothing you wrote is lost. To go back, use **Undo** in the notification, **Undo Ok** on a row, or **Undo All Ok** on the section. None of these touch your files.
 
-## Panel or editor
+## Choosing what to review
 
-You can review in two places, with the same drafts, statuses and shortcuts. Switch with **Review in the Editor** and **Review in the Racoon Panel** on the **Changes** row.
+By default you review what is not committed yet, new files included. **Review From…** offers more:
 
-### In the panel
+- **Everything not pushed yet:** all commits that are not on the server, in one click.
+- **A commit:** that one and everything after it.
 
-The panel shows all the changed blocks of a file, one below the other. Best for reading quickly.
+Uncommitted changes are always included. The starting point stays the same when the agent makes more commits.
+
+## The panel
 
 Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
 
@@ -100,16 +91,32 @@ In **New** and **Old**, changed lines have a colored bar, and a note such as "2 
 
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
 
-#### Markdown
+## The editor
 
-Markdown files are shown formatted, with headings, lists, tables and code the way readers will see them. This works in all four views: **Changes** marks what was removed and added, **Side by side** puts the two versions next to each other, and **New** and **Old** show one of them. Blocks, comments and Ok work as before.
+![A block highlighted in the editor, with its actions above](images/editor.png)
+
+The arrows above a block and the status bar move between blocks, and clicking the position in the status bar lists them all. Comparing with the old version and commenting on the whole file are at the top right.
+
+Deleted and binary files always open in the panel.
+
+### Keeping your editors clean
+
+Files you open yourself have nothing from Racoon in them. Only files opened from Racoon show blocks, until you close them. `Alt+B` shows blocks in every changed file; press it again to hide them everywhere. Racoon remembers your choice.
+
+## Kinds of files
+
+The panel shows these files as what they are, not only as text. Blocks, comments and Ok work as everywhere else.
+
+### Markdown
+
+Markdown files are shown formatted, with headings, lists, tables and code the way readers will see them. This works in all four views: **Changes** marks what was removed and added, **Side by side** puts the two versions next to each other, and **New** and **Old** show one of them.
 
 Untick **Preview** at the top, or press `Alt+I`, to see the source instead. Racoon remembers your choice, and other files are not affected.
 
 - Some changes do not show in formatted text, such as a paragraph split over other lines. The card then says how many lines are concerned; untick **Preview** to see them.
 - A changed link or image shows its address. For the others, hold the mouse over them. Links do not open from here and images are not loaded.
 
-#### CSV
+### CSV
 
 CSV and TSV files have **Preview** too: the rows of the block as a table, with the line of each row on the left and the names of the columns on top, wherever the block is in the file.
 
@@ -119,7 +126,7 @@ CSV and TSV files have **Preview** too: the rows of the block as a table, with t
 - The first row gives the names only when none of its cells is a number.
 - When a quote in the file never ends, there is no **Preview**, because nobody can tell where the cells are.
 
-#### Jupyter notebooks
+### Jupyter notebooks
 
 In an `.ipynb` file each changed cell is a block of its own, with the code or the text the way you type it, not the way the file saves it. Markdown cells also have a **Preview**.
 
@@ -131,7 +138,7 @@ In an `.ipynb` file each changed cell is a block of its own, with the code or th
 
 Deleted notebooks, those over 5 MB and those that are not saved with each cell on its own lines are shown as plain text.
 
-#### Images
+### Images
 
 The card of an image shows the image itself, with its size. When there is an older version, the same four ways apply:
 
@@ -141,44 +148,23 @@ The card of an image shows the image itself, with its size. When there is an old
 
 PNG, JPEG, GIF, WebP, AVIF, BMP and ICO files are shown this way. An SVG is also code, so it has a preview at the top and its blocks below. Images over 20 MB are not shown.
 
-#### Sound and video
+### Sound and video
 
 Sound and video files have players on their card, with the length, the size of the picture and the size of the file. With two versions, **Changes** also says how the length or the picture changed, and **New** and **Old** show only one. Starting one player stops the other.
 
 VS Code cannot play every format. It knows MP3, WAV, FLAC, OGG with Vorbis, MP4 with H.264, and WebM with VP8 and Vorbis. It does not know VP9, AV1, H.265, Opus or AAC, so MP4 videos with AAC sound play in silence; the card then says so. For what does not play, use another player. Files over 50 MB are not loaded.
 
-#### Fonts
+### Fonts
 
 The card of a TTF, OTF, WOFF or WOFF2 font shows a few lines written with it, its name, version and number of glyphs, and a list of all its characters. Letters the font does not have are faded and underlined with dots.
 
 With two versions, **Changes** also lists the removed characters, the added ones, and those that are drawn differently, old next to new. The spacing between certain pairs of letters and other finer rules are not compared.
 
-#### Archives
+### Archives
 
 The card of a ZIP archive lists the files inside, with their size. The same goes for the formats built on it: JAR, WAR, EAR, AAR, APK, VSIX, NUPKG, WHL and XPI. Nothing is unpacked.
 
 With two versions, **Changes** lists only the files that were added, deleted or changed inside, and says how many are the same. It does not show what changed in them. The other views show the full lists. In encrypted archives, a file with the same size may be marked as **encrypted** when nothing tells whether its content changed. Archives over 50 MB are not read.
-
-### In the editor
-
-![A block highlighted in the editor, with its actions above](images/editor.png)
-
-You see the whole file, with blocks highlighted and their actions above them. Best when you need the surrounding code or IntelliSense. The arrows and the status bar move between blocks, and clicking the position in the status bar lists them all. Comparing with the old version and commenting on the whole file are at the top right.
-
-Deleted and binary files always open in the panel.
-
-### Keeping your editors clean
-
-Files you open yourself have nothing from Racoon in them. Only files opened from Racoon show blocks, until you close them. `Alt+B` shows blocks in every changed file; press it again to hide them everywhere. Racoon remembers your choice.
-
-## Choosing what to review
-
-By default you review what is not committed yet, new files included. **Review From…** offers more:
-
-- **Everything not pushed yet:** all commits that are not on the server, in one click.
-- **A commit:** that one and everything after it.
-
-Uncommitted changes are always included. The starting point stays the same when the agent makes more commits.
 
 ## Commenting
 
@@ -331,95 +317,3 @@ The rules are yours alone. They are kept outside the project, so they do not sho
 
 - A file with comments stays in the list until you close them, even if a rule covers it.
 - As in Git, you cannot make an exception inside an ignored folder. Write `/dist/*` instead of `/dist/`, then `!/dist/file.ts`.
-
-## Shortcuts
-
-They work in the panel and in the editor, even while you type.
-
-**Moving around**
-
-| Windows, Linux | macOS | Action |
-| --- | --- | --- |
-| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file |
-| `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
-| `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
-| `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
-| `Alt+I` | `Ctrl+Option+I` | In the panel, turn **Preview** on or off |
-| `Alt+M` | `Ctrl+Option+M` | Review and Send |
-| `Alt+B` | `Ctrl+Option+B` | Show or hide blocks in editors |
-
-**Deciding**
-
-| Windows, Linux | macOS | Action |
-| --- | --- | --- |
-| `Alt+A` | `Ctrl+Option+A` | Ok, then go to the next block |
-| `Alt+C` | `Ctrl+Option+C` | Comment on the block or section |
-| `Alt+W` | `Ctrl+Option+W` | Comment on the whole file |
-| `Alt+P` | `Ctrl+Option+P` | Propose code |
-| `Alt+X` | `Ctrl+Option+X` | Revert the change |
-| `Alt+D` | `Ctrl+Option+D` | Delete the block's draft |
-| `Alt+U` | `Ctrl+Option+U` | Undo |
-
-**Writing**
-
-| Windows, Linux | macOS | Action |
-| --- | --- | --- |
-| `Alt+Enter` | `Option+Enter` | Finish your code and keep it for the agent |
-| `Ctrl+S` | `Cmd+S` | Write your code to the file |
-| `Alt+Q` | `Ctrl+Option+Q` | Cancel what you just wrote |
-| `Alt+O` | `Ctrl+Option+O` | From the panel, continue in the VS Code editor |
-| `Ctrl+Enter` | `Cmd+Enter` | In a comment in the panel: done. In Review and Send: copy and mark as sent |
-| `Esc` | `Esc` | Leave the text field in the panel. The draft stays |
-
-### Changing a shortcut
-
-Choose **Keyboard Shortcuts** from the `…` menu of the list. A change applies in both the panel and the editor, and the buttons show your key.
-
-On Windows and Linux, avoid `Alt` with `F`, `E`, `S`, `V`, `G`, `R`, `T` or `H`: those open VS Code's menus.
-
-## Settings
-
-Choose **Settings** from the `…` menu of the list.
-
-| Setting | What it does | Default |
-| --- | --- | --- |
-| `racoon.openInEditor` | Opens files from the panel over it (`fullWidth`) or next to it (`beside`) | `fullWidth` |
-| `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
-| `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
-| `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
-| `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
-| `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel, in every view | `true` |
-| `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
-| `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
-
-## Your data
-
-Your decisions, drafts and ignore rules are kept in VS Code's storage for the workspace, on your computer. Categories are in its storage for all workspaces. Nothing is added to the project, and your Git index is never touched.
-
-Files change only when you ask for it: by writing your code to a file, reverting a change, or undoing one of these.
-
-## Troubleshooting
-
-**The list is empty, but the agent did change code.**
-The changes are probably committed. Choose **Review From…** and pick the first commit you want to see. If files are missing, check the **Ignored** section and your `.gitignore`.
-
-**There is nothing in my editor.**
-Open the file from Racoon, or press `Alt+B` to show blocks in every changed file.
-
-**A shortcut does nothing.**
-Click inside the panel first: shortcuts act there only when it has the focus. Then check `racoon.shortcuts.enabled`, and look for another extension using the same key in **Keyboard Shortcuts**.
-
-**The buttons show the wrong key.**
-On a remote machine or in a separate VS Code profile, buttons show the default keys. Your own keys still work.
-
-**Write to file refuses.**
-Either the block changed since you wrote your version, the file has unsaved changes, or it is not regular UTF-8 text. Nothing was overwritten, and your draft is still there.
-
-**A block I marked Ok is back.**
-Its text or its place changed, or Racoon could not tell identical blocks apart. It prefers asking again to showing unread code as Ok.
-
-**A file has no lines to read.**
-Another program may be keeping it for itself, or it is over 20 MB. Racoon still lists it, so that you know it changed. In very long files the panel shows the first 20,000 lines; open the file in the editor for the rest.
-
-**Racoon does not start.**
-It runs Git in your project, so the workspace has to be trusted. Virtual workspaces are not supported. In a window with several folders, it uses the first one with a Git repository.
