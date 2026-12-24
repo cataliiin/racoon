@@ -2,8 +2,8 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
-import { imageType } from '../core/images.ts';
 import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
+import { hasAacSound, type MediaKind, mediaType } from '../core/media.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
 import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
@@ -11,7 +11,7 @@ import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
 import type { CodeView } from '../shared/codeView.ts';
 import type {
-  Around, BlockView, FileView, LineView, PanelState, PartView, PictureData, RecapState, Span, ThreadView,
+  Around, BlockView, FileView, LineView, PanelState, PartView, MediaData, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
 import type { RevertedBlock, ReviewSession } from './session.ts';
 
@@ -24,8 +24,10 @@ export function placeOf(block: Block): string {
     : `${lineRange(block.oldStart, block.oldCount)} of the old version`;
 }
 
+const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', other: 'File' };
+
 export function titleOf(block: Block): string {
-  if (block.kind === 'meta') return imageType(block.path) ? 'Image' : 'File';
+  if (block.kind === 'meta') return MEDIA_TITLES[mediaType(block.path)?.kind ?? 'other'];
   if (block.label) return block.label;
   const place = placeOf(block);
   return place.charAt(0).toUpperCase() + place.slice(1);
@@ -234,34 +236,37 @@ export async function colorsOf(
 }
 
 /** Images saved as text, such as SVG, have a preview on top of their code. */
-function imageOf(file: FileChange): FileView['image'] {
-  const type = imageType(file.path);
-  if (!type || (!wholeBlock(file) && type !== 'image/svg+xml')) return null;
-  return { version: `${file.oldBlob}:${file.newBlob}`, old: file.status !== 'added', new: file.status !== 'deleted' };
+function versionsOf(file: FileChange): FileView['media'] {
+  const media = mediaType(file.path);
+  if (!media || (!wholeBlock(file) && media.type !== 'image/svg+xml')) return null;
+  return { kind: media.kind, version: `${file.oldBlob}:${file.newBlob}`, old: file.status !== 'added', new: file.status !== 'deleted' };
 }
 
-const MAX_IMAGE = 20_000_000;
+const MAX_BYTES: Record<MediaKind, number> = { image: 20_000_000, audio: 50_000_000, video: 50_000_000 };
 
-/** Both versions of an image, ready to be shown by a page that cannot read files. */
-export async function picturesOf(
+/** Both versions of a file, ready to be shown by a page that cannot read files. */
+export async function mediaOf(
   session: ReviewSession, name: string,
-): Promise<{ old: PictureData | null; new: PictureData | null }> {
+): Promise<{ old: MediaData | null; new: MediaData | null }> {
   const file = session.findFile(name);
-  const image = file && imageOf(file);
-  if (!image) return { old: null, new: null };
+  const versions = file && versionsOf(file);
+  const media = mediaType(name);
+  if (!versions || !media) return { old: null, new: null };
+  const limit = MAX_BYTES[media.kind];
   const { root } = session.repository;
   const target = path.join(root, file.path);
-  const picture = (content: Buffer): PictureData => ({
+  const packed = (content: Buffer): MediaData => ({
     bytes: content.length,
-    url: content.length > MAX_IMAGE ? null : `data:${imageType(file.path)};base64,${content.toString('base64')}`,
+    url: content.length > limit ? null : `data:${media.type};base64,${content.toString('base64')}`,
+    ...(media.type === 'video/mp4' && hasAacSound(content) && { aac: true }),
   });
   const [before, after] = await Promise.all([
-    image.old ? readOldFile(root, session.snapshot.base, file.oldPath ?? file.path).catch(() => null) : null,
+    versions.old ? readOldFile(root, session.snapshot.base, file.oldPath ?? file.path).catch(() => null) : null,
     // A link could lead out of the project.
-    image.new ? lstat(target).then((info) => !info.isFile() ? null
-      : info.size > MAX_IMAGE ? { bytes: info.size, url: null } : readFile(target).then(picture)).catch(() => null) : null,
+    versions.new ? lstat(target).then((info) => !info.isFile() ? null
+      : info.size > limit ? { bytes: info.size, url: null } : readFile(target).then(packed)).catch(() => null) : null,
   ]);
-  return { old: before && picture(before.content), new: after };
+  return { old: before && packed(before.content), new: after };
 }
 
 async function fileView(
@@ -287,7 +292,7 @@ async function fileView(
     change: changeOf(block),
     status: session.status(block),
     // The preview tells more than that it is a binary file.
-    note: (imageType(file.path) ? block.note?.split(' · ').filter((note) => !note.includes('inary file')).join(' · ') : block.note) || null,
+    note: (mediaType(file.path) ? block.note?.split(' · ').filter((note) => !note.includes('inary file')).join(' · ') : block.note) || null,
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
@@ -319,7 +324,7 @@ async function fileView(
     // A second comment about the same thing would only be confusing.
     canComment: !session.isFileOk(file.path) && !wholeBlock(file),
     whole: wholeBlock(file) !== null,
-    image: imageOf(file),
+    media: versionsOf(file),
     loose: session.looseThreads(file.path).map((thread) => threadView(session, thread)),
   };
 }
@@ -374,7 +379,7 @@ export async function panelState(
   const view =
     file ? await fileView(session, highlighter, file, context)
     : shown !== null ? {
-        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, image: null,
+        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, media: null,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
         loose: session.looseThreads(shown).map((thread) => threadView(session, thread)),
       }

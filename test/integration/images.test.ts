@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Highlighter, panelState, picturesOf } from '../../src/session/viewModel.ts';
+import { Highlighter, panelState, mediaOf } from '../../src/session/viewModel.ts';
 import { Project } from './project.ts';
 
 const bytes = (...rest: number[]) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, ...rest]);
@@ -29,23 +29,23 @@ test('an image is one thing: one card, one comment, both versions to look at', a
   assert.equal(changed.whole, true);
   assert.equal(changed.canComment, false, 'the comment on the block is the only one');
   assert.deepEqual([changed.blocks.length, changed.blocks[0]!.title, changed.blocks[0]!.note], [1, 'Image', null]);
-  assert.deepEqual(await picturesOf(session, 'img/changed.png'), {
+  assert.deepEqual(await mediaOf(session, 'img/changed.png'), {
     old: { bytes: 6, url: url(bytes(1)) }, new: { bytes: 7, url: url(bytes(4, 5)) },
   });
-  assert.deepEqual(await picturesOf(session, 'img/new.png'), { old: null, new: { bytes: 6, url: url(bytes(6)) } });
-  assert.deepEqual(await picturesOf(session, 'img/gone.png'), { old: { bytes: 6, url: url(bytes(2)) }, new: null });
+  assert.deepEqual(await mediaOf(session, 'img/new.png'), { old: null, new: { bytes: 6, url: url(bytes(6)) } });
+  assert.deepEqual(await mediaOf(session, 'img/gone.png'), { old: { bytes: 6, url: url(bytes(2)) }, new: null });
 
   // Other binary files have the one card too, without a preview.
   const binary = await view('data.bin');
-  assert.deepEqual([binary.whole, binary.image, binary.canComment, binary.blocks[0]!.note], [true, null, false, 'Binary file changed']);
+  assert.deepEqual([binary.whole, binary.media, binary.canComment, binary.blocks[0]!.note], [true, null, false, 'Binary file changed']);
 
   // The code of an SVG is reviewed as code, below its preview.
   const svg = await view('icon.svg');
   assert.equal(svg.whole, false);
   assert.equal(svg.canComment, true);
-  assert.deepEqual([svg.image?.old, svg.image?.new], [true, true]);
+  assert.deepEqual([svg.media?.old, svg.media?.new], [true, true]);
 
-  assert.equal((await view('a.ts')).image, null);
-  assert.deepEqual(await picturesOf(session, 'a.ts'), { old: null, new: null }, 'only images are handed out');
-  assert.deepEqual(await picturesOf(session, '../state/review.json'), { old: null, new: null });
+  assert.equal((await view('a.ts')).media, null);
+  assert.deepEqual(await mediaOf(session, 'a.ts'), { old: null, new: null }, 'only images are handed out');
+  assert.deepEqual(await mediaOf(session, '../state/review.json'), { old: null, new: null });
 });

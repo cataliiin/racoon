@@ -165,6 +165,10 @@ button.view.compact { display: none; }
   background: repeating-conic-gradient(rgb(128 128 128 / 28%) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
 }
 .picture img { display: block; max-width: 100%; }
+.player { display: flex; align-items: center; gap: 8px; width: min(100%, 560px); }
+.player input { flex: 1; min-width: 60px; accent-color: var(--vscode-button-background); }
+.player .icon { font-size: 1em; }
+.pictures video { max-width: 100%; max-height: 65vh; background: #000; }
 .picture .marks { position: absolute; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .split > .diff + .diff { border-left: 1px solid var(--line); }

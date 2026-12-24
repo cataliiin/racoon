@@ -8,7 +8,7 @@ import { CodeEditor } from './codeEditor.ts';
 import { button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
-import { pictures, receivePictures } from './pictures.ts';
+import { mediaPreview, receiveMedia } from './media.ts';
 import { blockPreview } from './preview.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
@@ -539,7 +539,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   const draft = draftOf(block);
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
-  if (state?.file?.whole && state.file.image) card.append(preview(state.file));
+  if (state?.file?.whole && state.file.media) card.append(preview(state.file));
   if (block.preview && state?.preview) card.append(blockPreview(block));
   else if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
   if (block.edited && block.edited.before !== null) {
@@ -616,12 +616,12 @@ const VIEWS: Record<View, readonly [label: string, title: string]> = {
 };
 
 function preview(file: FileView): HTMLElement {
-  return pictures(file, state!.view, (path, version) => post({ type: 'pictures', path, version }));
+  return mediaPreview(file, state!.view, (path, version) => post({ type: 'media', path, version }));
 }
 
 /** One version alone looks the same in every view. */
-function hasViews({ blocks, image }: FileView): boolean {
-  return (image?.old && image.new) || blocks.some((block) => block.lines.length > 0);
+function hasViews({ blocks, media }: FileView): boolean {
+  return (media?.old && media.new) || blocks.some((block) => block.lines.length > 0);
 }
 
 function viewsOf(file: FileView | null): readonly View[] {
@@ -771,7 +771,7 @@ function body(current: PanelState): HTMLElement {
       ...file.loose.map(loose),
     );
   }
-  if (file.image && !file.whole) {
+  if (file.media && !file.whole) {
     main.append(h('section', { class: 'block', attributes: { 'aria-label': 'Preview' } },
       h('div', { class: 'head' }, h('span', { class: 'title' }, 'Preview')), preview(file)));
   }
@@ -882,8 +882,8 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
     entries.get(data.blockId)?.editor?.widen(data.around);
     return;
   }
-  if (data.type === 'pictures') {
-    void receivePictures(data).then(render);
+  if (data.type === 'media') {
+    void receiveMedia(data).then(render);
     return;
   }
   if (data.type === 'colors') {

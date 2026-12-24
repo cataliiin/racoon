@@ -12,7 +12,7 @@ import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
-import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, picturesOf } from '../../src/session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, mediaOf } from '../../src/session/viewModel.ts';
 import type { CodeView } from '../../src/shared/codeView.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 
@@ -117,7 +117,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       await session.refresh();
       break;
     }
-    case 'pictures': return [{ ...message, ...(await picturesOf(session, message.path)) }];
+    case 'media': return [{ ...message, ...(await mediaOf(session, message.path)) }];
     case 'view': ({ view } = message); break;
     case 'preview': preview = message.on; break;
     case 'approve':

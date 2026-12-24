@@ -97,6 +97,12 @@ The card of an image shows the image itself, with its size. When there is an old
 
 PNG, JPEG, GIF, WebP, AVIF, BMP and ICO files are shown this way. An SVG is also code, so it has a preview at the top and its blocks below. Images over 20 MB are not shown.
 
+#### Sound and video
+
+Sound and video files have players on their card, with the length, the size of the picture and the size of the file. With two versions, **Changes** also says how the length or the picture changed, and **New** and **Old** show only one. Starting one player stops the other.
+
+VS Code cannot play every format. It knows MP3, WAV, FLAC, OGG with Vorbis, MP4 with H.264, and WebM with VP8 and Vorbis. It does not know VP9, AV1, H.265, Opus or AAC, so MP4 videos with AAC sound play in silence; the card then says so. For what does not play, use another player. Files over 50 MB are not loaded.
+
 ### In the editor
 
 ![A block highlighted in the editor, with its actions above](images/editor.png)
