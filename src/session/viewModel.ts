@@ -10,6 +10,7 @@ import { hasAacSound, type MediaKind, mediaType } from '../core/media.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
 import { type CellChange, cellChange, cellSource, isCell, isNotebook, notebookLanguage } from '../core/notebook.ts';
 import { allBlocks, type Anchor, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
+import { isOnePiece } from '../core/onePiece.ts';
 import { compareLines } from '../core/proposal.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
@@ -19,7 +20,7 @@ import type {
 } from '../shared/protocol.ts';
 import type { RevertedBlock, ReviewSession } from './session.ts';
 
-const CHANGE = { added: 'new', modified: 'modified', removed: 'deleted' } as const;
+const CHANGE = { added: 'new code', modified: 'modified', removed: 'deleted code' } as const;
 
 export function placeOf(block: Block): string {
   if (block.kind === 'meta') return '';
@@ -55,6 +56,9 @@ const REVERT_OWN: RevertWords = {
 export function revertWords(own: boolean): RevertWords {
   return own ? REVERT_OWN : REVERT;
 }
+
+/** For a new file, which has no old code to go back to. */
+export const DELETE_FILE = 'Delete file';
 
 /** The way VS Code writes the names of commands. */
 export function titleCase(text: string): string {
@@ -349,7 +353,7 @@ async function fileView(
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     version: block.newBlob,
-    revert: session.canRevert(block) ? revertWords(session.isOwn(block)).action : null,
+    revert: session.canRevert(block) ? (isOnePiece(file) ? DELETE_FILE : revertWords(session.isOwn(block)).action) : null,
     reverted: null,
     canPropose: file.editable && block.kind === 'code' && !cell,
     canOpen: file.status !== 'deleted',
@@ -374,6 +378,7 @@ async function fileView(
     // A second comment about the same thing would only be confusing.
     canComment: !session.isFileOk(file.path) && !wholeBlock(file),
     whole: wholeBlock(file) !== null,
+    onePiece: isOnePiece(file),
     media: versionsOf(file),
     loose: session.looseThreads(file.path).map((thread) => threadView(session, thread)),
   };
@@ -387,21 +392,49 @@ export function listedPaths(session: ReviewSession): string[] {
   return [...new Set([...changed, ...commented, ...reverted])];
 }
 
+export function plural(count: number, one: string): string {
+  return `${count} ${one}${count === 1 ? '' : 's'}`;
+}
+
+/** How much there is among some blocks: a file that is decided as a whole is a file, not a block. */
+export function amountOf(session: ReviewSession, blocks: readonly Block[]): string {
+  const files = new Set<string>();
+  let count = 0;
+  for (const block of blocks) {
+    const file = session.findFile(block.path);
+    if (file && (isOnePiece(file) || wholeBlock(file))) files.add(block.path);
+    else count += 1;
+  }
+  return [count > 0 && plural(count, 'block'), files.size > 0 && plural(files.size, 'file')].filter(Boolean).join(' and ') || '0 blocks';
+}
+
+/** What happened to a file as a whole; empty when only some of its lines changed. */
+export function fileChangeOf(file: FileChange): string {
+  if (isOnePiece(file)) return 'new file';
+  const whole = wholeBlock(file);
+  if (!whole) return file.status === 'added' ? 'new file' : file.status === 'deleted' ? 'deleted file' : file.oldPath ? 'renamed' : '';
+  if (file.oldPath) return 'renamed';
+  const kind = titleOf(whole).toLowerCase();
+  if (file.status === 'modified' && kind === 'file' && whole.note?.startsWith('Permissions')) return 'permissions changed';
+  return `${{ added: 'new', deleted: 'deleted', modified: 'changed' }[file.status]} ${kind}`;
+}
+
 /** What the filter does to the list; null when there is none. */
 export function filterView(session: ReviewSession): FilterView | null {
   if (session.filter.size === 0) return null;
   const left = (paths: readonly string[]) => paths.flatMap((path) => session.findFile(path)?.blocks ?? [])
-    .filter((block) => session.status(block) !== 'ok').length;
+    .filter((block) => session.pieceStatus(block) !== 'ok');
   const paths = listedPaths(session);
+  const hidden = left(paths.filter((path) => !session.isShown(path)));
   return {
     label: session.categories.filter(({ id }) => session.filter.has(id)).map(({ name }) => name).join(' + '),
-    left: left(paths.filter((path) => session.isShown(path))),
-    hidden: left(paths.filter((path) => !session.isShown(path))),
+    left: session.progress(left(paths.filter((path) => session.isShown(path)))).total,
+    hidden: hidden.length > 0 ? amountOf(session, hidden) : null,
   };
 }
 
-export function blocksHidden(count: number): string {
-  return count === 0 ? 'the rest is Ok' : `${count} ${count === 1 ? 'block' : 'blocks'} hidden`;
+export function restHidden(hidden: string | null): string {
+  return hidden === null ? 'the rest is Ok' : `${hidden} hidden`;
 }
 
 /** Said once every block is Ok; null before that. */
@@ -410,7 +443,7 @@ export function finishedText(session: ReviewSession): string | null {
   if (total === 0 || done < total) return null;
   // On blocks there can be none: they would not be Ok.
   const left = session.looseThreads().length + session.fileThreads().filter((thread) => thread.state === 'draft').length;
-  return left === 0 ? '✓ Everything is Ok.' : `✓ Every block is Ok · ${left} ${left === 1 ? 'comment' : 'comments'} left`;
+  return left === 0 ? '✓ Everything is Ok.' : `✓ All code is Ok · ${plural(left, 'comment')} left`;
 }
 
 /** Something in the file waits for the user. */
@@ -434,8 +467,8 @@ export function fileNextTo(
   if (path !== null && !session.isShown(path)) others.push(...(by === 1 ? paths : paths.toReversed()));
   const next = others.find((other) => session.isShown(other) && (withOk || isOpen(session, other)));
   if (next === undefined) return null;
-  const all = session.findFile(next)?.blocks ?? [];
-  const blocks = withOk ? all : all.filter((block) => session.status(block) !== 'ok');
+  const file = session.findFile(next);
+  const blocks = file ? session.stopsIn(file, withOk) : [];
   const block = by === 1 ? blocks[0] : blocks.at(-1);
   return { path: next, ...(block && { blockId: block.id }) };
 }
@@ -459,7 +492,7 @@ export async function panelState(
   const view =
     file ? await fileView(session, highlighter, file, context)
     : shown !== null ? {
-        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, media: null,
+        path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false, whole: false, onePiece: false, media: null,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
         loose: session.looseThreads(shown).map((thread) => threadView(session, thread)),
       }
@@ -528,6 +561,7 @@ function partView(part: MessagePart): PartView {
 export function recapState(session: ReviewSession): RecapState {
   const { form, lastSent } = session;
   const empty = session.leaving.length === 0 && form.note.trim() === '';
+  const unread = allBlocks(session.snapshot).filter((block) => session.status(block) === 'needs_review');
   return {
     error: session.error,
     note: form.note,
@@ -561,7 +595,7 @@ export function recapState(session: ReviewSession): RecapState {
       comment: thread.comment.trim() || 'Your proposed code',
       news: session.whereabouts(thread)?.shown ?? 'still unchanged',
     })),
-    toReview: allBlocks(session.snapshot).filter((block) => session.status(block) === 'needs_review').length,
+    toReview: unread.length > 0 ? amountOf(session, unread) : null,
     message: empty ? '' : session.preview(),
     parts: empty ? [] : partViews(session.previewParts(), session.leaving),
     later: partViews(session.laterParts(), session.drafts),

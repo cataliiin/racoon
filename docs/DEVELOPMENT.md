@@ -83,7 +83,7 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 A block is a Git hunk with three context lines. Changes with up to six unchanged lines between them share a hunk; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
-New files are split at function level, and every line belongs to exactly one block. Function names are read from the text and are only a display aid: a wrong name never affects what counts as reviewed. Changes without lines, such as renames, get a block too.
+New files are split at function level, and every line belongs to exactly one block. To the user such a file is one piece (`src/core/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change. Notebooks are the exception, with a card for each cell. Function names are read from the text and are only a display aid: a wrong name never affects what counts as reviewed. Changes without lines, such as renames, get a block too.
 
 ### Ok
 

@@ -162,6 +162,41 @@ kbd {
 }
 .block:not(.active) button.primary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 
+/* A new file: one card, whose parts follow each other without a seam. */
+.run { overflow: auto hidden; container-type: inline-size; }
+.run:first-of-type, .piece > .head + .run { border-top: 1px solid var(--line); }
+.run > .file-part { width: max-content; min-width: 100%; scroll-margin: 110px 0 100px; }
+.file-part > :is(.diff, .prose) { overflow: visible; border-top: 0; }
+.file-part > .diff > .lines { padding: 0; }
+.file-part > .diff:focus-visible, .file-part > .prose:focus-visible { outline: none; }
+.file-part:has(> .prose) { width: 100%; }
+/* Every line is new. */
+.file-part .sign { display: none; }
+/* Only the section the shortcuts are about has a bar: here every line is new anyway. */
+.file-part { position: relative; }
+.file-part .single .line.added, .file-part .prose .added { box-shadow: none; }
+.file-part:not(.only) { min-height: 34px; }
+.piece.active .file-part.active:not(.only) { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 var(--accent); }
+.piece.active .file-part.active:not(.only) .number { color: var(--vscode-editorLineNumber-activeForeground, var(--vscode-foreground)); }
+.file-part:not(.active, .only):hover { background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); }
+.part-tools { position: sticky; left: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: flex-start; width: 100cqw; height: 0; }
+.part-tools > .row {
+  flex: none; gap: 6px; max-width: calc(100% - 16px); margin: 3px 8px 0 0; padding: 2px 2px 2px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--vscode-editor-background);
+}
+.part-tools > .row > .quiet { padding-right: 6px; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.92em; overflow-wrap: anywhere; }
+.part-tools button { padding: 1px 8px; font-size: 0.92em; white-space: nowrap; }
+.file-part:not(.active, :hover, :focus-within) > .part-tools { visibility: hidden; }
+/* Dimmed, not hidden: the buttons must not move while they are being clicked. */
+.file-part:not(.active) > .part-tools kbd { opacity: 0.25; }
+@container (max-width: 560px) { .part-tools kbd, .part-tools > .row > .quiet { display: none; } }
+.notes { border-block: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--vscode-sideBarSectionHeader-background, transparent); }
+.notes > :first-child { border-top: 0; }
+.skipped { padding: 2px 12px; border-block: 1px solid var(--line); color: var(--quiet); text-align: center; line-height: 1.2; }
+button.settled { width: 100%; padding: 5px 12px; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--good); text-align: left; background: none; }
+button.settled:hover { background: var(--vscode-toolbar-hoverBackground); }
+.sticky { position: sticky; bottom: var(--footer, 45px); z-index: 1; background: var(--vscode-editor-background); }
+
 .views { display: flex; flex: none; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; }
 button.view { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; color: var(--quiet); background: none; white-space: nowrap; }
 button.view:hover { color: var(--vscode-foreground); }

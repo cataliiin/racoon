@@ -103,6 +103,8 @@ export interface FileView {
   readonly canComment: boolean;
   /** It changed as a whole, so its only block stands for the file. */
   readonly whole: boolean;
+  /** A new file, shown on one card; its blocks are the parts that can be commented on. */
+  readonly onePiece: boolean;
   /** For images, sound, video, fonts and archives: which versions there are. Their content is asked for apart. */
   readonly media: { readonly kind: MediaKind; readonly version: string; readonly old: boolean; readonly new: boolean } | null;
   /** Comments whose block could not be found again. */
@@ -128,9 +130,10 @@ interface FocusMessage { readonly type: 'focused'; readonly on: boolean }
 /** The kinds of files being looked at. */
 export interface FilterView {
   readonly label: string;
-  /** Blocks not Ok yet, in the files shown and in the others. */
+  /** How many are not Ok yet in the files shown. */
   readonly left: number;
-  readonly hidden: number;
+  /** The same in the other files, as text; null when nothing is left there. */
+  readonly hidden: string | null;
 }
 
 export interface PanelState {
@@ -276,7 +279,7 @@ export interface RecapState {
   readonly items: readonly RecapItem[];
   /** Sent before, without any change since, or with nothing left in the review to tell. */
   readonly unanswered: readonly { readonly id: string; readonly place: string; readonly comment: string; readonly news: string }[];
-  readonly toReview: number;
+  readonly toReview: string | null;
   /** Exactly what gets copied; empty when there is nothing to send. */
   readonly message: string;
   /** The same message, to be shown formatted. */

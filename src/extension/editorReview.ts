@@ -1,11 +1,12 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { isOnePiece } from '../core/onePiece.ts';
 import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
 import { readBlob } from '../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
 import type { Shortcuts } from './shortcuts.ts';
-import { blocksHidden, filterView, listedPaths, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
+import { DELETE_FILE, filterView, listedPaths, plural, restHidden, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -13,7 +14,7 @@ const LONG = 20;
 
 export const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }> = {
   needs_review: { text: 'To review', icon: 'circle-filled', color: 'charts.yellow' },
-  draft: { text: 'To send', icon: 'edit', color: 'charts.blue' },
+  draft: { text: 'Draft', icon: 'edit', color: 'charts.blue' },
   sent: { text: 'Sent', icon: 'comment', color: 'charts.purple' },
   ok: { text: 'Ok', icon: 'pass', color: 'charts.green' },
 };
@@ -37,7 +38,8 @@ export function stopsAtOk(): boolean {
 }
 
 function isStop(session: ReviewSession, block: Block): boolean {
-  return stopsAtOk() || session.status(block) !== 'ok';
+  const file = session.findFile(block.path);
+  return file !== undefined && session.stopsIn(file, stopsAtOk()).includes(block);
 }
 
 export function noMore(what: 'block' | 'file', by: 1 | -1): string {
@@ -106,14 +108,14 @@ export class EditorReview {
       return created;
     };
     this.#bar = {
-      previous: item('previous', 'Previous Block', 104, 'racoon.previousBlock', '$(arrow-up)'),
+      previous: item('previous', 'Previous Block or Section', 104, 'racoon.previousBlock', '$(arrow-up)'),
       position: item('position', 'Position in Review', 103, 'racoon.goToBlock'),
-      next: item('next', 'Next Block', 102, 'racoon.nextBlock', '$(arrow-down)'),
+      next: item('next', 'Next Block or Section', 102, 'racoon.nextBlock', '$(arrow-down)'),
       send: item('send', 'Review and Send', 101, 'racoon.recap'),
     };
     const showKeys = () => {
-      this.#bar.previous.tooltip = shortcuts.tip('Previous block', 'previous');
-      this.#bar.next.tooltip = shortcuts.tip('Next block', 'next');
+      this.#bar.previous.tooltip = shortcuts.tip('Previous block or section', 'previous');
+      this.#bar.next.tooltip = shortcuts.tip('Next block or section', 'next');
     };
     showKeys();
     const readSetting = () => {
@@ -442,7 +444,7 @@ export class EditorReview {
     // For the context menu: what is OK offers only to take the OK back.
     void vscode.commands.executeCommand('setContext', 'racoon.blockOk', here !== undefined && session?.status(here) === 'ok');
     void vscode.commands.executeCommand('setContext', 'racoon.blockChange',
-      here && session?.canRevert(here) && session.status(here) !== 'ok' ? (session.isOwn(here) ? 'own' : 'change') : '');
+      here && !isOnePiece(file) && session?.canRevert(here) && session.status(here) !== 'ok' ? (session.isOwn(here) ? 'own' : 'change') : '');
     void vscode.commands.executeCommand('setContext', 'racoon.fileOk', file !== undefined && session?.isFileOk(file.path));
     const drafts = session?.drafts.length ?? 0;
     // Always in sight: the buttons above the list only show up under the mouse.
@@ -459,14 +461,17 @@ export class EditorReview {
     const writing = file.blocks.find((item) => this.isWriting(item));
     const block = writing ?? here;
     const { done, total } = session.progress([...file.blocks]);
-    const place = block ? `Block ${this.#position(file, block)}` : `${total} ${total === 1 ? 'block' : 'blocks'}`;
+    const piece = isOnePiece(file);
+    const partsOk = file.blocks.filter((part) => session.status(part) === 'ok').length;
+    const place = !piece ? (block ? `Block ${this.#position(file, block)}` : plural(total, 'block'))
+      : block && file.blocks.length > 1 ? `New file, section ${this.#position(file, block)}` : 'New file';
     const index = files.indexOf(file.path);
     position.text = `${filter ? '$(filter-filled) ' : ''}${place} · ${index < 0 ? 'Hidden by the filter' : `File ${index + 1}/${files.length}`}`;
     position.tooltip = [
       block && `${titleOf(block)}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
-      `${done} of ${total} Ok in this file`,
-      filter && `Only these files: ${filter.label}, ${blocksHidden(filter.hidden)}`,
-      'Click to choose a block',
+      piece ? `${partsOk} of ${plural(file.blocks.length, 'section')} Ok` : `${done} of ${plural(total, 'block')} Ok in this file`,
+      filter && `Only these files: ${filter.label}, ${restHidden(filter.hidden)}`,
+      'Click to go to another one',
     ].filter(Boolean).join('\n');
     for (const item of [previous, position, next]) item.show();
     this.#reading(block ?? null, file);
@@ -519,6 +524,55 @@ export class EditorReview {
     editor.setDecorations(this.#removedStyle, removed);
   }
 
+  /** A new file is Ok as a whole, at its start and again at its end; each section can be commented on. */
+  #pieceLenses(
+    document: vscode.TextDocument, file: FileChange,
+    lens: (range: vscode.Range, title: string, command?: string, ...args: unknown[]) => vscode.CodeLens,
+    arrows: (range: vscode.Range, id: string) => vscode.CodeLens[],
+  ): vscode.CodeLens[] {
+    const session = this.#session()!;
+    const placed = this.placed(document).filter(({ block }) => !this.isWriting(block));
+    const open = placed.filter(({ block }) => session.status(block) !== 'ok');
+    const first = open[0] ?? placed[0];
+    if (!first) return [];
+    const at = (line: number) => new vscode.Range(line, 0, line, 0);
+    const { id } = first.block;
+    const top = at(first.start);
+    const several = file.blocks.length > 1;
+    const left = file.blocks.filter((block) => session.status(block) !== 'ok');
+    const status = session.pieceStatus(first.block);
+    const state = [
+      'New file',
+      several && (left.length > 0 && left.length < file.blocks.length ? `${left.length} of ${plural(file.blocks.length, 'section')} left` : plural(file.blocks.length, 'section')),
+      file.blocks.some((block) => session.isOwn(block)) && 'Edited by you',
+      status !== 'needs_review' && STATUS[status].text,
+    ].filter(Boolean).join(' · ');
+    const lenses = [...arrows(top, id), lens(top, state)];
+    if (status === 'ok') return [...lenses, lens(top, 'Undo', 'racoon.block.undo', id)];
+
+    const unread = left.filter((block) => session.status(block) === 'needs_review').length;
+    const ok = unread > 0 && unread < left.length ? 'Ok the Rest' : 'Ok File';
+    const canOk = !several || left.some((block) => session.status(block) !== 'draft');
+    if (canOk) lenses.push(lens(top, ok, 'racoon.block.ok', id));
+    if (file.blocks.some((block) => session.canRevert(block))) lenses.push(lens(top, titleCase(DELETE_FILE), 'racoon.block.revert', id));
+    for (const { block, start } of open) {
+      const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
+      const what = several ? ` on ${titleOf(block)}` : '';
+      const own = session.status(block);
+      lenses.push(
+        ...(several && own !== 'needs_review' ? [lens(at(start), STATUS[own].text)] : []),
+        lens(at(start), `${drafts.some((thread) => thread.comment.trim() !== '') ? 'Edit Comment' : 'Comment'}${what}`, 'racoon.block.comment', block.id),
+        ...(file.editable && block.kind === 'code'
+          ? [lens(at(start), drafts.some((thread) => thread.code !== undefined) ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
+        ...(session.ownOf(block)?.edit ? [lens(at(start), 'Undo Edit', 'racoon.block.undo', block.id)] : []),
+      );
+    }
+    const last = placed.at(-1)!;
+    const end = last.start + last.count;
+    if (canOk && end - first.start > LONG && end < document.lineCount) lenses.push(...arrows(at(end), last.block.id), lens(at(end), ok, 'racoon.block.ok', id));
+    return lenses;
+  }
+
   #lenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const session = this.#session();
     const file = this.fileOf(document.uri);
@@ -535,9 +589,10 @@ export class EditorReview {
     }
     if (!file) return lenses;
     const arrows = (range: vscode.Range, id: string) => [
-      new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block', command: 'racoon.previousBlock', arguments: [id] }),
-      new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block', command: 'racoon.nextBlock', arguments: [id] }),
+      new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block or section', command: 'racoon.previousBlock', arguments: [id] }),
+      new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block or section', command: 'racoon.nextBlock', arguments: [id] }),
     ];
+    if (isOnePiece(file)) return [...lenses, ...this.#pieceLenses(document, file, lens, arrows)];
     const starts = new Set(this.placed(document).map((item) => item.start));
     for (const item of this.placed(document)) {
       const { block } = item;

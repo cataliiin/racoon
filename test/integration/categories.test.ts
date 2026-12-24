@@ -7,7 +7,7 @@ import { Categories, type Category } from '../../src/session/categories.ts';
 import { DEFAULT_CATEGORIES } from '../../src/session/defaultCategories.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { Store } from '../../src/session/store.ts';
-import { blocksHidden, fileNextTo, filterView, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { restHidden, fileNextTo, filterView, Highlighter, panelState } from '../../src/session/viewModel.ts';
 import { fn, Project } from './project.ts';
 
 function categoriesOf(project: Project): Categories {
@@ -62,7 +62,7 @@ test('the filter limits what is shown and where to go, not what counts', async (
   const { total } = session.progress();
 
   session.setFilter(['docs', 'other']);
-  assert.deepEqual(filterView(session), { label: 'Docs + Other', left: 3, hidden: total - 3 });
+  assert.deepEqual(filterView(session), { label: 'Docs + Other', left: 3, hidden: '1 block and 2 files' });
   assert.equal(session.progress().total, total);
   const visited: string[] = [];
   for (let next = session.nextToReview(); next; next = session.nextToReview()) {
@@ -71,7 +71,8 @@ test('the filter limits what is shown and where to go, not what counts', async (
   }
   assert.deepEqual(visited.sort(), ['README.md', 'docs/b.md', 'odd.xyz']);
   assert.equal(filterView(session)!.left, 0);
-  assert.equal(blocksHidden(total - 3), `${total - 3} blocks hidden`);
+  assert.equal(restHidden(filterView(session)!.hidden), '1 block and 2 files hidden');
+  assert.equal(restHidden(null), 'the rest is Ok');
 
   // A file that is open stays open; only the way to the others changes.
   const panel = await panelState(session, new Highlighter(), 'src/a.ts', undefined, true);

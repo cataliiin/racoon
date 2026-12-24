@@ -100,7 +100,7 @@ test('an open request stays until the user closes it, and can come back', async 
   assert.deepEqual(recapState(session).unanswered.map(({ comment, news }) => [comment, news.split(',')[0]]), [['use a map', 'still in the file']]);
 
   for (const block of session.snapshot.files[0]!.blocks) session.approve(block.id);
-  assert.equal(finishedText(session), '✓ Every block is Ok · 1 comment left');
+  assert.equal(finishedText(session), '✓ All code is Ok · 1 comment left');
   session.setForm({ note: 'something else' });
   assert.equal((await session.send(async () => {})).kind, 'sent');
   assert.equal(session.unsettled.length, 1, 'another message does not close it');

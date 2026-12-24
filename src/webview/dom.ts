@@ -81,7 +81,10 @@ export function bringToTop(element: HTMLElement): void {
 export function bringIntoView(element: HTMLElement): void {
   const { top, bottom } = element.getBoundingClientRect();
   const first = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8;
-  const last = (document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight) - 8;
+  // A bar that belongs to what is being shown stays over the page too.
+  const bar = element.closest('.block')?.querySelector<HTMLElement>(':scope > .sticky');
+  const under = bar && !bar.contains(element) ? bar.offsetHeight : 0;
+  const last = (document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight) - 8 - under;
   if (top < first || bottom - top > last - first) window.scrollBy(0, top - first);
   else if (bottom > last) window.scrollBy(0, bottom - last);
 }

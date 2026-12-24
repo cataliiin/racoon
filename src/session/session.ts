@@ -6,6 +6,7 @@ import { reconcile, setApproved } from '../core/approvals.ts';
 import { type OutsideChange, placesAfter } from '../core/proposal.ts';
 import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/revert.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
+import { isOnePiece, joined } from '../core/onePiece.ts';
 import { locate } from '../core/tracking.ts';
 import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/whereabouts.ts';
 import {
@@ -359,6 +360,30 @@ export class ReviewSession {
     );
   }
 
+  /** What is decided together with a block: all the parts of a new file, otherwise only itself. */
+  pieceOf(block: Block): readonly Block[] {
+    const file = this.findFile(block.path);
+    return file && isOnePiece(file) ? file.blocks : [block];
+  }
+
+  /** What Ok is about: the parts to read first, and only then those the agent was asked to change. */
+  toApprove(block: Block): readonly Block[] {
+    const parts = this.pieceOf(block);
+    const unread = parts.filter((part) => this.status(part) === 'needs_review');
+    return unread.length > 0 ? unread : parts.filter((part) => this.status(part) === 'sent');
+  }
+
+  /** The status of all that is decided together with a block. */
+  pieceStatus(block: Block): BlockStatus {
+    const found = new Set(this.pieceOf(block).map((part) => this.status(part)));
+    return (['needs_review', 'draft', 'sent'] as const).find((status) => found.has(status)) ?? 'ok';
+  }
+
+  /** Where Next and Previous stop in a file: at its blocks, or at the sections of a new one. */
+  stopsIn(file: FileChange, withOk: boolean): readonly Block[] {
+    return withOk ? file.blocks : file.blocks.filter((block) => this.status(block) !== 'ok');
+  }
+
   /** Every block of the file is OK. */
   isFileOk(path: string): boolean {
     const blocks = this.findFile(path)?.blocks ?? [];
@@ -392,12 +417,17 @@ export class ReviewSession {
     return this.#state.own?.find((item) => item.path === block.path && item.fingerprint === block.fingerprint);
   }
 
-  /** Blocks taken out of the project count as done, as long as they can be brought back. */
+  /** Counts a new file once. Blocks taken out of the project count as done, as long as they can be brought back. */
   progress(blocks?: readonly Block[]): { done: number; total: number } {
-    const all = blocks ?? allBlocks(this.snapshot);
+    const listed = blocks ?? allBlocks(this.snapshot);
+    const pieces = new Set<string>();
+    const all = listed.filter((block) => {
+      if (!isOnePiece(this.findFile(block.path))) return true;
+      return !pieces.has(block.path) && pieces.add(block.path);
+    });
     const gone = blocks ? 0 : this.#reverted.length;
     return {
-      done: all.filter((block) => this.status(block) === 'ok').length + gone,
+      done: all.filter((block) => this.pieceStatus(block) === 'ok').length + gone,
       total: all.length + gone,
     };
   }
@@ -494,6 +524,10 @@ export class ReviewSession {
     if (ok) approved.add(block.id);
     else approved.delete(block.id);
     this.#approved = approved;
+  }
+
+  findThread(id: string): Thread | undefined {
+    return this.#thread(id);
   }
 
   #thread(id: string): Thread | undefined {
@@ -1017,6 +1051,30 @@ export class ReviewSession {
       }
     }
     this.#state.reverted = [...(this.#state.reverted ?? []), done].slice(-MAX_REVERTED);
+    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
+    await this.refresh();
+    return 'reverted';
+  }
+
+  /** Deletes a new file, all its parts together; `undoRevert` brings it back with its comments. */
+  async deleteNewFile(name: string): Promise<RevertResult> {
+    await this.refresh();
+    const file = this.findFile(name);
+    if (this.error || !file || !isOnePiece(file)) return 'changed';
+    if (!file.blocks.some((block) => this.canRevert(block))) return 'unsupported';
+    const target = path.join(this.repository.root, name);
+    const info = await lstat(target).catch(() => null);
+    if (!info?.isFile()) return 'changed';
+    const bytes = await readFile(target);
+    const block = joined(file);
+    // Written to since it was read: this version was never seen.
+    if (revertBlock(bytes.toString('latin1'), block, '')?.content !== '') return 'changed';
+    await unlink(target);
+    const threads = file.blocks.flatMap((part) => this.threadsOf(part));
+    this.#state.reverted = [...(this.#state.reverted ?? []), {
+      id: randomUUID(), base: this.snapshot.base, block, threads, kind: 'deleted' as const, mode: info.mode & 0o777, file: '',
+      swap: { at: 0, now: '', undo: bytes.toString('latin1'), before: [], after: [] },
+    }].slice(-MAX_REVERTED);
     this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
     await this.refresh();
     return 'reverted';

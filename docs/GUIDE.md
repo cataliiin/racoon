@@ -26,18 +26,30 @@ New here? Start with [Your first review](../README.md#your-first-review).
 
 ## Blocks and their status
 
-A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. New files are split by function where Racoon recognizes the language. Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
+A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. A new file [is one piece, made of sections](#new-files). Renames, binary files and permission changes concern the file as a whole, so they have no blocks inside: the file is a single row in the list, with a single card and a single comment.
 
 | Status | Color | Meaning |
 | --- | --- | --- |
 | To review | Yellow | You have not decided yet |
-| To send | Blue | It has a comment or proposed code that was not sent |
+| Draft | Blue | It has a comment or proposed code that was not sent |
 | Sent | Purple | The agent has your request, and the block has not changed since |
 | Ok | Green | You read it and it is fine |
 
 **Ok is strict.** It holds only while the text is identical and in the same place. When Racoon cannot be sure, the block goes back to review. Committing does not lose your progress.
 
 An Ok block is finished: to comment on it or propose code, choose **Undo** first.
+
+### New files
+
+A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
+
+Inside it, each function is a **section**. Point at one, and its name shows up at the top right with **Comment** and **Propose code**. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next section, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each section. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
+
+- With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the sections with a comment stay open until the agent has changed them.
+- When the agent changes a file that was Ok, only the sections that changed come back. The others stay folded in a single row, and **Show** opens them.
+- **Delete file** (`Alt+X`) takes the whole file out of the project, and Undo brings it back with your comments.
+
+Notebooks keep a card for each cell.
 
 ## The list
 
@@ -199,7 +211,7 @@ The panel's editor has syntax colors, word suggestions, search, multiple cursors
 
 **Revert change** (`Alt+X`) takes a change out of the file without asking the agent: added code goes away and deleted code returns. The block counts as done, and the message tells the agent what you removed, so it does not make the change again.
 
-- A new file with nothing else in it is deleted. A deleted file comes back whole.
+- A [new file](#new-files) is deleted, and a deleted file comes back whole.
 - If you also edited the block yourself, the button reads **Revert all, my edit too**. To remove only your part, use **Undo my edit**.
 
 **Bring change back** restores the change and its draft, as long as that place in the file is the same and you have not committed since.
@@ -306,7 +318,7 @@ They work in the panel and in the editor, even while you type.
 
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
-| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok |
+| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new file |
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
 | `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
@@ -319,7 +331,7 @@ They work in the panel and in the editor, even while you type.
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
 | `Alt+A` | `Ctrl+Option+A` | Ok, then go to the next block |
-| `Alt+C` | `Ctrl+Option+C` | Comment on the block |
+| `Alt+C` | `Ctrl+Option+C` | Comment on the block or section |
 | `Alt+W` | `Ctrl+Option+W` | Comment on the whole file |
 | `Alt+P` | `Ctrl+Option+P` | Propose code |
 | `Alt+X` | `Ctrl+Option+X` | Revert the change |

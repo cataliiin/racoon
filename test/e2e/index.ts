@@ -107,7 +107,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until(() => selected() === 'calcTotal()', 'it follows the shortcuts');
     assert.equal(vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('order.ts'), true, 'the editor keeps the focus');
     await api.panel.open('validate.ts', blockId('validate()'));
-    await until(() => selected() === 'validate()', 'it follows the panel too');
+    await until(() => selected() === 'validate.ts', 'it follows the panel too, where a new file is one row');
     await vscode.window.showTextDocument(vscode.Uri.file(order));
     await until(() => selected() === 'calcTotal()', 'and the editor again');
 
@@ -180,6 +180,9 @@ const tests: Record<string, () => Promise<string | void>> = {
       assert.equal(settings().get('codeView'), 'old');
       await vscode.commands.executeCommand('racoon.togglePreview');
       await until(() => settings().get('previewMarkdown') === true, 'the preview is on');
+      // A new file has only one version to show.
+      await api.panel.open('order.ts');
+      await new Promise((resolve) => setTimeout(resolve, 500));
       await vscode.commands.executeCommand('racoon.nextView');
       await until(() => settings().get('codeView') === 'changes', 'the view changes on its own');
       assert.equal(settings().get('previewMarkdown'), true);
@@ -318,6 +321,35 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.deepEqual(statuses().slice(0, 2), ['calcTotal():needs_review', 'saveOrder():needs_review']);
     if (before[0]!.endsWith(':ok')) session.approve(blockId('calcTotal()'));
     assert.deepEqual(statuses(), before);
+  },
+
+  'a new file is one row with one Ok, whatever is in it': async () => {
+    const session = api.session()!;
+    const fresh = path.join(root, 'fresh.ts');
+    const code = (name: string) => `export function ${name}() {\n  step();\n  step();\n}\n`;
+    writeFileSync(fresh, `${code('first')}\n${code('second')}`);
+    try {
+      await until(() => session.findFile('fresh.ts')?.blocks.length === 2, 'the file is noticed');
+      const states = () => session.findFile('fresh.ts')!.blocks.map((block) => session.status(block)).join();
+      const { document } = await api.editors.open(session.findBlock(blockId('second()'))!);
+      const titles = async () => (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri))
+        .map((lens) => lens.command!.title);
+      assert.deepEqual(await titles(), [
+        '$(arrow-up)', '$(arrow-down)', 'New file · 2 sections', 'Ok File', 'Delete File',
+        'Comment on first()', 'Propose Code', 'Comment on second()', 'Propose Code',
+      ]);
+      await vscode.commands.executeCommand('racoon.block.ok', blockId('second()'));
+      assert.equal(states(), 'ok,ok');
+      await vscode.commands.executeCommand('racoon.block.undo', blockId('first()'));
+      assert.equal(states(), 'needs_review,needs_review');
+      await vscode.commands.executeCommand('racoon.block.revert', blockId('first()'));
+      assert.equal(existsSync(fresh), false, 'the file goes away as a whole');
+      await vscode.commands.executeCommand('racoon.undoRevert', session.reverted('fresh.ts')[0]!.id);
+      assert.equal(readFileSync(fresh, 'utf8'), `${code('first')}\n${code('second')}`);
+    } finally {
+      rmSync(fresh, { force: true });
+    }
+    await until(() => session.findFile('fresh.ts') === undefined, 'the file is gone');
   },
 
   'everything in the Ok section goes back to review at once': async () => {
@@ -540,7 +572,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     session.discard(session.drafts[0]!.id);
     assert.equal(statuses()[2], 'validate():ok');
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
-    assert.deepEqual(lenses.map((lens) => lens.command!.title), ['$(arrow-up)', '$(arrow-down)', '1/1 · Edited by you · Ok', 'Undo']);
+    assert.deepEqual(lenses.map((lens) => lens.command!.title), ['$(arrow-up)', '$(arrow-down)', 'New file · Edited by you · Ok', 'Undo']);
     assert.equal(await session.undoEdit(session.ownOf(session.findBlock(blockId('validate()'))!)!), 'restored');
     assert.match(readFileSync(validate, 'utf8'), /return true/);
     assert.equal(statuses()[2], 'validate():needs_review');

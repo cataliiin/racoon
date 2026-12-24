@@ -3,13 +3,14 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { findRepository } from '../git/history.ts';
 import { isNotebook } from '../core/notebook.ts';
+import { isOnePiece } from '../core/onePiece.ts';
 import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { filterView, finishedText, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
+import { amountOf, DELETE_FILE, filterView, finishedText, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
@@ -52,6 +53,8 @@ interface Decision {
   readonly own?: OwnBlock;
   /** A comment that was deleted, or marked as done. */
   readonly thread?: Thread;
+  /** Several parts that became Ok together. */
+  readonly parts?: { readonly ids: readonly string[]; readonly undo: () => void };
 }
 
 export function activate(context: vscode.ExtensionContext): RacoonApi {
@@ -289,8 +292,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }
     // Many at once have their own Undo; Alt+U must not skip them and take back something older.
     decisions.length = 0;
-    if (blocks.length === 1) return;
-    const count = `${approved.length} ${approved.length === 1 ? 'block' : 'blocks'}`;
+    if (current.progress(blocks).total === 1 && drafted.length === 0) {
+      decisions.push({ path: approved[0]!.path, id: approved[0]!.id, parts: { ids: approved.map(({ id }) => id), undo } });
+      return;
+    }
+    const count = amountOf(current, approved);
     void vscode.window
       .showInformationMessage(`${count} marked Ok in ${where}.${kept}`, 'Undo')
       .then((answer) => answer === 'Undo' && undo());
@@ -305,7 +311,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     session.withdrawAll(blocks);
     // As with many Oks at once, Alt+U must not take back something older.
     decisions.length = 0;
-    const count = blocks.length === 1 ? '1 block is' : `${blocks.length} blocks are`;
+    const { total } = session.progress(blocks);
+    const count = `${amountOf(session, blocks)} ${total === 1 ? 'is' : 'are'}`;
     const kept = session.reverted().length > 0 ? ' Reverted changes stay reverted.' : '';
     void vscode.window
       .showInformationMessage(`${count} to be reviewed again.${kept}`, 'Undo')
@@ -399,7 +406,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     });
     const pick = vscode.window.createQuickPick<vscode.QuickPickItem & { block?: Block }>();
     pick.items = items;
-    pick.placeholder = 'Go to block';
+    pick.placeholder = 'Go to a block, or to a section of a new file';
     pick.activeItems = pick.items.filter((item) => item.block && item.block.id === here);
     pick.onDidAccept(() => {
       const block = pick.selectedItems[0]?.block;
@@ -409,6 +416,41 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     });
     pick.onDidHide(() => pick.dispose());
     pick.show();
+  }
+
+  /** False when the user keeps the draft, or the code is not the one that was read. */
+  async function approveOne(block: Block | undefined, blockId: string): Promise<boolean> {
+    if (!current) return false;
+    if (block && current.status(block) === 'draft') {
+      const confirm = 'Ok and Delete Draft';
+      const answer = await vscode.window.showWarningMessage(
+        'This block has an unsent draft.',
+        { modal: true, detail: 'Ok deletes the draft, so it will not reach the agent.' },
+        confirm,
+      );
+      if (answer !== confirm) return false;
+    }
+    if (!current.approve(blockId)) {
+      void vscode.window.showWarningMessage('The code has changed in the meantime. Read the new version.');
+      return false;
+    }
+    if (block) decisions.push({ path: block.path, id: block.id });
+    return true;
+  }
+
+  /** Goes on to the next block, or says that nothing is left. */
+  async function afterOk(blockId: string, where: Surface): Promise<void> {
+    if (!current) return;
+    const next = current.nextToReview(blockId);
+    if (next) await show(next, where);
+    else if (where === 'editor') {
+      const filter = filterView(current);
+      void vscode.window.setStatusBarMessage(
+        filter?.hidden ? `$(filter-filled) Nothing left in ${filter.label}. The filter hides ${filter.hidden} not Ok yet.`
+        : current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : finishedText(current)?.replace('✓', '$(check)') ?? '',
+        6000,
+      );
+    }
   }
 
   const actions = {
@@ -435,34 +477,37 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const session = current;
       const block = session?.findBlock(blockId);
       if (!session || !block) return;
-      const { action, done } = revertWords(session.isOwn(block));
+      const newFile = isOnePiece(session.findFile(block.path));
+      const { action, done } = newFile ? { action: DELETE_FILE, done: 'File deleted' } : revertWords(session.isOwn(block));
       if (edits.active || isUnsaved(block.path)) {
         void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then try again.');
         return;
       }
-      if (session.threadsOf(block).some((thread) => thread.state === 'draft')) {
+      const drafts = session.pieceOf(block).flatMap((part) => session.threadsOf(part)).filter((thread) => thread.state === 'draft').length;
+      if (drafts > 0) {
+        const [it, comes] = drafts === 1 ? ['the draft', 'comes'] : ['the drafts', 'come'];
         const answer = await vscode.window.showWarningMessage(
-          'This block has an unsent draft.',
-          { modal: true, detail: `“${action}” takes the block out of the review, so the draft will not reach the agent. If you undo it, the draft comes back.` },
+          `This ${newFile ? 'file' : 'block'} has ${drafts === 1 ? 'an unsent draft' : `${drafts} unsent drafts`}.`,
+          { modal: true, detail: `“${action}” takes the ${newFile ? 'file' : 'block'} out of the review, so ${it} will not reach the agent. If you undo it, ${it} ${comes} back.` },
           action,
         );
         if (answer !== action) return;
       }
       const position = allBlocks(session.snapshot).findIndex(({ id }) => id === blockId);
       const wholeFile = session.findFile(block.path)?.status === 'deleted';
-      const result = await session.revert(blockId);
+      const result = newFile ? await session.deleteNewFile(block.path) : await session.revert(blockId);
       if (result !== 'reverted') {
         void vscode.window.showWarningMessage(result === 'changed'
           ? 'The code has changed in the meantime. Nothing was overwritten; read the new version.'
           : 'Racoon can only write to regular UTF-8 text files. Nothing was changed.');
         return;
       }
-      const record = session.reverted(block.path).findLast((item) => item.block.id === blockId);
+      const record = session.reverted(block.path).findLast((item) => newFile || item.block.id === blockId);
       if (record) decisions.push({ path: block.path, id: record.id });
       if (record && (wholeFile || record.kind === 'deleted')) {
         // The file itself came or went, which may not be expected.
         void vscode.window
-          .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted: nothing else was in it'}.`, 'Undo')
+          .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted'}.`, 'Undo')
           .then((answer) => (answer === 'Undo' ? actions.undoRevert(record.id) : undefined));
       } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the Ok section.'}`, 5000);
       const next = session.nextToReview(Math.max(position, 0));
@@ -494,6 +539,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (!current || !block) return;
       const own = current.ownOf(block);
       if (own?.edit) await undoEdit(own, block);
+      else if (current.pieceStatus(block) === 'ok') current.withdrawAll(current.pieceOf(block));
       else current.withdrawApproval(block.id);
     },
 
@@ -502,7 +548,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const session = current;
       if (!session) return;
       for (let last = decisions.pop(); last; last = decisions.pop()) {
-        const { path: file, id, own, thread } = last;
+        const { path: file, id, own, thread, parts } = last;
         if (thread) {
           if (!session.restoreDraft(thread)) continue;
           const about = session.blockOf(thread);
@@ -511,10 +557,17 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           return;
         }
         const blocks = () => session.findFile(file)?.blocks ?? [];
+        if (parts) {
+          const still = blocks().find((block) => parts.ids.includes(block.id) && session.status(block) === 'ok');
+          if (!still) continue;
+          parts.undo();
+          await show(still, where);
+          return;
+        }
         const gone = session.reverted(file).find((item) => item.id === id);
         if (gone) {
           await actions.undoRevert(id);
-          const back = blocks().find((block) => block.id === gone.block.id);
+          const back = blocks().find((block) => block.id === gone.block.id) ?? blocks()[0];
           if (back) await show(back, where);
           return;
         }
@@ -549,7 +602,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     /** Goes to where the code of a comment is now, in the review or only in the file. */
     async goToCode(threadId: string): Promise<void> {
       const session = current;
-      const thread = [...session?.looseThreads() ?? [], ...session?.drafts ?? []].find(({ id }) => id === threadId);
+      const thread = session?.findThread(threadId);
       if (!session || !thread) return;
       const block = session.blockOf(thread);
       if (block) {
@@ -595,30 +648,24 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     async approve(blockId: string, where: Surface = 'panel'): Promise<void> {
       if (!current) return;
       const block = current.findBlock(blockId);
-      if (block && current.threadsOf(block).some((thread) => thread.state === 'draft')) {
-        const confirm = 'Ok and Delete Draft';
-        const answer = await vscode.window.showWarningMessage(
-          'This block has an unsent draft.',
-          { modal: true, detail: 'Ok deletes the draft, so it will not reach the agent.' },
-          confirm,
-        );
-        if (answer !== confirm) return;
-      }
-      if (!current.approve(blockId)) {
-        void vscode.window.showWarningMessage('The code has changed in the meantime. Read the new version.');
+      const piece = block ? current.pieceOf(block) : [];
+      const parts = block ? current.toApprove(block) : [];
+      // Parts with a comment wait for the agent; Ok is about the rest, if there is any.
+      if (block && piece.length > 1 && parts.length > 0) {
+        const { approved, undo } = current.approveAll(parts);
+        decisions.push({ path: block.path, id: block.id, parts: { ids: approved.map(({ id }) => id), undo } });
+        const waiting = piece.filter((part) => current!.status(part) !== 'ok').length;
+        if (waiting > 0) {
+          void vscode.window.setStatusBarMessage(`$(check) The rest is Ok. ${waiting === 1 ? 'The section with your comment stays' : `The ${waiting} sections with your comments stay`} open.`, 5000);
+        }
+      } else if (block && piece.length > 1) {
+        // Only drafts are left, and Ok would delete them.
+        void vscode.window.showInformationMessage('The sections still open have your unsent comments. Send them, or delete them first.');
         return;
+      } else {
+        if (!await approveOne(block, blockId)) return;
       }
-      if (block) decisions.push({ path: block.path, id: block.id });
-      const next = current.nextToReview(blockId);
-      if (next) await show(next, where);
-      else if (where === 'editor') {
-        const filter = filterView(current);
-        void vscode.window.setStatusBarMessage(
-          filter && filter.hidden > 0 ? `$(filter-filled) Nothing left in ${filter.label}. The filter hides ${filter.hidden === 1 ? '1 more block' : `${filter.hidden} more blocks`}.`
-          : current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : finishedText(current)?.replace('✓', '$(check)') ?? '',
-          6000,
-        );
-      }
+      await afterOk(blockId, where);
     },
 
     async openFile(blockId: string): Promise<void> {
@@ -699,7 +746,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         result = await current.send(deliver, answer === resend ? 'resend' : 'drop');
       }
       if (result.kind === 'nothing') {
-        void vscode.window.showInformationMessage('Nothing to send. Comment on a block or propose code first.');
+        void vscode.window.showInformationMessage('Nothing to send. Write a comment or propose code first.');
       } else if (result.kind === 'sent') {
         // The page itself says what happened.
         if (recap.active) return;
@@ -773,17 +820,17 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     provider.show(current);
     const { done, total } = current?.progress() ?? { done: 0, total: 0 };
     const drafts = current?.drafts.length ?? 0;
-    view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done}/${total}` : ''}` : '';
+    view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done} of ${total} Ok` : ''}` : '';
     const session = current;
     const filtered = (session?.filter.size ?? 0) > 0;
     const okShown = !session || !filtered ? done
-      : allBlocks(session.snapshot).filter((block) => session.status(block) === 'ok' && session.isShown(block.path)).length +
+      : session.progress(allBlocks(session.snapshot).filter((block) => session.isShown(block.path))).done +
         session.reverted().filter(({ block }) => session.isShown(block.path)).length;
-    okView.description = done === 0 ? '' : filtered ? `${okShown} of ${done}` : String(done);
+    okView.description = done === 0 ? '' : filtered ? `${okShown} of ${done} shown` : String(done);
     const ignored = current?.ignored.length ?? 0;
     ignoredView.description = ignored === 1 ? '1 file' : `${ignored} files`;
     view.badge =
-      total > done ? { value: total - done, tooltip: `${total - done} ${total - done === 1 ? 'block is' : 'blocks are'} not Ok yet` } : undefined;
+      total > done ? { value: total - done, tooltip: `Not Ok yet: ${amountOf(current!, allBlocks(current!.snapshot).filter((block) => current!.pieceStatus(block) !== 'ok'))}` } : undefined;
     const lines = [
       current?.error,
       current && finishedText(current),
@@ -821,7 +868,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     return async (argument?: unknown) => {
       const block = editors.target(argument);
       if (block && current) await run(block, current);
-      else void vscode.window.setStatusBarMessage('Put the cursor in a highlighted block first.', 4000);
+      else void vscode.window.setStatusBarMessage('Put the cursor in a highlighted block or section first.', 4000);
     };
   }
 
@@ -838,7 +885,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   function onOpen(run: (block: Block, session: ReviewSession) => unknown) {
     return onBlock((block, session) => {
       if (session.status(block) !== 'ok' || editors.isWriting(block)) return run(block, session);
-      void vscode.window.setStatusBarMessage('This block is Ok. Undo the Ok first.', 4000);
+      void vscode.window.setStatusBarMessage('This code is Ok. Undo the Ok first.', 4000);
       return undefined;
     });
   }

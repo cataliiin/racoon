@@ -241,7 +241,7 @@ function messageView(current: RecapState): HTMLElement[] {
     instructions(current),
     ...(leaving > 0 ? [listHead('Comments', 'The agent gets them in this order.', deleteAll())]
       : [empty(current.message === '' ? 'Nothing to send yet.' : 'No comments in this message, only your instructions.',
-        'Comment on a block or propose code, then come back here.')]),
+        'Write a comment or propose code, then come back here.')]),
     ...sections(current, current.parts),
   ];
 }
@@ -303,8 +303,8 @@ function render(): void {
     h('main', { class: aside ? 'recap' : 'recap single-column' },
       h('div', { class: 'outbox', attributes: { role: 'region', 'aria-label': 'Message for the agent' } },
         current.error !== null && h('div', { class: 'callout', attributes: { role: 'alert' } }, current.error),
-        isNew && current.toReview > 0 && !nothing && h('div', { class: 'callout' },
-          h('span', {}, `You have not checked ${plural(current.toReview, 'block')} yet.`),
+        isNew && current.toReview !== null && !nothing && h('div', { class: 'callout' },
+          h('span', {}, `You have not read ${current.toReview} yet.`),
           h('span', { class: 'space' }),
           quiet('Continue review', () => post({ type: 'review' }), 'next')),
         ...VIEWS[view](current)),

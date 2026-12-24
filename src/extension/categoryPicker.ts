@@ -19,12 +19,12 @@ const plain = (text: string) => text.replaceAll('$(', '$\u200b(');
 
 function rowOf(session: ReviewSession, { id, name }: Category): Row {
   const files = listedPaths(session).filter((file) => session.categoriesOf(file).has(id));
-  const { done, total } = session.progress(files.flatMap((file) => session.findFile(file)?.blocks ?? []));
+  const open = files.filter((file) => session.findFile(file) && !session.isFileOk(file)).length;
   return {
     id,
     label: plain(name),
     description: files.length === 0 ? 'no files now'
-      : `${plural(files.length, 'file')} · ${total > done ? `${plural(total - done, 'block')} left` : 'all Ok'}`,
+      : `${plural(files.length, 'file')} · ${open > 0 ? `${open} not Ok yet` : 'all Ok'}`,
   };
 }
 
