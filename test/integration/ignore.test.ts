@@ -100,3 +100,29 @@ test('a file can be taken out of a wider rule, or the rule is pointed out', asyn
   assert.deepEqual(lists(session)[0], ['src/a.ts']);
   assert.equal(allBlocks(session.snapshot).length, 1);
 });
+
+test('what .gitignore leaves out never shows up, unless Git has the file anyway', async (t) => {
+  const project = new Project(t);
+  project.write('kept.log', 'one\n');
+  project.commit('start');
+  project.write('.gitignore', '*.log\n');
+  project.commit('rules');
+  project.write('kept.log', 'two\n');
+  project.write('new.log', 'new\n');
+  const { session } = await open(project);
+  assert.deepEqual(lists(session), [['kept.log'], []]);
+});
+
+test('the explanations in the rules file are brought up to date, the rules stay', async (t) => {
+  const { rules } = await open(changed(t));
+  await rules.prepare();
+  const text = await rules.read();
+  assert.match(text, /\.gitignore already leaves out/);
+  const old = `${text.split('\n').filter((line) => !/^#$|already leaves out|be repeated here/.test(line)).join('\n')}/dist/\n`;
+  await rules.write(old);
+  await rules.prepare();
+  assert.equal(await rules.read(), `${text}/dist/\n`);
+  await rules.write('# mine\n/dist/\n');
+  await rules.prepare();
+  assert.equal(await rules.read(), '# mine\n/dist/\n', 'a file changed by hand is left alone');
+});

@@ -2,14 +2,22 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { matchIgnored } from '../git/ignore.ts';
 
-const INTRO = `# What matches these rules moves to "Ignored" and does not need a review.
+const FIRST_LINES = `# What matches these rules moves to "Ignored" and does not need a review.
 # They are written like in .gitignore, are only yours and stay outside the project.
-# For example:
+`;
+const EXAMPLES = `# For example:
 #   dist/
 #   *.g.dart
 #   !important.g.dart
 
 `;
+const INTRO = `${FIRST_LINES}#
+# What .gitignore already leaves out never shows up in Racoon, so it does not have to
+# be repeated here. Files that are in Git anyway do show up, even if .gitignore names them.
+#
+${EXAMPLES}`;
+/** How the file began in earlier versions. */
+const OLD_INTRO = FIRST_LINES + EXAMPLES;
 
 /** A row of the list: a file, or a folder with everything in it. */
 export interface Ignorable {
@@ -52,9 +60,11 @@ export class IgnoreRules {
     await writeFile(this.file, text, 'utf8');
   }
 
-  /** Makes sure there is a file to open. */
+  /** Makes sure there is a file to open, with the explanations of this version. */
   async prepare(): Promise<void> {
-    if ((await this.read()) === '') await this.write(INTRO);
+    const text = await this.read();
+    if (text === '') await this.write(INTRO);
+    else if (text.startsWith(OLD_INTRO)) await this.write(INTRO + text.slice(OLD_INTRO.length));
   }
 
   async ignore(items: readonly Ignorable[]): Promise<void> {

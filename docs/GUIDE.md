@@ -238,6 +238,8 @@ The **Last message** tab in Review and Send shows the whole text you sent, and *
 
 Right-click a file or folder and choose **Ignore**. It moves to the **Ignored** section and no longer needs a review. Click a file there to see its changes, or choose **Stop Ignoring** to bring it back with the Oks it had.
 
+Files left out by the project's `.gitignore` never show up in Racoon, so you do not have to repeat those rules. Files that are in Git anyway do show up.
+
 For patterns, choose **Edit Ignore Rules** from the `…` menu. The syntax is that of `.gitignore`, and rules apply when you save:
 
 ```gitignore
