@@ -249,6 +249,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     own: thread.own ?? false,
     changed: session.changedSince(thread),
     number: thread.state === 'sent' ? thread.number ?? null : null,
+    earlier: thread.earlier ?? [],
     oldCode: withoutCarriageReturns(readableCode(origin)),
     // Lines of an earlier version would only mislead.
     place: where ? (origin.label ?? '') : [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),

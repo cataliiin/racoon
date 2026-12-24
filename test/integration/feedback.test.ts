@@ -113,6 +113,9 @@ test('a new comment on a changed block takes the earlier request along', async (
   assert.match(lines(await view(session, 'two()'))![0]!, /second/, 'compared with the last comment, not the first');
   ask(session, 'two()', 'and test it');
   assert.match(session.preview(), /\*\*I asked before:\*\*\n- handle errors\n- also log them\n\n\*\*Comment:\*\* and test it/);
+  await send(session);
+  assert.deepEqual((await view(session, 'two()')).threads.map(({ comment, earlier }) => [comment, earlier]),
+    [['and test it', ['handle errors', 'also log them']]], 'the card has them all, in order');
 });
 
 test('Ok closes a request, and taking the Ok back opens it again', async (t) => {

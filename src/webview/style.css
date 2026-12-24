@@ -412,6 +412,7 @@ main > .history { margin-bottom: 14px; border: 1px solid var(--line); border-rad
 .file-part > .news { border-block: 1px solid var(--line); font-family: var(--vscode-font-family); }
 .comment { white-space: pre-wrap; overflow-wrap: anywhere; }
 details { margin-top: 6px; }
+.earlier { display: grid; gap: 4px; margin: 6px 0 0; padding-left: 24px; }
 summary { cursor: pointer; color: var(--quiet); }
 
 /* Long lines scroll inside their own box instead of making the card wider. */

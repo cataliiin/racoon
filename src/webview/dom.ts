@@ -106,7 +106,10 @@ export function swap(app: HTMLElement, ...children: HTMLElement[]): void {
   const scrolls = new Map(
     [...app.querySelectorAll<HTMLElement>(scrolling)].map((item) => [item.dataset['key'], [item.scrollLeft, item.scrollTop] as const]),
   );
+  const opened = new Set([...app.querySelectorAll<HTMLElement>('details[data-key][open]')].map((item) => item.dataset['key']));
   app.replaceChildren(...children);
+  // First, for their height counts in the scrolls.
+  for (const item of app.querySelectorAll<HTMLDetailsElement>('details[data-key]')) item.open = opened.has(item.dataset['key']);
   for (const item of app.querySelectorAll<HTMLElement>(scrolling)) {
     const [left, top] = scrolls.get(item.dataset['key']) ?? [0, 0];
     item.scrollLeft = left;

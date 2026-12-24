@@ -266,7 +266,7 @@ Sometimes Racoon cannot be sure what is new, and then it shows the whole change:
 On such a block there is no **Ask again** and no **Done**, because the usual actions do the same:
 
 - **Ok** closes the request. `Alt+U` takes the Ok back and opens the request again.
-- **Comment** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment.
+- **Comment** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment. On the block, the older ones are under **earlier requests**, below the last one.
 
 A request about a whole file closes with **Done**, or with your next message.
 

@@ -41,6 +41,8 @@ export interface ThreadView {
   readonly changed: boolean;
   /** Its number in the last message. */
   readonly number: number | null;
+  /** What was asked about the same code before, from the first request on. */
+  readonly earlier: readonly string[];
   readonly oldCode: string;
   readonly place: string;
   /** Without a block: what became of the code, and whether there is something to open. */

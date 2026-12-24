@@ -254,9 +254,17 @@ function history(thread: ThreadView, block?: BlockView): HTMLElement {
       }),
     ),
     thread.comment && h('p', { class: 'comment' }, thread.comment),
-    thread.code !== null && h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)),
-    answered && !block.news?.lines && thread.oldCode && h('details', {}, h('summary', {}, 'The code back then'), plainCode(thread.oldCode)),
+    earlierRequests(thread),
+    thread.code !== null && h('details', { key: `proposed:${thread.id}` }, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)),
+    answered && !block.news?.lines && thread.oldCode && h('details', { key: `then:${thread.id}` }, h('summary', {}, 'The code back then'), plainCode(thread.oldCode)),
   );
+}
+
+/** Ok closes these too, so they are at hand when the code is read again. */
+function earlierRequests({ id, earlier }: ThreadView): HTMLElement | false {
+  return earlier.length > 0 && h('details', { key: `earlier:${id}` },
+    h('summary', {}, earlier.length === 1 ? '1 earlier request' : `${earlier.length} earlier requests`),
+    h('ol', { class: 'earlier' }, ...earlier.map((text) => h('li', { class: 'comment' }, text))));
 }
 
 /** The number is the one the agent answers by. */
@@ -295,8 +303,10 @@ function loose(thread: ThreadView): HTMLElement {
     about.append(asked(thread));
     if (thread.comment) about.append(h('p', { class: 'comment' }, thread.comment));
   }
-  if (thread.code !== null) about.append(h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)));
-  if (thread.oldCode) about.append(h('details', {}, h('summary', {}, 'The code you commented on'), plainCode(thread.oldCode)));
+  const earlier = earlierRequests(thread);
+  if (earlier) about.append(earlier);
+  if (thread.code !== null) about.append(h('details', { key: `proposed:${thread.id}` }, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)));
+  if (thread.oldCode) about.append(h('details', { key: `about:${thread.id}` }, h('summary', {}, 'The code you commented on'), plainCode(thread.oldCode)));
   card.append(about, h('div', { class: 'actions row' },
     draft ? button('Delete draft', () => post({ type: 'discard', threadId: id }), { key: `dismiss:${id}`, shortcut: hints.deleteDraft })
       : button('Done', () => post({ type: 'discard', threadId: id }), {
@@ -644,7 +654,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   if (block.cell) card.append(...cellParts(block.id, block.cell, state!.view));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
-      h('details', {}, h('summary', {}, 'The code before your edit'),
+      h('details', { key: `edited:${block.id}` }, h('summary', {}, 'The code before your edit'),
         block.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(block.edited.before))));
   }
   if (draft?.changed) card.append(changedWarning(draft));
@@ -760,7 +770,7 @@ function partNotes(part: BlockView): HTMLElement | null {
   const notes: (Node | false | null | undefined)[] = [
     ...part.threads.filter((thread) => thread.state === 'sent').map((thread) => history(thread, part)),
     part.edited && part.edited.before !== null && h('section', { class: 'history' },
-      h('details', {}, h('summary', {}, 'The code before your edit'),
+      h('details', { key: `edited:${part.id}` }, h('summary', {}, 'The code before your edit'),
         part.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(part.edited.before))),
     draft?.changed && changedWarning(draft),
     entry && composer(part, entry),
