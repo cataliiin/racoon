@@ -32,7 +32,7 @@ function blockId(label: string): string {
 /** A returned text is the reason why the test was skipped. */
 const tests: Record<string, () => Promise<string | void>> = {
   'the list shows every change, new files included': async () => {
-    const extension = vscode.extensions.getExtension<RacoonApi>('racoon-dev.racoon');
+    const extension = vscode.extensions.getExtension<RacoonApi>('cataliiin.racoon');
     assert.ok(extension, 'extension not found');
     await vscode.commands.executeCommand('racoon.changes.focus');
     await until(() => extension.isActive, 'the extension is active');

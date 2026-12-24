@@ -17,21 +17,15 @@ You do the reviewing: Racoon has no AI of its own. It works with any agent, and 
 
 ## Install
 
-You need VS Code 1.100 or newer, Git, and a project with a Git repository. Racoon is not on the Marketplace yet, so build it from this folder with a recent Node.js (24 is what it is developed with):
+You need VS Code 1.100 or newer, Git, and a project with a Git repository. Search for **Racoon** by **cataliiin** in the Extensions view, or run:
 
 ```powershell
-npm install
+code --install-extension cataliiin.racoon
 ```
 
-```powershell
-npm run package
-```
+If you have a `.vsix` file instead, choose **Install from VSIX…** from the `…` menu of the Extensions view.
 
-```powershell
-code --install-extension racoon-0.0.1.vsix --force
-```
-
-Then run **Developer: Reload Window** from the Command Palette.
+> This is a preview. It is tested on Windows; on macOS and Linux it should work, but has not been tried much yet.
 
 ## How to use it
 
@@ -241,3 +235,6 @@ It needs Git: `git --version` in a terminal has to answer. On a new Mac, that co
 
 - **[User guide](docs/GUIDE.md):** each feature in detail, for when you want to know exactly how something behaves.
 - **[Development](docs/DEVELOPMENT.md):** building, testing, architecture and the reasons behind the design.
+- **[Changelog](CHANGELOG.md):** what is new in each version.
+
+Racoon is free, under the [MIT license](LICENSE). The licenses of the libraries it includes come with the extension, in `dist/licenses.txt`.

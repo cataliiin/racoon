@@ -1,10 +1,26 @@
 {
   "name": "racoon",
-  "displayName": "Racoon",
+  "displayName": "Racoon: Review AI Code Changes",
   "description": "Review changed code block by block, then send your AI agent one precise message.",
-  "version": "0.0.1",
-  "private": true,
-  "publisher": "racoon-dev",
+  "version": "0.1.0",
+  "preview": true,
+  "publisher": "cataliiin",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1f2430",
+    "theme": "dark"
+  },
+  "keywords": [
+    "code review",
+    "ai",
+    "agent",
+    "diff",
+    "git",
+    "claude code",
+    "copilot",
+    "codex"
+  ],
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -15,6 +31,9 @@
   "files": [
     "dist/*.js",
     "dist/*.css",
+    "dist/licenses.txt",
+    "CHANGELOG.md",
+    "LICENSE",
     "media"
   ],
   "capabilities": {
@@ -1301,7 +1320,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/webview",
     "test": "node --test \"test/unit/**/*.test.ts\" \"test/integration/**/*.test.ts\"",
     "test:e2e": "node scripts/build.mjs --e2e && node scripts/e2e.mjs",
-    "package": "vsce package --no-dependencies --allow-missing-repository --no-rewrite-relative-links --skip-license",
+    "package": "vsce package --no-dependencies --allow-missing-repository --no-rewrite-relative-links",
     "vscode:prepublish": "npm run typecheck && npm run build",
     "ui": "node scripts/build.mjs && node test/ui/serve.ts"
   },

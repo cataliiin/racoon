@@ -1,4 +1,4 @@
-import { copyFile, rm } from 'node:fs/promises';
+import { copyFile, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const common = {
@@ -12,15 +12,17 @@ const common = {
 };
 
 await rm('dist', { recursive: true, force: true });
-await build({
+const extension = await build({
   ...common,
+  metafile: true,
   entryPoints: ['src/extension/extension.ts'],
   outfile: 'dist/extension.js',
   minify: !process.argv.includes('--e2e'),
   sourcemap: true,
 });
-await build({
+const pages = await build({
   bundle: true,
+  metafile: true,
   entryPoints: { webview: 'src/webview/main.ts', recap: 'src/webview/recap.ts', categories: 'src/webview/categories.ts' },
   outdir: 'dist',
   platform: 'browser',
@@ -30,6 +32,20 @@ await build({
   logLevel: 'info',
 });
 await copyFile('src/webview/style.css', 'dist/webview.css');
+await writeFile('dist/licenses.txt', await licensesOf([extension.metafile, pages.metafile]));
+
+/** The bundled libraries ask for their license to come along. */
+async function licensesOf(metafiles) {
+  const inputs = metafiles.flatMap(({ inputs }) => Object.keys(inputs));
+  const folders = new Set(inputs.flatMap((file) => /^.*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(file)?.[0] ?? []));
+  const texts = await Promise.all([...folders].sort().map(async (folder) => {
+    const { name, version, license } = JSON.parse(await readFile(`${folder}/package.json`, 'utf8'));
+    const file = (await readdir(folder)).find((entry) => /^licen[cs]e/i.test(entry));
+    if (!file) throw new Error(`${name} has no license file. Its license has to be in the package.`);
+    return `${name} ${version} (${license})\n\n${(await readFile(`${folder}/${file}`, 'utf8')).trim()}\n`;
+  }));
+  return `Racoon includes these libraries:\n\n${texts.join(`\n${'-'.repeat(72)}\n\n`)}`;
+}
 
 if (process.argv.includes('--e2e')) {
   await build({
