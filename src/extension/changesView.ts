@@ -4,7 +4,7 @@ import { fileTree, filesIn, type Folder } from '../core/fileTree.ts';
 import { isOnePiece } from '../core/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
-import { changeOf, fileChangeOf, filterView, isOpen, listedPaths, placeOf, plural, restHidden, revertWords, titleOf } from '../session/viewModel.ts';
+import { changeOf, fileChangeOf, filterView, isOpen, listedPaths, newsAbout, newsText, placeOf, plural, restHidden, revertWords, titleOf } from '../session/viewModel.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -300,6 +300,7 @@ export class ChangesProvider {
     item.id = `${part}:file:${rows > 0}:${file}`;
     const folder = path.posix.dirname(file);
     item.description = [
+      !isOk && change && (whole || piece) ? newsAbout(session, change.blocks) : '',
       change ? fileChangeOf(change) : 'no changes now',
       status === 'draft' || status === 'sent' ? STATUS[status].text : '',
       piece && !isOk && partsLeft.length < piece.length ? `${plural(partsLeft.length, 'section')} left` : '',
@@ -325,12 +326,14 @@ export class ChangesProvider {
     const { text } = STATUS[status];
     const change = changeOf(block);
     const edited = session.isOwn(block) ? 'edited by you' : '';
+    const news = newsText(session.newsOf(block));
     const item = new vscode.TreeItem(titleOf(block));
     item.id = `block:${block.id}`;
     // The icon tells the status, and most blocks are modified ones.
-    item.description = [change !== 'modified' && change, edited].filter(Boolean).join(' · ');
-    item.tooltip = [block.label ?? block.note, placeOf(block), change, text, edited].filter(Boolean).join('\n');
-    item.accessibilityInformation = { label: `${titleOf(block)}, ${[change, text, edited].filter(Boolean).join(', ')}` };
+    // Why it is back says more than what kind of change it is, and there is little room.
+    item.description = [news || (change !== 'modified' && change), edited].filter(Boolean).join(' · ');
+    item.tooltip = [block.label ?? block.note, placeOf(block), change, text, news, edited].filter(Boolean).join('\n');
+    item.accessibilityInformation = { label: `${titleOf(block)}, ${[change, text, news, edited].filter(Boolean).join(', ')}` };
     item.iconPath = icon(status, change);
     item.contextValue = status === 'ok' ? 'block.ok' : `block.open${session.canRevert(block) ? `.${session.isOwn(block) ? 'own' : 'change'}` : ''}`;
     item.command = this.#open(file, block.id);
@@ -341,7 +344,7 @@ export class ChangesProvider {
     const { text, icon: name, color } = STATUS[thread.state];
     const comment = thread.comment.trim() || 'Your proposed code';
     const block = this.#session!.blockOf(thread);
-    const shown = block ? titleOf(block) : this.#session!.whereabouts(thread)?.shown ?? '';
+    const shown = block ? [titleOf(block), thread.state === 'sent' && this.#session!.changedSince(thread) && 'changed after your comment'].filter(Boolean).join(' · ') : this.#session!.whereabouts(thread)?.shown ?? '';
     const [first = ''] = comment.split('\n');
     const item = new vscode.TreeItem(first.length > 28 ? `${first.slice(0, 28).trimEnd()}…` : first);
     item.id = `comment:${thread.id}`;

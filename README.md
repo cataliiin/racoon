@@ -114,9 +114,21 @@ Reply briefly to each comment, by its number.
 
 ### 4. Review the next round
 
-When the agent changes a block you commented on, it comes back to review with your request above the new code. Blocks that were Ok come back only if they changed too.
+Racoon shows what changed **since you last decided** on a block:
 
-Requests the agent has not dealt with stay open. In the **Last message** tab of Review and Send, **Ask again** puts one in the next message and **Done** closes it.
+| What you did | What you see when the block changes |
+| --- | --- |
+| Commented | **Changed after your comment:** only what is new since then, next to your request |
+| Ok | **Changed after Ok:** only what is new since then |
+| Nothing yet | The whole change |
+
+1. Once the agent is done, press `Alt+K`. It goes first to the blocks that changed after your comments.
+2. Read what is new. **Show whole change** brings back the rest.
+3. Press `Alt+A` for Ok, which also closes your request, or `Alt+C` to go on with it. The message then includes what you asked before.
+
+Above the list you see how far it got, for example "4 of 6 open requests changed". Each request has its number from the message, such as **You asked #3**, so you can match it with the agent's reply.
+
+That the code changed does not mean the request was met: only you can tell. Requests whose code did not change stay open. In the **Last message** tab of Review and Send, **Ask again** puts one in the next message and **Done** closes it.
 
 You are finished when everything is in the **Ok** section. Commit as usual: Racoon never commits for you.
 
@@ -145,7 +157,7 @@ They work in the panel and in the editor, even while you type. On macOS, buttons
 
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
-| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file |
+| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file. Next goes first to blocks that changed after a comment |
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
 | `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |

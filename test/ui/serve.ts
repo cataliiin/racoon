@@ -158,6 +158,15 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
     case 'apply': console.log('apply:', await session.apply(message.threadId)); break;
     case 'clearFilter': session.setFilter([]); break;
     case 'recap': console.log(session.preview()); break;
+    case 'nextAnswer': {
+      const next = session.nextAnswer(focus);
+      if (next) {
+        session.visit(next.id);
+        shown = next.path;
+        go(next.id);
+      }
+      break;
+    }
     case 'nextFile':
     case 'previousFile': {
       const next = fileNextTo(session, shown, message.type === 'nextFile' ? 1 : -1, false);

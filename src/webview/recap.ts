@@ -173,6 +173,9 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
   parts.forEach((part, index) => {
     const key = `code:${item.id}:${index}`;
     if (part.kind === 'comment') commented = true;
+    else if (part.kind === 'earlier') {
+      before.push(h('div', {}, h('p', { class: 'caption' }, 'You asked before'), ...part.items.map((text) => h('p', { class: 'said' }, text))));
+    }
     else if (part.kind === 'text') {
       const text = h('p', { class: 'said' }, part.text);
       if (part.proposal) after.push(ownCode(item, text));

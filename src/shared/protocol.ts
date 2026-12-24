@@ -39,6 +39,8 @@ export interface ThreadView {
   readonly own: boolean;
   /** The block is no longer as it was when this was written or sent. */
   readonly changed: boolean;
+  /** Its number in the last message. */
+  readonly number: number | null;
   readonly oldCode: string;
   readonly place: string;
   /** Without a block: what became of the code, and whether there is something to open. */
@@ -68,6 +70,8 @@ export interface Around {
 
 export interface BlockView {
   readonly id: string;
+  /** It changed after the user decided about it. Without lines it is not certain what is new, so all of it is to be read. */
+  readonly news: { readonly text: string; readonly lines: readonly LineView[] | null } | null;
   readonly title: string;
   readonly place: string;
   readonly change: string;
@@ -158,6 +162,8 @@ export interface PanelState {
   readonly hasNext: boolean;
   /** Previous and next stop at what is OK too. */
   readonly withOk: boolean;
+  /** Next goes first to blocks that changed after a comment; some of them were not shown yet. */
+  readonly hasAnswers: boolean;
   /** How the code of the blocks is shown. */
   readonly view: CodeView;
   /** Files that can be formatted are, in every view. */
@@ -190,7 +196,7 @@ export type ToExtension =
   | { readonly type: 'view'; readonly view: CodeView }
   | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'media'; readonly path: string; readonly version: string }
-  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'clearFilter' | 'nextFile' | 'previousFile' }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'clearFilter' | 'nextFile' | 'previousFile' | 'nextAnswer' }
   /** Changes a draft that has no block. */
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
@@ -271,6 +277,7 @@ export type PartView =
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
   | { readonly kind: 'text'; readonly text: string; readonly proposal?: true }
   | { readonly kind: 'comment' | 'closing'; readonly text: string }
+  | { readonly kind: 'earlier'; readonly items: readonly string[] }
   | { readonly kind: 'code'; readonly title: string; readonly role: 'current' | 'deleted' | 'proposed' | 'outside'; readonly lines: readonly LineView[] }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] };
 

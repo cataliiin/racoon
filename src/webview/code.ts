@@ -40,8 +40,10 @@ function pane(lines: readonly (LineView | null)[], label: string, key: string, n
 }
 
 /** The code of a block, the way the user wants to see it. */
-export function blockCode({ id, title, lines, reverted }: BlockView, view: CodeView): HTMLElement {
+export function blockCode({ id, title, lines, reverted }: Pick<BlockView, 'id' | 'title' | 'lines' | 'reverted'>, view: CodeView, isNews = false): HTMLElement {
   const key = `diff:${id}`;
+  // Compared with a version that is not a file anywhere, only the new lines have numbers.
+  if (isNews && view !== 'sideBySide') return pane(lines, `What is new: ${title}`, key, 'news-lines', 'new');
   const has = (kind: LineView['kind']) => lines.some((line) => line.kind === kind);
   // With one version only there is nothing to put next to it. What was reverted is about both.
   const twoSided = has('context') || (has('added') && has('removed'));

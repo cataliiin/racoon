@@ -14,6 +14,8 @@ interface PanelActions {
   approve(blockId: string): Promise<void>;
   undo(blockId: string): Promise<void>;
   undoLast(): Promise<void>;
+  /** Goes to a block that changed after a comment; false when all of them were shown already. */
+  nextAnswer(after: string | null): Promise<boolean>;
   openFile(blockId: string): Promise<void>;
   revert(blockId: string): Promise<void>;
   apply(threadId: string): Promise<void>;
@@ -270,6 +272,11 @@ export class ReviewPanel {
       case 'clearFilter': return session.setFilter([]);
       case 'nextFile': return this.#step(session, 1);
       case 'previousFile': return this.#step(session, -1);
+      case 'nextAnswer':
+        if (await this.#actions.nextAnswer(this.#active)) return;
+        // The page did not know yet that there are none left.
+        await this.update();
+        this.#post({ type: 'key', action: 'next' });
     }
   }
 

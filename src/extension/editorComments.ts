@@ -128,22 +128,23 @@ export class EditorComments {
     if (this.#editing(view) && !force) return;
     const { state, comment, code, outside = [], own = false } = thread;
     const changed = session.changedSince(thread);
-    const drawn = JSON.stringify([state, comment, code, outside, own, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
+    const drawn = JSON.stringify([state, comment, code, outside, own, thread.number, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
     if (drawn === shown.drawn) return;
     shown.drawn = drawn;
 
     if (!view.range !== !range || (range && !view.range?.isEqual(range))) view.range = range;
     const subject =
-      thread.track.kind === 'file' ? 'Whole file'
+      `${thread.number !== undefined && state === 'sent' ? `You asked #${thread.number} · ` : ''}${thread.track.kind === 'file' ? 'Whole file'
       : block ? titleOf(block)
-      : `${thread.track.label ?? 'Code'} · rewritten, or not among the current changes`;
+      : `${thread.track.label ?? 'Code'} · rewritten, or not among the current changes`}`;
     const news =
       own && !changed ? 'about code you wrote'
-      : state === 'sent' ? (changed ? 'the code has changed since' : 'the code has not changed yet')
+      : state === 'sent' ? (changed ? (block ? 'changed after your comment' : thread.track.kind === 'file' ? 'the file has changed since' : '') : 'the code has not changed yet')
       : block && changed ? 'the code changed after you wrote this'
       : '';
     view.label = [subject, news].filter(Boolean).join(' · ');
-    view.contextValue = state;
+    // Once the code has changed, the actions on the block settle the request, or go on with it.
+    view.contextValue = state === 'sent' && changed ? (block ? 'answered' : thread.track.kind === 'file' ? 'sentFile' : 'sent') : state;
     const comments: ShownComment[] = [];
     if (code !== undefined) {
       const text = new vscode.MarkdownString();

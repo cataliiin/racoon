@@ -3,7 +3,7 @@ import type { Approvals, FileApprovals } from '../core/approvals.ts';
 import type { MessageForm } from '../core/message.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { Swap } from '../core/revert.ts';
-import type { Block, Thread } from '../core/types.ts';
+import type { Anchor, Block, Thread } from '../core/types.ts';
 import { replaceFile } from './replaceFile.ts';
 
 /** A block whose current text was written by the user. */
@@ -46,6 +46,31 @@ export interface Reverted {
   readonly own?: OwnBlock;
 }
 
+/** A block as it was when it was marked Ok, to show what changed since. */
+export interface Seen {
+  readonly base: string;
+  readonly from: Anchor;
+  /** Only the place is kept, not the code. */
+  readonly short?: true;
+}
+
+const MAX_SEEN = 5_000;
+/** Lines of code kept for one block, and for all together. */
+const MAX_SEEN_LINES = [1_000, 10_000] as const;
+
+/** Keeps the saved review small: the oldest go first, and before that their code. */
+export function limitSeen(seen: readonly Seen[]): Seen[] {
+  let room: number = MAX_SEEN_LINES[1];
+  const kept: Seen[] = [];
+  for (const item of seen.slice(-MAX_SEEN).toReversed()) {
+    const lines = item.from.code.length;
+    const fits = !item.short && lines <= MAX_SEEN_LINES[0] && lines <= room;
+    if (fits) room -= lines;
+    kept.push(fits || item.short ? item : { ...item, from: { ...item.from, code: [] }, short: true });
+  }
+  return kept.reverse();
+}
+
 export type Scope =
   | { kind: 'uncommitted' }
   /** Everything after `base`, which is a commit or the empty tree. */
@@ -63,6 +88,7 @@ export interface ReviewState {
   approvals: Approvals;
   threads: Thread[];
   own?: OwnBlock[];
+  seen?: Seen[];
   reverted?: Reverted[];
   form?: MessageForm;
   /** The note of the message stays for the next ones too. */

@@ -72,7 +72,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const titles = lenses.map((lens) => lens.command!.title);
     assert.deepEqual(titles, [
       '$(arrow-up)', '$(arrow-down)', '1/2', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
-      '$(arrow-up)', '$(arrow-down)', '2/2', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '2/2 · Changed after Ok', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
     ]);
     // The arrows start from their block, not from the cursor.
     active()!.selection = new vscode.Selection(5, 0, 5, 0);

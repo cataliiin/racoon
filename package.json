@@ -973,7 +973,7 @@
         },
         {
           "command": "racoon.comment.dismiss",
-          "when": "commentController == racoon && commentThread == sent",
+          "when": "commentController == racoon && commentThread =~ /^sent/",
           "group": "navigation@2"
         }
       ],

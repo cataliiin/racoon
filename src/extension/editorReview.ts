@@ -7,7 +7,7 @@ import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts'
 import { readBlob } from '../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
 import type { Shortcuts } from './shortcuts.ts';
-import { filterView, listedPaths, pieceWords, plural, restHidden, revertWords, titleCase, titleOf } from '../session/viewModel.ts';
+import { filterView, listedPaths, newsAbout, newsText, pieceWords, plural, restHidden, revertWords, sentence, titleCase, titleOf } from '../session/viewModel.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -548,7 +548,8 @@ export class EditorReview {
       pieceWords(file).name,
       several && (left.length > 0 && left.length < file.blocks.length ? `${left.length} of ${plural(file.blocks.length, 'section')} left` : plural(file.blocks.length, 'section')),
       file.blocks.some((block) => session.isOwn(block)) && 'Edited by you',
-      status !== 'needs_review' && STATUS[status].text,
+      // Each section says for itself why it is back.
+      status !== 'needs_review' ? STATUS[status].text : !several && sentence(newsAbout(session, file.blocks)),
     ].filter(Boolean).join(' · ');
     const lenses = [...arrows(top, id), lens(top, state)];
     if (status === 'ok') return [...lenses, lens(top, 'Undo', 'racoon.block.undo', id)];
@@ -562,8 +563,9 @@ export class EditorReview {
       const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
       const what = several ? ` on ${titleOf(block)}` : '';
       const own = session.status(block);
+      const state = own !== 'needs_review' ? STATUS[own].text : sentence(newsText(session.newsOf(block)));
       lenses.push(
-        ...(several && own !== 'needs_review' ? [lens(at(start), STATUS[own].text)] : []),
+        ...(several && state !== '' ? [lens(at(start), state)] : []),
         lens(at(start), `${drafts.some((thread) => thread.comment.trim() !== '') ? 'Edit Comment' : 'Comment'}${what}`, 'racoon.block.comment', block.id),
         ...(file.editable && block.kind === 'code'
           ? [lens(at(start), drafts.some((thread) => thread.code !== undefined) ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
@@ -604,7 +606,7 @@ export class EditorReview {
       const start = new vscode.Range(item.start, 0, item.start, 0);
       const own = session.ownOf(block);
       const state = [
-        this.#position(file, block), own && 'Edited by you', status !== 'needs_review' && STATUS[status].text,
+        this.#position(file, block), own && 'Edited by you', status !== 'needs_review' ? STATUS[status].text : sentence(newsText(session.newsOf(block))),
       ].filter(Boolean).join(' · ');
       lenses.push(...arrows(start, block.id), lens(start, state));
       const end = item.start + item.count;

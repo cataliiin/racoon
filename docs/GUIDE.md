@@ -251,7 +251,26 @@ To skip this screen, run **Racoon: Copy Message and Mark as Sent** from the Comm
 
 ## The next round
 
-When the agent changes a block you commented on, it comes back to review with your request and the earlier code above it.
+When a block changes after you commented on it or marked it Ok, it comes back to review. The list and the block say why: **Changed after your comment** or **Changed after Ok**. You see only what is new since then, compared with the code as it was when you sent the comment or pressed Ok, not since the last message. **Show whole change** switches to everything that changed since the starting point of the review.
+
+Sometimes Racoon cannot be sure what is new, and then it shows the whole change:
+
+- the block was joined with another one or split
+- a section of a new file got another name, or never had one
+- you made a commit in between, or chose another starting point
+- it is a notebook cell, an image or another file that is not text
+- the block was very long, or you marked thousands of lines Ok after it
+
+`Alt+K` goes to each block that changed after a comment once, and then on to the rest, in order. `Alt+J` goes back through the file as usual.
+
+On such a block there is no **Ask again** and no **Done**, because the usual actions do the same:
+
+- **Ok** closes the request. `Alt+U` takes the Ok back and opens the request again.
+- **Comment** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment.
+
+A request about a whole file closes with **Done**, or with your next message.
+
+The line above the list, for example "4 of 6 open requests changed", counts requests you have not closed. It does not say that they were met. If the agent solved a request somewhere else, choose **Done** on it. In the editor you see the same labels, but always the whole change.
 
 The **Last message** tab in Review and Send shows the whole text you sent, and **Copy again** puts it back on the clipboard. Next to it are the open requests, and the tab shows how many there are. **Ask again** puts one in the next message, and **Done** closes it.
 

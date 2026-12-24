@@ -80,6 +80,8 @@ export interface Anchor {
   readonly removed: readonly string[];
   /** How many lines of `code`, at its start and at its end, are only there for context. */
   readonly context?: readonly [above: number, below: number];
+  /** The lines of the old file that no other block had changed then, counted from 0. */
+  readonly untouched?: readonly [from: number, to: number];
 }
 
 export interface Thread {
@@ -93,6 +95,10 @@ export interface Thread {
   own?: boolean;
   /** A draft the user keeps for a later message. */
   held?: boolean;
+  /** Its number in the last message, which the agent answers by. */
+  number?: number;
+  /** What was asked about the same code before, from the first request on. */
+  earlier?: readonly string[];
   /** The block as it was when the comment was written or sent. */
   origin: Anchor;
   /** The block as last seen; follows the code from version to version. */

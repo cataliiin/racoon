@@ -11,7 +11,7 @@ import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { amountOf, filterView, finishedText, listedPaths, pieceWords, revertWords, titleOf } from '../session/viewModel.ts';
+import { amountOf, filterView, finishedText, listedPaths, pieceWords, requestsText, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
@@ -122,6 +122,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   /** Shows a block; what an editor cannot show, such as a deleted file, goes to the panel. */
   async function show(block: Block, where = surface): Promise<void> {
+    current?.visit(block.id);
     if (where === 'editor' && block.kind === 'code' && fitsEditor(current?.findFile(block.path))) {
       await editors.open(block);
     } else {
@@ -459,6 +460,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const path = current?.findBlock(blockId)?.path ?? current?.reverted().find(({ id }) => id === blockId)?.block.path ??
         current?.looseThreads().find(({ id }) => id === blockId)?.track.path;
       if (path) follow({ path, blockId });
+    },
+
+    async nextAnswer(after: string | null, where: Surface = 'panel'): Promise<boolean> {
+      const next = current?.nextAnswer(after ?? undefined);
+      if (next) await show(next, where);
+      return next !== undefined;
     },
 
     async propose(blockId: string): Promise<void> {
@@ -836,6 +843,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const lines = [
       current?.error,
       current && finishedText(current),
+      current && requestsText(current),
     ].filter(Boolean);
     view.message = lines.join('\n');
     for (const [key, value] of Object.entries({
@@ -860,7 +868,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   async function step(by: 1 | -1, from: unknown): Promise<void> {
-    await editors.step(by, from);
+    const here = editors.target(undefined)?.id;
+    if (by === -1 || !await actions.nextAnswer(typeof from === 'string' ? from : here ?? null, 'editor')) await editors.step(by, from);
     // A click on an arrow may take the keyboard away from the code.
     await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
   }

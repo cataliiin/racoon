@@ -111,6 +111,14 @@ A comment remembers its block as it was, and is matched again after every change
 3. A nearly identical block elsewhere, only when there is one clear match.
 4. Otherwise, the comment stays with the file.
 
+### What is new since a decision
+
+`src/core/since.ts` compares a block with how it was when the user last decided about it: `Thread.origin` for a comment, `ReviewState.seen` for an Ok. `ReviewSession.newsOf` picks the one that counts. The code is saved with the decision, so it does not depend on the messages.
+
+The two versions must cover the same lines. In an existing file, the old line range of both blocks is compared, against the same old version. Where one is longer, the old lines fill the gap in the other, but only if no other block had changed them (`Anchor.untouched`). Sections of a new file have no old lines, so their name has to match. In any doubt `linesSince` returns null and the whole change is shown: a wrong difference would hide code from the user.
+
+`limitSeen` keeps the saved data small: for the oldest Oks and for very long blocks only the place is kept, which is enough for the label.
+
 ### The message
 
 The message is built from parts (`MessagePart`). Both the copied Markdown and the preview come from the same parts, so the screen always shows what is sent. Code fences are longer than any run of backticks inside the code.

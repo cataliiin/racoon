@@ -204,7 +204,7 @@ function fileCard(file: FileView): HTMLElement | null {
   if (sent.length === 0 && !entry) return null;
   const draft = fileDraft(file);
   const card = h('article', { class: `block ${entry ? 'draft' : 'sent'}`, attributes: { 'aria-label': 'Comment on the whole file' } });
-  card.append(h('div', { class: 'head' }, h('span', { class: 'title' }, 'Whole file')), ...sent.map(history));
+  card.append(h('div', { class: 'head' }, h('span', { class: 'title' }, 'Whole file')), ...sent.map((thread) => history(thread)));
   if (entry) {
     const comment = textarea('comment-file', 'Comment on the whole file, for the agent', entry.comment, (value) => {
       entry.comment = value;
@@ -230,28 +230,38 @@ function fileCard(file: FileView): HTMLElement | null {
   return card;
 }
 
-function history(thread: ThreadView): HTMLElement {
+/** What was asked. Once the code of a block has changed, Ok and Comment say everything there is to say. */
+function history(thread: ThreadView, block?: BlockView): HTMLElement {
+  const answered = thread.changed && block !== undefined;
+  const news = thread.own && !thread.changed ? 'about code you wrote'
+    : !thread.changed ? 'the code has not changed yet'
+    : !block ? 'the file has changed since'
+    : draftOf(block) ? 'goes along with your new comment' : '';
   return h(
     'section',
     { class: 'history', attributes: { 'aria-label': 'Sent comment' } },
     h(
       'div',
       { class: 'history-head' },
-      h('strong', {}, 'You asked'),
-      h('span', { class: 'quiet' },
-        thread.changed ? 'the code has changed since' : thread.own ? 'about code you wrote' : 'the code has not changed yet'),
+      asked(thread),
+      h('span', { class: 'quiet' }, news),
       h('span', { class: 'space' }),
-      button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
+      !thread.changed && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link', title: 'Turns it back into a draft, with the current code',
       }),
-      button('Done', () => post({ type: 'discard', threadId: thread.id }), {
+      !answered && button('Done', () => post({ type: 'discard', threadId: thread.id }), {
         key: `dismiss:${thread.id}`, class: 'link', title: 'Closes the request without marking the block Ok',
       }),
     ),
     thread.comment && h('p', { class: 'comment' }, thread.comment),
     thread.code !== null && h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)),
-    thread.changed && thread.oldCode && h('details', {}, h('summary', {}, 'The code back then'), plainCode(thread.oldCode)),
+    answered && !block.news?.lines && thread.oldCode && h('details', {}, h('summary', {}, 'The code back then'), plainCode(thread.oldCode)),
   );
+}
+
+/** The number is the one the agent answers by. */
+function asked({ number }: ThreadView): HTMLElement {
+  return h('strong', {}, number === null ? 'You asked' : `You asked #${number}`);
 }
 
 /** The text being typed is newer than the one that has just arrived. */
@@ -282,7 +292,7 @@ function loose(thread: ThreadView): HTMLElement {
     });
     about.append(field);
   } else {
-    about.append(h('strong', {}, 'You asked'));
+    about.append(asked(thread));
     if (thread.comment) about.append(h('p', { class: 'comment' }, thread.comment));
   }
   if (thread.code !== null) about.append(h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)));
@@ -538,9 +548,37 @@ function isFolded(block: BlockView): boolean {
   return block.status === 'ok' && !entries.has(block.id) && (folds.get(block.id) ?? !openedDone);
 }
 
+/** Blocks shown whole although it is known what is new in them. */
+const wholes = new Set<string>();
+
+/** Says why a block is back, and offers the rest of its change. */
+function newsRow({ id, news }: BlockView): HTMLElement | false {
+  if (!news) return false;
+  const whole = wholes.has(id);
+  return h('div', { class: 'news row', attributes: { role: 'status' } },
+    h('strong', {}, news.text),
+    h('span', { class: 'quiet' }, news.lines && !whole ? 'only what is new' : 'the whole change'),
+    h('span', { class: 'space' }),
+    news.lines && button(whole ? 'Show only what is new' : 'Show whole change', () => {
+      if (whole) wholes.delete(id);
+      else wholes.add(id);
+      setActive(id);
+      render();
+    }, { key: `news:${id}`, class: 'link' }));
+}
+
+/** The code to read: what is new since the last decision, or else all of the change. */
+function codeOf(block: BlockView, view: CodeView): HTMLElement | false {
+  const lines = wholes.has(block.id) ? null : block.news?.lines;
+  // New lines can only be told apart where the old ones are shown too.
+  if (lines) return blockCode({ ...block, lines }, view === 'sideBySide' ? view : 'changes', true);
+  if (block.preview && state?.preview) return blockPreview(block, view);
+  return block.lines.length > 0 && blockCode(block, view);
+}
+
 function changedWarning(draft: ThreadView): HTMLElement {
   return h('div', { class: 'warning', attributes: { role: 'status' } },
-    h('span', {}, 'The code changed after you wrote this.'),
+    h('span', {}, 'Check that your comment still fits.'),
     h('span', { class: 'space' }),
     button('Keep comment', () => post({ type: 'acknowledge', threadId: draft.id }), { key: `ack:${draft.id}`, class: 'link' }));
 }
@@ -596,11 +634,13 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   }
 
   const draft = draftOf(block);
-  card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
+  card.append(...block.threads.filter((thread) => thread.state === 'sent').map((thread) => history(thread, block)));
+  const news = newsRow(block);
+  if (news) card.append(news);
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
   if (state?.file?.whole && state.file.media) card.append(preview(state.file));
-  if (block.preview && state?.preview) card.append(blockPreview(block, state.view));
-  else if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
+  const code = codeOf(block, state?.view ?? 'changes');
+  if (code) card.append(code);
   if (block.cell) card.append(...cellParts(block.id, block.cell, state!.view));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
@@ -718,7 +758,7 @@ function partNotes(part: BlockView): HTMLElement | null {
   const entry = entryFor(part);
   const draft = draftOf(part);
   const notes: (Node | false | null | undefined)[] = [
-    ...part.threads.filter((thread) => thread.state === 'sent').map(history),
+    ...part.threads.filter((thread) => thread.state === 'sent').map((thread) => history(thread, part)),
     part.edited && part.edited.before !== null && h('section', { class: 'history' },
       h('details', {}, h('summary', {}, 'The code before your edit'),
         part.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(part.edited.before))),
@@ -745,8 +785,9 @@ function partCode(part: BlockView, isOnly: boolean): HTMLElement {
     attributes: { 'data-block': id, 'aria-label': `${part.title}, ${STATUS[part.status]}` },
   },
   tools,
+  newsRow(part),
   part.note && h('p', { class: 'note' }, part.note),
-  part.preview && state?.preview ? blockPreview(part, view) : part.lines.length > 0 && blockCode(part, view));
+  codeOf(part, view));
   element.addEventListener('focusin', () => setActive(id));
   element.addEventListener('mousedown', () => setActive(id));
   return element;
@@ -1082,6 +1123,7 @@ function read(id: string): void {
 }
 
 function step(by: 1 | -1): void {
+  if (by === 1 && state?.hasAnswers) return post({ type: 'nextAnswer' });
   const blocks = state?.file?.blocks ?? [];
   const index = blocks.findIndex((block) => block.id === activeId);
   const others = by === 1 ? blocks.slice(index + 1) : blocks.slice(0, Math.max(index, 0)).reverse();
@@ -1151,6 +1193,7 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   if (changedFile) {
     openedDone = blocks.every((block) => block.status === 'ok');
     folds.clear();
+    wholes.clear();
   }
   // A block that changed: stay with its new version, or at least nearby.
   const successor = (id: string | null): string | null => {

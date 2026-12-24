@@ -5,12 +5,13 @@ import { applyChanges, applyProposal } from '../core/applyCode.ts';
 import { reconcile, setApproved } from '../core/approvals.ts';
 import { type OutsideChange, placesAfter } from '../core/proposal.ts';
 import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/revert.ts';
+import { decidedAnchor } from '../core/since.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
 import { isOnePiece, joined } from '../core/onePiece.ts';
 import { locate } from '../core/tracking.ts';
 import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/whereabouts.ts';
 import {
-  allBlocks, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
+  allBlocks, type Anchor, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
   type Snapshot, type Thread,
 } from '../core/types.ts';
 import {
@@ -20,7 +21,7 @@ import { matchIgnored } from '../git/ignore.ts';
 import { readOldFile, readSnapshot } from '../git/snapshot.ts';
 import { type Categories, type Category, OTHER, type Sorted } from './categories.ts';
 import type { IgnoreRules } from './ignoreRules.ts';
-import type { OwnBlock, Reverted, ReviewState, Scope, SentMessage, Store } from './store.ts';
+import { limitSeen, type OwnBlock, type Reverted, type ReviewState, type Scope, type Seen, type SentMessage, type Store } from './store.ts';
 
 interface DraftInput {
   comment: string;
@@ -66,6 +67,12 @@ export interface RevertedBlock {
 /** Reverts kept for Undo; the oldest ones go first. */
 const MAX_REVERTED = 200;
 
+/** What a block was like when the user last decided about it; without the code when that was not kept. */
+export interface News {
+  readonly after: 'comment' | 'ok';
+  readonly from: Anchor | null;
+}
+
 /** `partly`: the changes made elsewhere in the file with it are still there. */
 type UndoResult = 'restored' | 'partly' | 'changed';
 
@@ -99,6 +106,12 @@ export class ReviewSession {
   /** Blocks of the previous list, still on screen while a new one arrives. */
   #recent = new Map<string, Block>();
   #approved = new Set<string>();
+  /** For blocks that changed after they were Ok: how they were then. */
+  readonly #seen = new Map<string, Seen>();
+  /** What Ok closed, for as long as the project stays open, so that taking it back loses nothing. */
+  readonly #settled = new Map<string, { threads: readonly Thread[]; seen: Seen | undefined }>();
+  /** Answered requests that Next has already led to; they do not come first again. */
+  readonly #visited = new Set<string>();
   /** To find files and blocks of the review by name; made again for each snapshot. */
   #index: { snapshot: Snapshot; blocks: Map<string, Block>; files: Map<string, FileChange> } | null = null;
   #reverted: readonly RevertedBlock[] = [];
@@ -121,6 +134,7 @@ export class ReviewSession {
   }
 
   #changed(): void {
+    if (this.#state.seen) this.#state.seen = limitSeen(this.#state.seen);
     // A failed save must not stop the review; the next change tries again.
     this.#store.save(this.#state).catch((error: Error) => {
       this.error = `The review could not be saved: ${error.message}`;
@@ -234,7 +248,41 @@ export class ReviewSession {
       this.#places.set(thread.id, block.id);
       thread.track = anchorOf(block);
     }
+    this.#locateSeen();
     this.#leaveOutIgnored();
+  }
+
+  /** Finds the blocks that changed after they were Ok. */
+  #locateSeen(): void {
+    this.#seen.clear();
+    const { base } = this.#everything;
+    const files = new Map(this.#everything.files.map((file) => [file.path, file]));
+    const settled = new Map<string, Block[]>();
+    for (const block of allBlocks(this.#everything)) {
+      if (!this.#approved.has(block.id)) continue;
+      const key = `${block.path}\0${block.fingerprint}`;
+      settled.set(key, [...(settled.get(key) ?? []), block]);
+    }
+    const known = new Set<string>();
+    this.#state.seen = (this.#state.seen ?? []).flatMap((item) => {
+      const { from } = item;
+      const key = `${from.path}\0${from.fingerprint}`;
+      const place = `${key}\0${from.oldBlob}\0${from.oldStart}\0${from.newStart}`;
+      if (known.has(place)) return [];
+      known.add(place);
+      const file = files.get(from.path);
+      const same = settled.get(key);
+      if (same) {
+        // Still Ok, but maybe compared with another version of the file by now.
+        const [block] = same;
+        return same.length > 1 || block!.oldBlob === from.oldBlob ? [item] : [{ base, from: decidedAnchor(block!, file) }];
+      }
+      const comparable = file && (from.inNewFile ? file.status === 'added' : file.oldBlob === from.oldBlob);
+      const block = comparable ? locate(from, { base, files: [file] }) : null;
+      if (block && !this.#approved.has(block.id)) this.#seen.set(block.id, item);
+      // Its change is gone. Seen from another starting point, it may still be there.
+      return block || item.base !== base ? [item] : [];
+    });
   }
 
   /** Looks in the files for the code of the comments that have no block. */
@@ -417,6 +465,35 @@ export class ReviewSession {
     return this.blockOf(thread)?.fingerprint !== thread.origin.fingerprint;
   }
 
+  /** What happened to a block since the user last decided about it; null when it did not change, or was never read. */
+  newsOf(block: Block): News | null {
+    if (this.#approved.has(block.id)) return null;
+    const threads = this.threadsOf(block);
+    if (threads.some((thread) => thread.state === 'sent' && !this.changedSince(thread))) return null;
+    const last = threads.findLast((thread) => this.changedSince(thread));
+    if (last) return { after: 'comment', from: last.origin };
+    const seen = this.#seen.get(block.id);
+    return seen && seen.from.fingerprint !== block.fingerprint ? { after: 'ok', from: seen.short ? null : seen.from } : null;
+  }
+
+  /** The code changed after a request about it, and the user has not decided yet. */
+  isAnswered(block: Block): boolean {
+    return this.status(block) === 'needs_review' && this.newsOf(block)?.after === 'comment';
+  }
+
+  /** Requests that are still open, and how many of them had their code changed. */
+  get requests(): { changed: number; total: number } {
+    const open = this.#state.threads.filter((thread) => thread.state === 'sent' && !thread.own &&
+      !(thread.track.kind === 'file' && this.isFileOk(thread.track.path)));
+    return {
+      total: open.length,
+      changed: open.filter((thread) => {
+        const where = this.whereabouts(thread);
+        return where ? !where.present : this.changedSince(thread);
+      }).length,
+    };
+  }
+
   status(block: Block): BlockStatus {
     const threads = this.threadsOf(block);
     if (threads.some((thread) => thread.state === 'draft')) return 'draft';
@@ -475,11 +552,28 @@ export class ReviewSession {
 
   /** The next block to read, among the files shown, after the given one or from a position on, starting over at the end. */
   nextToReview(after?: string | number): Block | undefined {
+    return this.nextAnswer(after) ??
+      this.#from(after).find((block) => this.status(block) === 'needs_review' && this.isShown(block.path));
+  }
+
+  /** Like `nextToReview`, only for blocks that changed after a comment, each of them once. */
+  nextAnswer(after?: string | number): Block | undefined {
+    return this.#from(after).find((block) =>
+      !this.#visited.has(block.id) && this.isShown(block.path) && this.isAnswered(block));
+  }
+
+  /** The user was led to this block. */
+  visit(blockId: string): void {
+    const block = this.findBlock(blockId);
+    if (!block || this.#visited.has(blockId) || !this.isAnswered(block)) return;
+    this.#visited.add(blockId);
+    this.#notify();
+  }
+
+  #from(after: string | number | undefined): Block[] {
     const blocks = allBlocks(this.snapshot);
     const start = typeof after === 'number' ? after : blocks.findIndex((block) => block.id === after) + 1;
-    return [...blocks.slice(start), ...blocks.slice(0, start)].find(
-      (block) => this.status(block) === 'needs_review' && this.isShown(block.path),
-    );
+    return [...blocks.slice(start), ...blocks.slice(0, start)];
   }
 
   // --- Deciding ---
@@ -488,9 +582,7 @@ export class ReviewSession {
   approve(blockId: string): boolean {
     const block = this.findBlock(blockId);
     if (!block) return false;
-    const closed = new Set(this.threadsOf(block));
-    this.#state.threads = this.#state.threads.filter((thread) => !closed.has(thread));
-    this.#setApproved(block, true);
+    this.#settle([block]);
     this.#changed();
     return true;
   }
@@ -503,15 +595,13 @@ export class ReviewSession {
     const open = blocks.filter((block) => this.findBlock(block.id) && this.status(block) !== 'ok');
     const drafted = open.filter((block) => this.status(block) === 'draft');
     const approved = open.filter((block) => this.status(block) !== 'draft');
-    const closed = new Set(approved.flatMap((block) => this.threadsOf(block)));
-    this.#state.threads = this.#state.threads.filter((thread) => !closed.has(thread));
-    for (const block of approved) this.#setApproved(block, true);
+    const closed = this.#settle(approved);
     this.#changed();
     return {
       approved,
       drafted,
       undo: () => {
-        for (const block of approved) if (this.findBlock(block.id)) this.#setApproved(block, false);
+        for (const block of approved) if (this.findBlock(block.id)) this.#reopen(block);
         const known = new Set(this.#state.threads.map((thread) => thread.id));
         this.#state.threads.push(...[...closed].filter((thread) => !known.has(thread.id)));
         this.#locateThreads();
@@ -522,19 +612,68 @@ export class ReviewSession {
 
   /** Takes back the OK of several blocks; the code stays as it is. */
   withdrawAll(blocks: readonly Block[]): void {
-    for (const block of blocks) if (this.findBlock(block.id)) this.#setApproved(block, false);
+    for (const block of blocks) if (this.findBlock(block.id)) this.#reopen(block);
     this.#changed();
   }
 
   withdrawApproval(blockId: string): void {
     const block = this.findBlock(blockId);
     if (!block) return;
-    this.#setApproved(block, false);
+    this.#reopen(block);
     this.#changed();
+  }
+
+  /** Marks blocks Ok, which closes everything said about them. */
+  #settle(blocks: readonly Block[]): Set<Thread> {
+    const closed = new Set<Thread>();
+    for (const block of blocks) {
+      const threads = this.threadsOf(block);
+      for (const thread of threads) closed.add(thread);
+      // A draft is deleted only after the user has agreed to it.
+      this.#settled.set(block.id, { threads: threads.filter(({ state }) => state === 'sent'), seen: this.#seen.get(block.id) });
+    }
+    this.#state.threads = this.#state.threads.filter((thread) => !closed.has(thread));
+    for (const block of blocks) this.#setApproved(block, true);
+    return closed;
+  }
+
+  /** Takes an Ok back, with the requests it had closed. */
+  #reopen(block: Block): void {
+    this.#setApproved(block, false);
+    const settled = this.#settled.get(block.id);
+    this.#settled.delete(block.id);
+    if (!settled) return;
+    for (const thread of settled.threads) {
+      if (this.#thread(thread.id)) continue;
+      this.#state.threads.push(thread);
+      this.#places.set(thread.id, block.id);
+    }
+    if (settled.seen) this.#addSeen(block, settled.seen);
+  }
+
+  #addSeen(block: Block, seen: Seen): void {
+    (this.#state.seen ??= []).push(seen);
+    this.#seen.set(block.id, seen);
+  }
+
+  #dropSeen(block: Block): Seen | undefined {
+    const seen = this.#seen.get(block.id);
+    if (!seen) return undefined;
+    this.#seen.delete(block.id);
+    // Its code may have been let go since, which makes another item of it.
+    this.#state.seen = this.#state.seen!.filter(({ from }) => from.path !== seen.from.path ||
+      from.fingerprint !== seen.from.fingerprint || from.oldStart !== seen.from.oldStart || from.newStart !== seen.from.newStart);
+    return seen;
   }
 
   #setApproved(block: Block, ok: boolean): void {
     const file = this.findFile(block.path);
+    if (ok) {
+      this.#dropSeen(block);
+      (this.#state.seen ??= []).push({ base: this.snapshot.base, from: { ...decidedAnchor(block, file), removed: [] } });
+    } else if (this.#approved.has(block.id)) {
+      this.#state.seen = this.#state.seen?.filter(({ from }) => from.path !== block.path || from.fingerprint !== block.fingerprint) ?? [];
+    }
     if (file) setApproved(this.#state.approvals, this.snapshot.base, file, block, ok);
     if (ok) this.#approved.add(block.id);
     else this.#approved.delete(block.id);
@@ -567,7 +706,7 @@ export class ReviewSession {
       block = locate(anchorOf(written), this.snapshot) ?? undefined;
       existing = block && this.threadsOf(block).find((thread) => thread.state === 'draft');
     }
-    const anchor = existing?.origin ?? anchorOf(written!);
+    const anchor = existing?.origin ?? this.#anchor(written!);
     const target = input.base ?? block;
     const current = (target ? currentCode(target) : anchor.code).join('\n').replaceAll('\r', '');
     const outside = input.outside ?? existing?.outside ?? [];
@@ -584,7 +723,7 @@ export class ReviewSession {
     if (proposes && target && input.outside) {
       const moved = input.version !== undefined && input.version !== target.newBlob;
       // The file changed while the user was writing: these lines are still about the old one.
-      thread.origin = moved ? { ...thread.origin, newBlob: input.version! } : anchorOf(target);
+      thread.origin = moved ? { ...thread.origin, newBlob: input.version! } : this.#anchor(target);
     }
     if (input.base) thread.track = anchorOf(input.base);
     thread.comment = input.comment;
@@ -700,8 +839,12 @@ export class ReviewSession {
     const thread = this.#thread(threadId);
     const block = thread && this.blockOf(thread);
     if (!thread || !block) return;
-    thread.origin = anchorOf(block);
+    thread.origin = this.#anchor(block);
     this.#changed();
+  }
+
+  #anchor(block: Block): Anchor {
+    return decidedAnchor(block, this.findFile(block.path));
   }
 
   /** The draft about the same block or file. */
@@ -727,11 +870,12 @@ export class ReviewSession {
         if (thread.outside) draft.outside = thread.outside;
       }
       delete draft.held;
+      if (thread.earlier) draft.earlier = [...thread.earlier, ...(draft.earlier ?? [])];
       this.#remove(thread);
     } else {
       thread.state = 'draft';
       if (block) {
-        thread.origin = anchorOf(block);
+        thread.origin = this.#anchor(block);
         if (!this.isOwn(block)) this.#setApproved(block, false);
       }
     }
@@ -756,8 +900,17 @@ export class ReviewSession {
         const where = this.whereabouts(thread);
         // The same code may be on other lines by now.
         const last = where?.start ? { ...thread.origin, newStart: where.start } : thread.origin;
-        return { thread, block, own, where, anchor: block ? anchorOf(block) : thread.track.kind === 'file' ? thread.track : last };
+        const earlier = [...(thread.earlier ?? []), ...this.#answeredNextTo(thread).flatMap((other) =>
+          [...(other.earlier ?? []), other.comment.trim() || 'Use the code I proposed.'])];
+        return { thread, block, own, where, earlier, anchor: block ? this.#anchor(block) : thread.track.kind === 'file' ? thread.track : last };
       });
+  }
+
+  /** Requests about the same code that a new comment goes on with: the code changed, and there is still something to say. */
+  #answeredNextTo(thread: Thread): Thread[] {
+    const block = this.blockOf(thread);
+    const nearby = thread.track.kind === 'file' ? this.fileThreads(thread.track.path) : block ? this.threadsOf(block) : [];
+    return nearby.filter((other) => other !== thread && other.state === 'sent' && !other.own && this.changedSince(other));
   }
 
   get form(): MessageForm {
@@ -850,13 +1003,22 @@ export class ReviewSession {
     await deliver(message);
 
     const sent = new Set<Thread>();
-    const before = new Map(leaving.map((thread) => [thread, { state: thread.state, origin: thread.origin }]));
-    for (const { thread, anchor } of outgoing) {
+    const before = new Map(leaving.map((thread) => [thread, { state: thread.state, origin: thread.origin, number: thread.number, earlier: thread.earlier }]));
+    // The numbers are those of the last message; an older one would name another comment.
+    const numbers = new Map(this.#state.threads.filter((thread) => !before.has(thread)).map((thread) => [thread, thread.number]));
+    for (const thread of numbers.keys()) delete thread.number;
+    const passed = new Map<string, Seen>();
+    for (const [index, { thread, anchor, block, earlier = [] }] of outgoing.entries()) {
       // Edited while the message was being delivered: that version did not leave.
       if (textOf(thread) !== written.get(thread)) continue;
       thread.state = 'sent';
       thread.origin = anchor;
+      thread.number = index + 1;
+      if (earlier.length > 0) thread.earlier = earlier;
       sent.add(thread);
+      // The comment is now the last thing decided about the block.
+      const seen = block && this.findBlock(block.id) ? this.#dropSeen(block) : undefined;
+      if (seen) passed.set(block!.id, seen);
     }
     // History lasts one round, except for what would leave without ever coming back to be reviewed.
     const { unsettled } = this;
@@ -874,17 +1036,25 @@ export class ReviewSession {
       else delete this.#state.lastSent;
       if (cleared && this.form.note === '') this.#state.form = { ...this.form, note: form.note };
       this.#state.threads.push(...dropped);
+      for (const [thread, number] of numbers) if (number !== undefined) thread.number = number;
       this.#locateThreads();
       for (const thread of sent) {
         // Approved or dismissed since: that was decided later.
         if (!this.#state.threads.includes(thread) || thread.state !== 'sent') continue;
-        const { state, origin } = before.get(thread)!;
+        const { state, origin, number, earlier } = before.get(thread)!;
         if (state === 'draft' && this.#draftNextTo(thread)) {
           this.resend(thread.id);
           continue;
         }
         thread.state = state;
         thread.origin = origin;
+        if (number === undefined) delete thread.number;
+        else thread.number = number;
+        if (earlier) thread.earlier = earlier;
+        else delete thread.earlier;
+        const block = this.blockOf(thread);
+        const seen = block && passed.get(block.id);
+        if (seen && !this.#approved.has(block.id) && !this.#seen.has(block.id)) this.#addSeen(block, seen);
       }
       this.#changed();
     };

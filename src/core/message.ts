@@ -10,6 +10,8 @@ export interface OutgoingComment {
   own: boolean;
   /** The block as it is now, or as it was when last seen. */
   anchor: Anchor;
+  /** What was asked about this code before, which is not repeated in the comment. */
+  earlier?: readonly string[];
   /** What is known about its code, when there is no block. */
   where?: Whereabouts | null;
 }
@@ -44,6 +46,8 @@ export type MessagePart =
   /** `proposal`: stands for the proposed code, when that is to delete everything. */
   | { readonly kind: 'text'; readonly text: string; readonly proposal?: true }
   | { readonly kind: 'comment'; readonly text: string }
+  /** Earlier requests about the same code; whether they were met is for the comment to say. */
+  | { readonly kind: 'earlier'; readonly items: readonly string[] }
   | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly role: CodeRole }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] }
   | { readonly kind: 'closing'; readonly text: string };
@@ -63,6 +67,8 @@ function markdown(part: MessagePart): string {
     }
     case 'text': return part.text;
     case 'comment': return `**Comment:** ${part.text}`;
+    case 'earlier': return part.items.length === 1 ? `**I asked before:** ${part.items[0]}`
+      : `**I asked before:**\n${part.items.map((text) => `- ${text.replaceAll('\n', '\n  ')}`).join('\n')}`;
     case 'code': {
       const language = part.role === 'outside' ? 'diff' : (/\.ipynb$/i.test(part.path) ? '' : /\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
       return `**${part.title}:**\n${fenced(part.code, language)}`;
@@ -78,10 +84,13 @@ function readable(anchor: Anchor, thread: Thread): Anchor {
   return { ...anchor, code: cellSource(anchor.code) ?? anchor.code, removed: cellSource(anchor.removed) ?? anchor.removed };
 }
 
-function entry({ thread, block, own, anchor: exact, where }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+function entry({ thread, block, own, anchor: exact, where, earlier = [] }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
   const anchor = readable(exact, thread);
   const { path } = anchor;
-  const comment: MessagePart[] = thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() }];
+  const comment: MessagePart[] = [
+    ...(earlier.length > 0 ? [{ kind: 'earlier', items: earlier } as const] : []),
+    ...(thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() } as const]),
+  ];
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 

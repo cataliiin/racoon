@@ -14,13 +14,14 @@ import { allBlocks, type Anchor, type Block, currentCode, type DiffLine, type Fi
 import { isOnePiece } from '../core/onePiece.ts';
 import { areInPlace } from '../core/placeBlocks.ts';
 import { compareLines } from '../core/proposal.ts';
+import { linesSince } from '../core/since.ts';
 import { markChangedWords, type Range } from '../core/wordDiff.ts';
 import { readBlob, readOldFile } from '../git/snapshot.ts';
 import type { CodeView } from '../shared/codeView.ts';
 import type {
   Around, BlockView, FileView, FilterView, LineView, PanelState, PartView, MediaData, RecapState, Span, ThreadView,
 } from '../shared/protocol.ts';
-import type { RevertedBlock, ReviewSession } from './session.ts';
+import type { News, RevertedBlock, ReviewSession } from './session.ts';
 
 const CHANGE = { added: 'new code', modified: 'modified', removed: 'deleted code' } as const;
 
@@ -212,6 +213,28 @@ function readableCode(origin: Anchor): readonly string[] {
   return (isCell(origin) && cellSource(code)) || code;
 }
 
+/** Why a block is back in the review; empty when it is not. */
+export function newsText(news: News | null): string {
+  return news === null ? '' : news.after === 'comment' ? 'changed after your comment' : 'changed after Ok';
+}
+
+/** The way it starts a line of its own. */
+export function sentence(text: string): string {
+  return text && `${text[0]!.toUpperCase()}${text.slice(1)}`;
+}
+
+/** The same for all that is decided together: an answer to a comment counts more than the rest. */
+export function newsAbout(session: ReviewSession, blocks: readonly Block[]): string {
+  const found = blocks.map((block) => session.newsOf(block)).filter((news) => news !== null);
+  return newsText(found.find(({ after }) => after === 'comment') ?? found[0] ?? null);
+}
+
+/** The open requests of the last messages, in a few words; null when there are none. */
+export function requestsText(session: ReviewSession): string | null {
+  const { changed, total } = session.requests;
+  return total === 0 ? null : `${changed} of ${plural(total, 'open request')} changed`;
+}
+
 function threadView(session: ReviewSession, thread: Thread): ThreadView {
   const { origin } = thread;
   const where = session.whereabouts(thread);
@@ -225,6 +248,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     outsideFits: session.outsideOf(thread.id).length === (thread.outside?.length ?? 0),
     own: thread.own ?? false,
     changed: session.changedSince(thread),
+    number: thread.state === 'sent' ? thread.number ?? null : null,
     oldCode: withoutCarriageReturns(readableCode(origin)),
     // Lines of an earlier version would only mislead.
     place: where ? (origin.label ?? '') : [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
@@ -238,7 +262,7 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
   const cell = cellChange(block);
   const lines = cell?.lines ?? block.lines;
   return {
-    id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
+    id, news: null, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: lines.filter((line) => line.kind === 'added').length,
     removed: lines.filter((line) => line.kind === 'removed').length,
     lines: linesOf(lines, null, null), preview: null, cell, code: '', oldCode: null, firstLine: 0, version: '',
@@ -326,7 +350,9 @@ async function fileView(
 ): Promise<FileView> {
   const { before, after } = await highlighter.colors(session, file);
   // Only wider blocks need more than what they already have.
-  const old = context > CONTEXT_LINES ? await readBlob(session.repository.root, file.oldBlob) : null;
+  const news = new Map(file.blocks.map((block) => [block.id, session.newsOf(block)]));
+  const compared = [...news.values()].some((item) => item?.from && !item.from.inNewFile);
+  const old = context > CONTEXT_LINES || compared ? await readBlob(session.repository.root, file.oldBlob) : null;
   const oldLines = old ? old.split('\n') : [];
   const documents = isMarkdown(file.path) ? await highlighter.documents(session, file) : null;
   const tables = isTable(file.path) ? await highlighter.tables(session, file) : null;
@@ -334,6 +360,15 @@ async function fileView(
     if (documents) return documentChange(documents.before ?? [], documents.after ?? [], lines);
     if (!tables || tables.before === 'damaged' || tables.after === 'damaged') return null;
     return tableChange(tables.before, tables.after, lines);
+  };
+  const newsView = (block: Block): BlockView['news'] => {
+    const item = news.get(block.id);
+    if (!item) return null;
+    const since = item.from && block.lines.length <= MAX_LINES ? linesSince(item.from, block, file, oldLines) : null;
+    if (!since) return { text: sentence(newsText(item)), lines: null };
+    const lines = linesOf(since.lines, highlightLines(file.path, withoutCarriageReturns(since.before)), after);
+    // The numbers of a version that is gone would only mislead.
+    return { text: sentence(newsText(item)), lines: shorten(lines.map((line) => ({ ...line, oldNo: null })), Math.max(context, CONTEXT_LINES)) };
   };
   let room = MAX_LINES;
   const shownLines = (block: Block): Pick<BlockView, 'lines' | 'preview'> => {
@@ -370,6 +405,7 @@ async function fileView(
     const cell = cellChange(block);
     return {
     id: block.id,
+    news: newsView(block),
     title: titleOf(block),
     place: block.label ? placeOf(block) : '',
     change: changeOf(block),
@@ -542,6 +578,7 @@ export async function panelState(
     hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
     hasNext: fileNextTo(session, shown, 1, withOk) !== null,
     withOk,
+    hasAnswers: session.nextAnswer() !== undefined,
     view: codeView,
     preview,
     file: view,

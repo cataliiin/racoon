@@ -172,7 +172,7 @@ kbd {
 .file-part > .diff:focus-visible, .file-part > .prose:focus-visible { outline: none; }
 .file-part:has(> .prose) { width: 100%; }
 /* Every line is new. */
-.piece.new .sign { display: none; }
+.piece.new .diff:not(.news-lines) .sign { display: none; }
 .file-part:has(> .split) { width: 100%; }
 /* Only the section the shortcuts are about has a bar: here every line is new anyway. */
 .file-part { position: relative; }
@@ -408,6 +408,8 @@ pre {
 .history, .composer, .warning, .actions { border-top: 1px solid var(--line); }
 main > .history { margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); }
 .history-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.news { padding: 7px 12px; border-top: 1px solid var(--line); }
+.file-part > .news { border-block: 1px solid var(--line); font-family: var(--vscode-font-family); }
 .comment { white-space: pre-wrap; overflow-wrap: anywhere; }
 details { margin-top: 6px; }
 summary { cursor: pointer; color: var(--quiet); }
