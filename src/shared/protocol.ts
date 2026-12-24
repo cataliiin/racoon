@@ -81,6 +81,11 @@ export interface PanelState {
   readonly drafts: number;
   readonly fileIndex: number;
   readonly fileCount: number;
+  /** There is a file to go to, before or after this one. */
+  readonly hasPrevious: boolean;
+  readonly hasNext: boolean;
+  /** Previous and next stop at what is OK too. */
+  readonly withOk: boolean;
   readonly file: FileView | null;
 }
 
@@ -130,7 +135,8 @@ export interface RecapItem {
   readonly place: string;
   readonly blockId: string | null;
   readonly comment: string;
-  readonly code: readonly LineView[] | null;
+  /** The user proposes code, or to delete it. */
+  readonly hasCode: boolean;
   readonly outside: number;
   readonly own: boolean;
   readonly changed: boolean;
@@ -140,7 +146,8 @@ export interface RecapItem {
 
 export type PartView =
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
-  | { readonly kind: 'text' | 'comment' | 'closing'; readonly text: string }
+  | { readonly kind: 'text'; readonly text: string; readonly proposal?: true }
+  | { readonly kind: 'comment' | 'closing'; readonly text: string }
   | { readonly kind: 'code'; readonly title: string; readonly role: 'current' | 'deleted' | 'proposed' | 'outside'; readonly lines: readonly LineView[] }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] };
 
@@ -159,6 +166,8 @@ export interface RecapState {
   readonly message: string;
   /** The same message, to be shown formatted. */
   readonly parts: readonly PartView[];
+  /** The same for the drafts that are not in this message. */
+  readonly later: readonly PartView[];
   readonly last: {
     readonly at: number;
     readonly count: number;
@@ -174,7 +183,7 @@ export type ToRecap =
 
 export type FromRecap =
   | FocusMessage
-  | { readonly type: 'ready' | 'copy' | 'send' | 'openText' | 'copyLast' | 'takeBack' | 'review' }
+  | { readonly type: 'ready' | 'copy' | 'send' | 'openText' | 'copyLast' | 'takeBack' | 'review' | 'discardAll' }
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'hold'; readonly threadId: string; readonly held: boolean }
   | { readonly type: 'discard' | 'acknowledge' | 'resend' | 'open' | 'editCode'; readonly threadId: string }

@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
-import { colorsOf, Highlighter, listedPaths, panelState } from '../session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, panelState } from '../session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
 import type { Shortcuts } from './shortcuts.ts';
+import { noMore, stopsAtOk } from './editorReview.ts';
 
 export interface PanelActions {
   /** The block being read, also when the page is shown again. */
@@ -102,7 +103,10 @@ export class ReviewPanel {
     const session = this.#session();
     if (!this.#panel || !this.#ready || !session) return;
     const version = ++this.#version;
-    const state = await panelState(session, this.#highlighter, this.#path);
+    // Written by hand, the setting can hold anything.
+    const asked = Number(vscode.workspace.getConfiguration('racoon').get('contextLines'));
+    const context = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), 50) : undefined;
+    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk());
     // A newer update has started in the meantime.
     if (version !== this.#version || !this.#panel) return;
     this.#path = state.file?.path ?? this.#path;
@@ -202,10 +206,8 @@ export class ReviewPanel {
   }
 
   async #step(session: ReviewSession, by: 1 | -1): Promise<void> {
-    const paths = listedPaths(session);
-    const target = paths[paths.indexOf(this.#path ?? '') + by];
-    if (target === undefined) return;
-    const blocks = session.findFile(target)?.blocks ?? [];
-    await this.open(target, (by === 1 ? blocks[0] : blocks.at(-1))?.id);
+    const next = fileNextTo(session, this.#path, by, stopsAtOk());
+    if (next) await this.open(next.path, next.blockId);
+    else void vscode.window.setStatusBarMessage(noMore('block', by), 3000);
   }
 }

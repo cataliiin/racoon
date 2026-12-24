@@ -26,7 +26,7 @@ interface Entry {
 }
 
 const STATUS: Record<Status, string> = {
-  needs_review: 'To review', draft: 'To send', sent: 'Sent', ok: 'OK',
+  needs_review: 'To review', draft: 'To send', sent: 'Sent', ok: 'Ok',
 };
 
 const REVERTS: Record<BlockView['change'], string> = {
@@ -298,7 +298,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
           key: `done:${block.id}`, shortcut: hints.done, title: 'Keeps your version for the agent and closes the editor',
         }),
         button('Write to file', () => writeCode(block, entry), {
-          key: `apply:${block.id}`, shortcut: hints.write, title: 'Writes your version to the file now, without the agent, and marks the block OK',
+          key: `apply:${block.id}`, shortcut: hints.write, title: 'Writes your version to the file now, without the agent, and marks the block Ok',
         }),
         button('Cancel', () => cancelCode(block, entry), {
           key: `cancel:${block.id}`, shortcut: hints.cancel, title: 'Goes back to what was here before you started writing',
@@ -538,8 +538,8 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       'div',
       { class: 'row actions' },
       block.status === 'ok'
-        ? button(block.edited ? 'Undo' : 'Undo OK', () => undoBlock(block), { key: `withdraw:${block.id}`, shortcut: hints.undo })
-        : button('OK', () => post({ type: 'approve', blockId: block.id }), {
+        ? button(block.edited ? 'Undo' : 'Undo Ok', () => undoBlock(block), { key: `withdraw:${block.id}`, shortcut: hints.undo })
+        : button('Ok', () => post({ type: 'approve', blockId: block.id }), {
             key: `ok:${block.id}`, shortcut: hints.ok, class: 'primary', title: 'I read it and it is fine; go to the next one',
           }),
       block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: hints.comment }),
@@ -575,7 +575,8 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
   const slash = file ? file.path.lastIndexOf('/') + 1 : 0;
   const bar = h('div', { class: 'bar' });
   bar.style.width = `${current.total > 0 ? (100 * current.done) / current.total : 0}%`;
-  const count = `${current.done} of ${current.total} OK`;
+  const count = `${current.done} of ${current.total} Ok`;
+  const toReview = current.withOk ? '' : ' to review';
   return h(
     'header',
     {},
@@ -583,10 +584,10 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       'div',
       { class: 'row' },
       button('‹', () => post({ type: 'previousFile' }), {
-        key: 'previous', class: 'icon', title: withKey('Previous file', hints.previousFile), disabled: current.fileIndex <= 0,
+        key: 'previous', class: 'icon', title: withKey(`Previous file${toReview}`, hints.previousFile), disabled: !current.hasPrevious,
       }),
       button('›', () => post({ type: 'nextFile' }), {
-        key: 'next', class: 'icon', title: withKey('Next file', hints.nextFile), disabled: current.fileIndex >= current.fileCount - 1,
+        key: 'next', class: 'icon', title: withKey(`Next file${toReview}`, hints.nextFile), disabled: !current.hasNext,
       }),
       file && h(
         'h1', { title: file.path },
@@ -604,7 +605,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
     current.total > 0 && h(
       'div',
       { class: 'progress', attributes: {
-        role: 'progressbar', 'aria-label': 'Blocks that are OK', 'aria-valuetext': count,
+        role: 'progressbar', 'aria-label': 'Blocks that are Ok', 'aria-valuetext': count,
         'aria-valuemin': '0', 'aria-valuemax': String(current.total), 'aria-valuenow': String(current.done),
       } },
       bar,
@@ -617,7 +618,7 @@ function footer(current: PanelState): HTMLElement {
   return h(
     'footer',
     { class: 'row' },
-    h('span', { class: 'count' }, `${current.done} of ${current.total} OK`),
+    h('span', { class: 'count' }, `${current.done} of ${current.total} Ok`),
     h('span', { class: 'quiet keys' },
       hints.previous && h('kbd', {}, hints.previous), hints.next && h('kbd', {}, hints.next),
       (hints.previous || hints.next) && ' previous and next block'),
@@ -653,7 +654,7 @@ function body(current: PanelState): HTMLElement {
     return main;
   }
   if (current.total > 0 && current.done === current.total) {
-    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is OK.'));
+    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is Ok.'));
   }
   const about = fileCard(file);
   if (about) main.append(about);
@@ -711,7 +712,9 @@ function goTo(id: string): void {
 
 function step(by: 1 | -1): void {
   const blocks = state?.file?.blocks ?? [];
-  const target = blocks[blocks.findIndex((block) => block.id === activeId) + by];
+  const index = blocks.findIndex((block) => block.id === activeId);
+  const others = by === 1 ? blocks.slice(index + 1) : blocks.slice(0, Math.max(index, 0)).reverse();
+  const target = others.find((block) => state?.withOk || block.status !== 'ok');
   if (target) goTo(target.id);
   else post({ type: by === 1 ? 'nextFile' : 'previousFile' });
 }

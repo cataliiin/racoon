@@ -14,7 +14,9 @@ import {
 import {
   countCommits, headCommit, isAncestor, objectExists, type Repository,
 } from '../git/history.ts';
+import { matchIgnored } from '../git/ignore.ts';
 import { readOldFile, readSnapshot } from '../git/snapshot.ts';
+import type { IgnoreRules } from './ignoreRules.ts';
 import type { OwnBlock, Reverted, ReviewState, Scope, SentMessage, Store } from './store.ts';
 
 export interface DraftInput {
@@ -64,12 +66,21 @@ export type UndoResult = 'restored' | 'partly' | 'changed';
 
 export class ReviewSession {
   readonly repository: Repository;
+  /** What there is to review. */
   snapshot: Snapshot = { base: '', files: [] };
+  /** Changed files that the user's rules leave out of the review. */
+  ignored: readonly FileChange[] = [];
+  readonly rules: IgnoreRules | null;
   scopeLabel = 'Uncommitted changes';
   /** Why the list could not be refreshed. The last good list stays visible. */
   error: string | null = null;
   loaded = false;
 
+  /** The ignored files too: what is decided about them has to be there if they come back. */
+  #everything: Snapshot = { base: '', files: [] };
+  /** Files that match the rules, commented ones included. */
+  #matched: ReadonlySet<string> = new Set();
+  #matchedFor = '';
   readonly #store: Store;
   readonly #state: ReviewState;
   readonly #listeners = new Set<() => void>();
@@ -83,10 +94,11 @@ export class ReviewSession {
   #running: Promise<void> | null = null;
   #queued: Promise<void> | null = null;
 
-  constructor(repository: Repository, state: ReviewState, store: Store) {
+  constructor(repository: Repository, state: ReviewState, store: Store, rules: IgnoreRules | null = null) {
     this.repository = repository;
     this.#state = state;
     this.#store = store;
+    this.rules = rules;
   }
 
   onChange(listener: () => void): () => void {
@@ -147,6 +159,7 @@ export class ReviewSession {
       }
       const snapshot = await readSnapshot(this.repository, base);
       const scopeLabel = await this.#describeScope(scope, head);
+      await this.#match(snapshot);
       // The scope may have been switched while Git was working.
       if (scope !== this.#state.scope) return this.#refresh();
 
@@ -156,7 +169,8 @@ export class ReviewSession {
       if (previous.some((block) => !ids.has(block.id))) {
         this.#recent = new Map(previous.map((block) => [block.id, block]));
       }
-      this.snapshot = snapshot;
+      this.#everything = snapshot;
+      this.#leaveOutIgnored();
       this.scopeLabel = scopeLabel;
       this.#approved = approved;
       this.#state.approvals = approvals;
@@ -191,15 +205,41 @@ export class ReviewSession {
     for (const thread of this.#state.threads) {
       if (thread.track.kind === 'file') {
         const { path } = thread.track;
-        const file = this.findFile(path) ?? this.snapshot.files.find((other) => other.oldPath === path);
+        const { files } = this.#everything;
+        const file = files.find((other) => other.path === path) ?? files.find((other) => other.oldPath === path);
         if (file) thread.track = fileAnchor(file);
         continue;
       }
-      const block = locate(thread.track, this.snapshot);
+      const block = locate(thread.track, this.#everything);
       if (!block) continue;
       this.#places.set(thread.id, block.id);
       thread.track = anchorOf(block);
     }
+    this.#leaveOutIgnored();
+  }
+
+  async #match(snapshot: Snapshot): Promise<void> {
+    const rules = (await this.rules?.read()) ?? '';
+    const paths = snapshot.files.map((file) => file.path);
+    // Most refreshes find the same files, and this takes another run of Git.
+    const key = JSON.stringify([rules, paths]);
+    if (key === this.#matchedFor) return;
+    this.#matched = new Set((await matchIgnored(rules, paths)).keys());
+    this.#matchedFor = key;
+  }
+
+  /** A file with comments stays in the review whatever the rules say, or they would get lost. */
+  #leaveOutIgnored(): void {
+    const { base, files } = this.#everything;
+    const commented = new Set(this.#state.threads.map((thread) => thread.track.path));
+    const isIgnored = (file: FileChange) => this.#matched.has(file.path) && !commented.has(file.path);
+    this.ignored = files.filter(isIgnored);
+    this.snapshot = this.ignored.length === 0 ? this.#everything : { base, files: files.filter((file) => !isIgnored(file)) };
+  }
+
+  /** The rules cover the file, but it has comments. */
+  isKeptForComments(path: string): boolean {
+    return this.#matched.has(path) && this.findFile(path) !== undefined;
   }
 
   // --- Looking things up ---
@@ -489,6 +529,14 @@ export class ReviewSession {
     return thread;
   }
 
+  /** Deletes all drafts, the ones kept for later too, and returns them for `restoreDraft`. */
+  discardAll(): Thread[] {
+    const { drafts } = this;
+    this.#state.threads = this.#state.threads.filter((thread) => !drafts.includes(thread));
+    this.#changed();
+    return drafts;
+  }
+
   /** Brings a deleted draft back, unless another one has been started in its place. */
   restoreDraft(thread: Thread): boolean {
     if (this.#thread(thread.id)) return false;
@@ -603,6 +651,12 @@ export class ReviewSession {
 
   preview(): string {
     return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack);
+  }
+
+  /** The drafts kept for another message, written as they would be in it. */
+  laterParts(): MessagePart[] {
+    const held = this.drafts.filter((thread) => thread.held);
+    return messageParts(this.#outgoing(held), this.snapshot, new Set(), { note: '', code: true, verified: false, reply: false });
   }
 
   /** What `preview` says, before it becomes text. */
@@ -921,7 +975,7 @@ export class ReviewSession {
 
   /** The reverted blocks that can still be brought back. */
   async #findReverted(): Promise<RevertedBlock[]> {
-    const items = (this.#state.reverted ?? []).filter(({ base }) => base === this.snapshot.base);
+    const items = (this.#state.reverted ?? []).filter(({ base }) => base === this.#everything.base);
     const files = new Map<string, Promise<Buffer | null>>();
     const found: RevertedBlock[] = [];
     for (const { id, block, kind, swap, file, own } of items) {

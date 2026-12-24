@@ -24,13 +24,21 @@ export class EditorComments {
   readonly #controller = vscode.comments.createCommentController('racoon', 'Racoon');
   readonly #shown = new Map<string, Shown>();
   #blocks = '';
+  /** Files where VS Code knows which lines can be commented on. */
+  readonly #answered = new Set<string>();
   /** A block that is OK and may still be commented on: the user has just written it. */
   #invited: string | null = null;
   #rangesAsked: (() => void) | null = null;
 
+  #marks = 0;
+
   constructor(session: () => ReviewSession | null, editors: EditorReview) {
     this.#session = session;
     this.#editors = editors;
+    editors.onMarksChange(() => {
+      this.#marks += 1;
+      this.update();
+    });
     this.#controller.options = {
       prompt: 'Comment for the agent',
       placeHolder: 'What should the agent change?',
@@ -47,14 +55,16 @@ export class EditorComments {
     const session = this.#session();
     if (!session) return;
     const open = (block: Block) => session.status(block) !== 'ok' || block.id === this.#invited;
-    const blocks = session.snapshot.files.map((file) => file.blocks.map((block) => `${block.id}${open(block)}`).join()).join(';');
+    const blocks = session.snapshot.files.map((file) => file.blocks.map((block) => `${block.id}${open(block)}`).join()).join(';') + this.#marks;
     if (blocks !== this.#blocks) {
       this.#blocks = blocks;
+      this.#answered.clear();
       // A new provider makes VS Code ask for the ranges again.
       this.#controller.commentingRangeProvider = {
         provideCommentingRanges: (document) => {
-          const file = this.#editors.fileOf(document.uri);
+          const file = this.#editors.isMarked(document.uri) ? this.#editors.fileOf(document.uri) : undefined;
           if (!file) return null;
+          this.#answered.add(document.uri.toString());
           this.#rangesAsked?.();
           const ranges = this.#editors.placed(document).filter(({ block }) => open(block)).map(({ block }) => this.#editors.rangeOf(block)!);
           return { enableFileComments: file.blocks.length === 0 || file.blocks.some(open), ranges };
@@ -64,7 +74,7 @@ export class EditorComments {
 
     const current = new Set<string>();
     for (const thread of [...session.fileThreads(), ...session.looseThreads(), ...this.#onBlocks(session)]) {
-      if (!fitsEditor(session.findFile(thread.track.path))) continue;
+      if (!fitsEditor(session.findFile(thread.track.path)) || !this.#editors.isMarked(this.#editors.uriOf(thread.track.path))) continue;
       current.add(thread.id);
       this.#draw(session, thread);
     }
@@ -184,6 +194,7 @@ export class EditorComments {
       return;
     }
     if (this.#session()?.status(block) === 'ok') await this.#invite(block);
+    else await this.#ready(block.path);
     const range = this.#editors.rangeOf(block);
     if (range) await this.#startNew({ range });
   }
@@ -191,13 +202,18 @@ export class EditorComments {
   /** VS Code opens a comment only where it knows that comments are allowed. */
   async #invite(block: Block): Promise<void> {
     if (this.#invited === block.id) return;
-    const asked = new Promise<void>((resolve) => {
+    this.#invited = block.id;
+    this.update();
+    await this.#ready(block.path);
+  }
+
+  /** Waits until VS Code has asked where the file can be commented on. */
+  async #ready(file: string): Promise<void> {
+    if (this.#answered.has(this.#editors.uriOf(file).toString())) return;
+    await new Promise<void>((resolve) => {
       this.#rangesAsked = resolve;
       setTimeout(resolve, 1000);
     });
-    this.#invited = block.id;
-    this.update();
-    await asked;
     this.#rangesAsked = null;
     // The answer still has to reach the editor.
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -205,8 +221,12 @@ export class EditorComments {
 
   async writeOnFile(file: string): Promise<void> {
     const draft = this.#session()?.fileThreads(file).find((thread) => thread.state === 'draft');
-    if (draft) this.edit(draft);
-    else await this.#startNew({ fileComment: true });
+    if (draft) {
+      this.edit(draft);
+      return;
+    }
+    await this.#ready(file);
+    await this.#startNew({ fileComment: true });
   }
 
   async #startNew(where: { range: vscode.Range } | { fileComment: true }): Promise<void> {

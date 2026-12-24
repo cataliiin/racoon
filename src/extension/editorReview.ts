@@ -15,7 +15,7 @@ export const STATUS: Record<BlockStatus, { text: string; icon: string; color: st
   needs_review: { text: 'To review', icon: 'circle-filled', color: 'charts.yellow' },
   draft: { text: 'To send', icon: 'edit', color: 'charts.blue' },
   sent: { text: 'Sent', icon: 'comment', color: 'charts.purple' },
-  ok: { text: 'OK', icon: 'pass', color: 'charts.green' },
+  ok: { text: 'Ok', icon: 'pass', color: 'charts.green' },
 };
 
 /** The user's own version of a block, while it is being written. */
@@ -31,6 +31,20 @@ export function fitsEditor(file: FileChange | undefined): boolean {
   return file !== undefined && file.readable && file.status !== 'deleted';
 }
 
+/** The user wants Next and Previous to stop at blocks that are OK too. */
+export function stopsAtOk(): boolean {
+  return vscode.workspace.getConfiguration('racoon').get('navigateOkBlocks') === true;
+}
+
+function isStop(session: ReviewSession, block: Block): boolean {
+  return stopsAtOk() || session.status(block) !== 'ok';
+}
+
+export function noMore(what: 'block' | 'file', by: 1 | -1): string {
+  if (stopsAtOk()) return `This is the ${by === 1 ? 'last' : 'first'} ${what}.`;
+  return `No ${what} to review ${by === 1 ? 'after' : 'before'} this one.`;
+}
+
 /** Shows the review inside normal editors: highlights, actions and old code. */
 export class EditorReview {
   readonly #session: () => ReviewSession | null;
@@ -44,6 +58,14 @@ export class EditorReview {
   readonly #bar: Record<'previous' | 'position' | 'next' | 'send', vscode.StatusBarItem>;
   /** The block being rewritten, which has its own look and actions. */
   #writing: Writing | null = null;
+  /** Blocks are shown in every changed file, not only in those opened from Racoon. */
+  #everywhere = true;
+  /** Files opened from Racoon, as long as they have a tab. */
+  readonly #opened = new Set<string>();
+  readonly #opening = new Set<string>();
+  readonly #marksChanged = new vscode.EventEmitter<void>();
+  /** Fires when the blocks of a file start or stop being shown. */
+  readonly onMarksChange = this.#marksChanged.event;
   #places = new WeakMap<vscode.TextDocument, { version: number; snapshot: Snapshot; placed: PlacedBlock[] }>();
 
   constructor(
@@ -94,7 +116,20 @@ export class EditorReview {
       this.#bar.next.tooltip = shortcuts.tip('Next block', 'next');
     };
     showKeys();
+    const readSetting = () => {
+      this.#everywhere = vscode.workspace.getConfiguration('racoon').get('blocksInEditors') !== 'fromRacoon';
+    };
+    readSetting();
     this.#disposables = [
+      this.#marksChanged,
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (!event.affectsConfiguration('racoon.blocksInEditors')) return;
+        readSetting();
+        this.#marked();
+      }),
+      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+        if (closed.length > 0 && this.#opened.size > 0) this.#forgetClosed();
+      }),
       shortcuts.onChange(showKeys),
       ...Object.values(this.#bar),
       vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
@@ -147,6 +182,56 @@ export class EditorReview {
     return session.snapshot.files.find((file) => file.path.toLowerCase() === name.toLowerCase());
   }
 
+  // --- Where blocks are shown ---
+
+  /** False in files the user opened to work in, when they do not want to see blocks there. */
+  isMarked(uri: vscode.Uri): boolean {
+    return this.#everywhere || this.#opened.has(uri.toString()) ||
+      this.#writing?.document.uri.toString() === uri.toString();
+  }
+
+  /** The file, when its blocks are shown. */
+  #markedFile(uri: vscode.Uri): FileChange | undefined {
+    return this.isMarked(uri) ? this.fileOf(uri) : undefined;
+  }
+
+  /** Shows the blocks of a file that is about to be opened from Racoon. */
+  mark(uri: vscode.Uri): void {
+    const known = this.isMarked(uri);
+    this.#opened.add(uri.toString());
+    if (!known) this.#marked();
+  }
+
+  #marked(): void {
+    this.update();
+    this.#marksChanged.fire();
+  }
+
+  #forgetClosed(): void {
+    const open = new Set(vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).map(({ input }) =>
+      input instanceof vscode.TabInputText ? input.uri.toString()
+      : input instanceof vscode.TabInputTextDiff ? input.modified.toString() : ''));
+    let changed = false;
+    // A file being opened right now may not have its tab yet, but it is not among the closed ones.
+    for (const uri of this.#opened) if (!open.has(uri) && !this.#opening.has(uri)) changed = this.#opened.delete(uri) || changed;
+    if (changed && !this.#everywhere) this.#marked();
+  }
+
+  /** Hides the blocks when they are in sight, and shows them everywhere otherwise. True when shown. */
+  async toggleMarks(): Promise<boolean> {
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const show = !(uri && this.fileOf(uri) ? this.isMarked(uri) : this.#everywhere);
+    if (!show) this.#opened.clear();
+    if (show === this.#everywhere) this.#marked();
+    else {
+      const settings = vscode.workspace.getConfiguration('racoon');
+      const inWorkspace = settings.inspect('blocksInEditors')?.workspaceValue !== undefined;
+      await settings.update('blocksInEditors', show ? 'always' : 'fromRacoon',
+        inWorkspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+    }
+    return show;
+  }
+
   /** The blocks as they are in the document now, unsaved edits included. */
   placed(document: vscode.TextDocument): PlacedBlock[] {
     const file = this.fileOf(document.uri);
@@ -188,20 +273,32 @@ export class EditorReview {
   target(argument: unknown): Block | undefined {
     if (typeof argument === 'string') return this.#session()?.findBlock(argument);
     const editor = vscode.window.activeTextEditor;
-    return editor && this.blockAt(editor.document, editor.selection.active.line);
+    return editor && this.isMarked(editor.document.uri) ? this.blockAt(editor.document, editor.selection.active.line) : undefined;
   }
 
   /** The block whose old code was put back at the cursor. */
   revertedHere(): RevertedBlock | undefined {
     const editor = vscode.window.activeTextEditor;
     const name = editor && this.#nameOf(editor.document.uri);
-    if (!editor || name === undefined || editor.document.isDirty) return undefined;
+    if (!editor || name === undefined || editor.document.isDirty || !this.isMarked(editor.document.uri)) return undefined;
     const { line } = editor.selection.active;
     return this.#session()?.reverted(name)
       .find((item) => line >= item.line && line < item.line + Math.max(item.block.oldCount, 1));
   }
 
   // --- Moving around ---
+
+  /** Opens a file with its blocks shown. */
+  async show<T>(uri: vscode.Uri, open: () => Thenable<T>): Promise<T> {
+    const key = uri.toString();
+    this.#opening.add(key);
+    this.mark(uri);
+    try {
+      return await open();
+    } finally {
+      this.#opening.delete(key);
+    }
+  }
 
   async open(block: Block, viewColumn = vscode.ViewColumn.Active): Promise<vscode.TextEditor> {
     const uri = this.uriOf(block.path);
@@ -210,7 +307,8 @@ export class EditorReview {
     const editor =
       active?.document.uri.toString() === uri.toString()
         ? active
-        : await vscode.window.showTextDocument(uri, { viewColumn, preview: true });
+        : await this.show(uri, () => vscode.window.showTextDocument(uri, { viewColumn, preview: true }));
+    this.mark(uri);
     const range = this.rangeOf(block);
     if (!range) return editor;
     const change = Math.max(block.lines.filter((line) => line.kind !== 'removed').findIndex((line) => line.kind === 'added'), 0);
@@ -225,7 +323,7 @@ export class EditorReview {
     const editor = vscode.window.activeTextEditor;
     const target = editor && this.#fileNextTo(editor.document.uri, by)?.[0];
     if (target) await this.open(target);
-    else void vscode.window.setStatusBarMessage(by === 1 ? 'This is the last file.' : 'This is the first file.', 3000);
+    else void vscode.window.setStatusBarMessage(noMore('file', by), 3000);
   }
 
   #fileNextTo(uri: vscode.Uri, by: 1 | -1): Block[] | undefined {
@@ -234,9 +332,11 @@ export class EditorReview {
     const files = listedPaths(session)
       .map((name) => session.findFile(name))
       .filter((file) => file !== undefined)
-      .filter((file) => fitsEditor(file) && file.blocks.some((block) => block.kind === 'code'));
+      .filter((file) => fitsEditor(file));
     const index = files.findIndex((file) => file.path === this.fileOf(uri)?.path);
-    return files[index + by]?.blocks.filter((block) => block.kind === 'code');
+    const others = by === 1 ? files.slice(index + 1) : files.slice(0, Math.max(index, 0)).reverse();
+    return others.map((file) => file.blocks.filter((block) => block.kind === 'code' && isStop(session, block)))
+      .find((blocks) => blocks.length > 0);
   }
 
   /** Goes to the block before or after the cursor, continuing in the next file. */
@@ -247,10 +347,11 @@ export class EditorReview {
     const placed = this.placed(editor.document);
     // The arrows above a block are about that block, wherever the cursor is.
     const line = placed.find(({ block }) => block.id === from)?.start ?? editor.selection.active.line;
+    const stops = placed.filter(({ block }) => isStop(session, block));
     const next =
       by === 1
-        ? placed.find(({ start }) => start > line)
-        : placed.findLast(({ start, count }) => start + Math.max(count, 1) <= line);
+        ? stops.find(({ start }) => start > line)
+        : stops.findLast(({ start, count }) => start + Math.max(count, 1) <= line);
     if (next) {
       await this.open(next.block);
       return;
@@ -258,7 +359,21 @@ export class EditorReview {
     const blocks = this.#fileNextTo(editor.document.uri, by);
     const target = by === 1 ? blocks?.[0] : blocks?.at(-1);
     if (target) await this.open(target);
-    else void vscode.window.setStatusBarMessage(by === 1 ? 'This is the last block.' : 'This is the first block.', 3000);
+    else void vscode.window.setStatusBarMessage(noMore('block', by), 3000);
+  }
+
+  /** Shows what changed in a file that is not reviewed. */
+  async showChanges(file: FileChange): Promise<void> {
+    if (!file.readable && file.status !== 'deleted') {
+      await vscode.commands.executeCommand('vscode.open', this.uriOf(file.path));
+      return;
+    }
+    const old = vscode.Uri.from({ scheme: BASE_SCHEME, path: `/${file.oldPath ?? file.path}`, query: file.oldBlob });
+    // Without a blob to read, the text is empty.
+    const now = file.status === 'deleted' ? old.with({ query: '' }) : this.uriOf(file.path);
+    await vscode.commands.executeCommand(
+      'vscode.diff', old, now, `${path.posix.basename(file.path)} (Old ↔ Current)`, { preview: true },
+    );
   }
 
   /** The whole file next to its old version, at the given block. */
@@ -306,8 +421,8 @@ export class EditorReview {
 
   #updateContext(): void {
     const editor = vscode.window.activeTextEditor;
-    const inReview = editor !== undefined && this.fileOf(editor.document.uri) !== undefined;
-    const name = editor && this.#nameOf(editor.document.uri);
+    const inReview = editor !== undefined && this.#markedFile(editor.document.uri) !== undefined;
+    const name = editor && this.isMarked(editor.document.uri) ? this.#nameOf(editor.document.uri) : undefined;
     void vscode.commands.executeCommand('setContext', 'racoon.inReview', inReview);
     void vscode.commands.executeCommand('setContext', 'racoon.hasReverted',
       name !== undefined && (this.#session()?.reverted(name).length ?? 0) > 0);
@@ -318,7 +433,7 @@ export class EditorReview {
   #updateStatus(): void {
     const session = this.#session();
     const editor = vscode.window.activeTextEditor;
-    const file = editor && this.fileOf(editor.document.uri);
+    const file = editor && this.#markedFile(editor.document.uri);
     const { previous, position, next, send } = this.#bar;
     const here = file && this.blockAt(editor.document, editor.selection.active.line);
     // For the context menu: what is OK offers only to take the OK back.
@@ -344,7 +459,7 @@ export class EditorReview {
     position.text = `${place} · File ${files.indexOf(file.path) + 1}/${files.length}`;
     position.tooltip = [
       block && `${titleOf(block)}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
-      `${done} of ${total} OK in this file`,
+      `${done} of ${total} Ok in this file`,
       'Click to choose a block',
     ].filter(Boolean).join('\n');
     for (const item of [previous, position, next]) item.show();
@@ -360,7 +475,7 @@ export class EditorReview {
     const blocks: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const added: vscode.Range[] = [];
     const removed: vscode.DecorationOptions[] = [];
-    for (const item of this.placed(editor.document)) {
+    for (const item of this.isMarked(editor.document.uri) ? this.placed(editor.document) : []) {
       const { block, start, count } = item;
       if (this.isWriting(block)) continue;
       const status = session!.status(block);
@@ -401,7 +516,7 @@ export class EditorReview {
   #lenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const session = this.#session();
     const file = this.fileOf(document.uri);
-    if (!session) return [];
+    if (!session || !this.isMarked(document.uri)) return [];
     const lens = (range: vscode.Range, title: string, command = '', ...args: unknown[]) =>
       new vscode.CodeLens(range, { title, command, arguments: args });
     const lenses: vscode.CodeLens[] = [];
@@ -432,7 +547,7 @@ export class EditorReview {
       if (item.count > LONG && end < document.lineCount && !starts.has(end)) {
         // The top is out of sight by the time a long block has been read.
         const below = new vscode.Range(end, 0, end, 0);
-        lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'OK', 'racoon.block.ok', block.id)]));
+        lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'Ok', 'racoon.block.ok', block.id)]));
       }
       // What is done stays quiet: anything else starts with taking the OK back.
       if (status === 'ok') {
@@ -444,7 +559,7 @@ export class EditorReview {
       const proposed = drafts.some((thread) => thread.code !== undefined);
       // Short, and always in the same place: the row starts at the indentation of the code.
       lenses.push(
-        lens(start, 'OK', 'racoon.block.ok', block.id),
+        lens(start, 'Ok', 'racoon.block.ok', block.id),
         lens(start, commented ? 'Edit Comment' : 'Comment', 'racoon.block.comment', block.id),
         ...(file.editable ? [lens(start, proposed ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
         ...(session.canRevert(block)

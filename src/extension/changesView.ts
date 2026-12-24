@@ -3,13 +3,14 @@ import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../core/fileTree.ts';
 import type { Block, BlockStatus } from '../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../session/session.ts';
-import { changeOf, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
+import { changeOf, isOpen, listedPaths, placeOf, revertWords, titleOf } from '../session/viewModel.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
+export const IGNORED_VIEW_ID = 'racoon.ignored';
 
-/** What is still to do and what is done are listed apart. */
-export type Part = 'open' | 'ok';
+/** What is still to do, what is done and what the user's rules leave out are listed apart. */
+export type Part = 'open' | 'ok' | 'ignored';
 
 export type Layout = 'tree' | 'list';
 
@@ -28,7 +29,7 @@ const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }>
   needs_review: { text: 'to review', icon: 'diff-modified', color: 'charts.yellow' },
   draft: { text: 'to send', icon: 'edit', color: 'charts.blue' },
   sent: { text: 'sent', icon: 'comment', color: 'charts.purple' },
-  ok: { text: 'OK', icon: 'pass', color: 'charts.green' },
+  ok: { text: 'Ok', icon: 'pass', color: 'charts.green' },
 };
 
 /** A square means still to read, and tells the kind of change; a check means done. */
@@ -68,7 +69,7 @@ export class ChangesProvider {
   #session: ReviewSession | null = null;
   #layout: Layout;
   readonly #lists: Record<Part, List> = {
-    open: { paths: new Set(), roots: [] }, ok: { paths: new Set(), roots: [] },
+    open: { paths: new Set(), roots: [] }, ok: { paths: new Set(), roots: [] }, ignored: { paths: new Set(), roots: [] },
   };
   readonly #parents = new Map<string, Node>();
 
@@ -94,8 +95,10 @@ export class ChangesProvider {
   show(session: ReviewSession | null): void {
     this.#session = session;
     this.#parents.clear();
-    for (const part of ['open', 'ok'] as const) {
-      const paths = session ? listedPaths(session).filter((file) => this.#isListed(session, part, file)) : [];
+    for (const part of ['open', 'ok', 'ignored'] as const) {
+      const paths = !session ? []
+        : part === 'ignored' ? session.ignored.map((file) => file.path)
+        : listedPaths(session).filter((file) => this.#isListed(session, part, file));
       this.#lists[part] = {
         paths: new Set(paths),
         roots: this.#nodes(part, this.#layout === 'tree' ? fileTree(paths) : paths),
@@ -105,13 +108,9 @@ export class ChangesProvider {
   }
 
   #isListed(session: ReviewSession, part: Part, file: string): boolean {
+    if (part === 'open') return isOpen(session, file);
     const blocks = session.findFile(file)?.blocks ?? [];
-    const reverted = session.reverted(file).length > 0;
-    if (blocks.some((block) => this.#holds(session, part, block))) return true;
-    if (part === 'ok') return reverted;
-    // Without a block to read there may still be a comment to send or to look at.
-    return (blocks.length === 0 && !reverted) || session.looseThreads(file).length > 0 ||
-      session.fileThreads(file).some((thread) => thread.state === 'draft');
+    return blocks.some((block) => this.#holds(session, part, block)) || session.reverted(file).length > 0;
   }
 
   #holds(session: ReviewSession, part: Part, block: Block): boolean {
@@ -149,7 +148,7 @@ export class ChangesProvider {
     if (!session) return [];
     const { part, path: file } = node;
     if (node.kind === 'folder') return this.#nodes(part, node.folder.children, node);
-    if (node.kind !== 'file') return [];
+    if (node.kind !== 'file' || part === 'ignored') return [];
     return [
       ...this.blocksOf(node).map((block): Node => ({ kind: 'block', part, path: file, block })),
       ...(part === 'ok' ? session.reverted(file) : []).map((item): Node => ({ kind: 'reverted', part, path: file, item })),
@@ -173,12 +172,31 @@ export class ChangesProvider {
   }
 
   #itemOf(node: Node): vscode.TreeItem {
+    if (node.part === 'ignored') return this.#ignoredItem(node);
     switch (node.kind) {
       case 'folder': return this.#folderItem(node);
       case 'file': return this.#fileItem(node);
       case 'block': return this.#blockItem(node);
       case 'reverted': return this.#revertedItem(node);
     }
+  }
+
+  #ignoredItem(node: Node): vscode.TreeItem {
+    const isFolder = node.kind === 'folder';
+    const { Collapsed, None } = vscode.TreeItemCollapsibleState;
+    const item = new vscode.TreeItem(
+      isFolder ? node.folder.name : path.posix.basename(node.path), isFolder ? Collapsed : None,
+    );
+    item.id = `ignored:${node.kind}:${node.path}`;
+    const folder = path.posix.dirname(node.path);
+    item.description = isFolder ? String(filesIn(node.folder).length)
+      : folder === '.' || this.#layout === 'tree' ? '' : folder;
+    item.tooltip = node.path;
+    item.iconPath = isFolder ? new vscode.ThemeIcon('symbol-folder') : vscode.ThemeIcon.File;
+    item.resourceUri = rowUri(node.path, false);
+    item.contextValue = `${node.kind}.ignored`;
+    if (!isFolder) item.command = { command: 'racoon.openIgnored', title: 'Show Changes', arguments: [node] };
+    return item;
   }
 
   /** What is missing, when a part of it is still in the other list. */
@@ -230,6 +248,7 @@ export class ChangesProvider {
       drafted ? 'file comment to send' : comments.some((thread) => thread.state === 'sent') ? 'file comment sent' : '',
       loose > 0 ? `${loose} ${loose === 1 ? 'comment' : 'comments'} without a block` : '',
       change?.generated ? 'generated' : '',
+      !isOk && session.isKeptForComments(file) ? 'not ignored yet, has comments' : '',
       folder === '.' || this.#layout === 'tree' ? '' : folder,
     ].filter(Boolean).join(' · ');
     item.tooltip = file;

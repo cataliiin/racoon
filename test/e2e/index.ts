@@ -50,7 +50,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until(() => api.panel.ready, 'the page script has started');
   },
 
-  'after OK, an edit on disk brings back only the changed block': async () => {
+  'after Ok, an edit on disk brings back only the changed block': async () => {
     const session = api.session()!;
     session.approve(blockId('calcTotal()'));
     session.approve(blockId('saveOrder()'));
@@ -60,7 +60,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.deepEqual(statuses(), ['calcTotal():ok', 'saveOrder():needs_review', 'validate():needs_review']);
   },
 
-  'in the editor, blocks have actions and OK goes to the next one': async () => {
+  'in the editor, blocks have actions and Ok goes to the next one': async () => {
     const session = api.session()!;
     await vscode.commands.executeCommand('racoon.useEditor');
     const active = () => vscode.window.activeTextEditor;
@@ -71,8 +71,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     );
     const titles = lenses.map((lens) => lens.command!.title);
     assert.deepEqual(titles, [
-      '$(arrow-up)', '$(arrow-down)', '1/2', 'OK', 'Comment', 'Propose Code', 'Revert Change',
-      '$(arrow-up)', '$(arrow-down)', '2/2', 'OK', 'Comment', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '1/2', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '2/2', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
     ]);
     // The arrows start from their block, not from the cursor.
     active()!.selection = new vscode.Selection(5, 0, 5, 0);
@@ -86,7 +86,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.equal(session.status(session.findBlock(blockId('calcTotal()'))!), 'ok');
     assert.equal(api.editors.target(undefined)?.label, 'saveOrder()', 'the cursor is in the next block');
     await vscode.commands.executeCommand('racoon.block.propose', blockId('calcTotal()'));
-    assert.equal(api.edits.active, false, 'what is OK is not up for changes');
+    assert.equal(api.edits.active, false, 'what is Ok is not up for changes');
     await vscode.commands.executeCommand('racoon.nextBlock');
     assert.ok(active()!.document.uri.fsPath.endsWith('validate.ts'), 'goes on in the next file');
     await vscode.commands.executeCommand('racoon.previousBlock');
@@ -120,8 +120,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(inOk(), false, 'the section stays folded');
     await vscode.commands.executeCommand('racoon.ok.focus');
-    await until(() => api.okView.visible, 'the OK section is open');
-    await until(inOk, 'the block is shown in the OK section');
+    await until(() => api.okView.visible, 'the Ok section is open');
+    await until(inOk, 'the block is shown in the Ok section');
     session.withdrawApproval(blockId('calcTotal()'));
     await until(() => selected() === 'calcTotal()', 'the block is back in the first list');
     session.approve(blockId('calcTotal()'));
@@ -150,7 +150,92 @@ const tests: Record<string, () => Promise<string | void>> = {
     }
   },
 
-  'a whole file is marked OK from the list, and back': async () => {
+  'files opened by the user stay clean when they prefer so': async () => {
+    const settings = () => vscode.workspace.getConfiguration('racoon');
+    const uri = vscode.Uri.file(order);
+    const lenses = async () =>
+      (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', uri)).length;
+    const close = () => vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await close();
+    await vscode.window.showTextDocument(uri);
+    assert.ok(await lenses() > 0);
+    await vscode.commands.executeCommand('racoon.toggleMarks');
+    assert.equal(settings().get('blocksInEditors'), 'fromRacoon');
+    assert.equal(await lenses(), 0);
+    assert.equal(api.editors.target(undefined), undefined, 'commands leave the file alone');
+
+    // Opened from Racoon, the same file has its blocks, until its tab is closed.
+    const block = api.session()!.findBlock(blockId('saveOrder()'))!;
+    await api.editors.open(block);
+    assert.ok(await lenses() > 0);
+    assert.equal(api.editors.target(undefined)?.id, block.id);
+    await close();
+    await until(() => !api.editors.isMarked(uri), 'the closed file is forgotten');
+    await vscode.window.showTextDocument(uri);
+    assert.equal(await lenses(), 0);
+
+    await vscode.commands.executeCommand('racoon.toggleMarks');
+    assert.equal(settings().get('blocksInEditors'), 'always');
+    assert.ok(await lenses() > 0);
+    await settings().update('blocksInEditors', undefined, vscode.ConfigurationTarget.Global);
+  },
+
+  'next and previous skip blocks that are Ok': async () => {
+    const session = api.session()!;
+    const [first, second, third] = session.snapshot.files.flatMap((file) => file.blocks);
+    const before = statuses();
+    const wasOk = [first!, second!, third!].filter((block) => session.status(block) === 'ok');
+    session.approve(second!.id);
+    session.withdrawApproval(first!.id);
+    session.withdrawApproval(third!.id);
+    const here = () => api.editors.target(undefined)?.id;
+    await api.editors.open(first!);
+    await vscode.commands.executeCommand('racoon.nextBlock');
+    assert.equal(here(), third!.id);
+    await vscode.commands.executeCommand('racoon.previousBlock');
+    assert.equal(here(), first!.id);
+    const settings = vscode.workspace.getConfiguration('racoon');
+    await settings.update('navigateOkBlocks', true, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('racoon.nextBlock');
+    assert.equal(here(), second!.id);
+    await settings.update('navigateOkBlocks', undefined, vscode.ConfigurationTarget.Global);
+    session.withdrawApproval(second!.id);
+    for (const block of wasOk) session.approve(block.id);
+    assert.deepEqual(statuses(), before);
+  },
+
+  'a file is ignored from the list, and the rules can be edited as text': async () => {
+    const session = api.session()!;
+    const before = statuses();
+    const ignored = () => session.ignored.map((file) => file.path).join();
+    const node = { kind: 'file', part: 'open', path: 'validate.ts' };
+    // It ends only when the notification is closed.
+    void vscode.commands.executeCommand('racoon.ignore', node);
+    await until(() => ignored() === 'validate.ts', 'the file is ignored');
+    await vscode.commands.executeCommand('racoon.openIgnored', { ...node, part: 'ignored' });
+    await until(() => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff, 'its changes are shown');
+    await vscode.commands.executeCommand('racoon.stopIgnoring', { ...node, part: 'ignored' });
+    await until(() => ignored() === '', 'the file is back');
+    assert.deepEqual(statuses(), before);
+
+    await vscode.commands.executeCommand('racoon.editIgnoreRules');
+    const editor = vscode.window.activeTextEditor!;
+    assert.equal(editor.document.languageId, 'ignore');
+    const text = editor.document.getText();
+    const replace = async (next: string) => {
+      const { document } = editor;
+      await editor.edit((edit) => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), next));
+      await document.save();
+    };
+    await replace('valid*\n');
+    await until(() => ignored() === 'validate.ts', 'saving the rules applies them');
+    await replace(text);
+    await until(() => ignored() === '', 'and changing them back too');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    assert.deepEqual(statuses(), before);
+  },
+
+  'a whole file is marked Ok from the list, and back': async () => {
     const session = api.session()!;
     const before = statuses();
     const row = { kind: 'file', part: 'open', path: 'order.ts' };
@@ -360,7 +445,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     session.discard(session.drafts[0]!.id);
     assert.equal(statuses()[2], 'validate():ok');
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
-    assert.deepEqual(lenses.map((lens) => lens.command!.title), ['$(arrow-up)', '$(arrow-down)', '1/1 · Edited by you · OK', 'Undo']);
+    assert.deepEqual(lenses.map((lens) => lens.command!.title), ['$(arrow-up)', '$(arrow-down)', '1/1 · Edited by you · Ok', 'Undo']);
     assert.equal(await session.undoEdit(session.ownOf(session.findBlock(blockId('validate()'))!)!), 'restored');
     assert.match(readFileSync(validate, 'utf8'), /return true/);
     assert.equal(statuses()[2], 'validate():needs_review');

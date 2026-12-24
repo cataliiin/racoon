@@ -12,7 +12,7 @@ import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
-import { colorsOf, Highlighter, listedPaths, panelState } from '../../src/session/viewModel.ts';
+import { colorsOf, Highlighter, fileNextTo, panelState } from '../../src/session/viewModel.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 
 const PORT = 4173;
@@ -148,9 +148,9 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
     case 'recap': console.log(session.preview()); break;
     case 'nextFile':
     case 'previousFile': {
-      const paths = listedPaths(session);
-      const target = paths[paths.indexOf(shown ?? '') + (message.type === 'nextFile' ? 1 : -1)];
-      go(session.findFile(target ?? '')?.blocks[0]?.id);
+      const next = fileNextTo(session, shown, message.type === 'nextFile' ? 1 : -1, false);
+      if (next) shown = next.path;
+      go(next?.blockId);
       break;
     }
   }

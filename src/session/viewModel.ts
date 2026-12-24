@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
 import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread } from '../core/types.ts';
@@ -193,8 +194,17 @@ export async function colorsOf(session: ReviewSession, block: Block, code: strin
   return tokens.map((line) => line.map(([part, style]) => [part, style]));
 }
 
-async function fileView(session: ReviewSession, highlighter: Highlighter, file: FileChange): Promise<FileView> {
+async function fileView(
+  session: ReviewSession, highlighter: Highlighter, file: FileChange, context: number,
+): Promise<FileView> {
   const { before, after } = await highlighter.colors(session, file);
+  // Only wider blocks need more than what they already have.
+  const old = context > CONTEXT_LINES ? await readBlob(session.repository.root, file.oldBlob) : null;
+  const oldLines = old ? old.split('\n') : [];
+  const linesAround = (block: Block): LineView[] => {
+    const { above, lines, below } = contextAround(block, file.blocks, oldLines, context);
+    return [above, lines, below].flatMap((part) => linesOf(part, before, after));
+  };
   const blocks = file.blocks.map((block): BlockView => ({
     id: block.id,
     title: titleOf(block),
@@ -205,7 +215,7 @@ async function fileView(session: ReviewSession, highlighter: Highlighter, file: 
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: linesOf(block.lines, before, after),
+    lines: linesAround(block),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     revert: session.canRevert(block) ? revertWords(session.isOwn(block)).action : null,
@@ -242,16 +252,45 @@ export function listedPaths(session: ReviewSession): string[] {
   return [...new Set([...changed, ...commented, ...reverted])];
 }
 
+/** Something in the file waits for the user. */
+export function isOpen(session: ReviewSession, path: string): boolean {
+  const blocks = session.findFile(path)?.blocks ?? [];
+  return blocks.some((block) => session.status(block) !== 'ok') ||
+    // Without a block to read there may still be a comment to send or to look at.
+    (blocks.length === 0 && session.reverted(path).length === 0) ||
+    session.looseThreads(path).length > 0 ||
+    session.fileThreads(path).some((thread) => thread.state === 'draft');
+}
+
+/** The file before or after this one, and the block to start from. Files where all is OK count only if asked for. */
+export function fileNextTo(
+  session: ReviewSession, path: string | null, by: 1 | -1, withOk: boolean,
+): { path: string; blockId?: string } | null {
+  const paths = listedPaths(session);
+  const index = paths.indexOf(path ?? '');
+  const others = by === 1 ? paths.slice(index + 1) : paths.slice(0, Math.max(index, 0)).reverse();
+  const next = others.find((other) => withOk || isOpen(session, other));
+  if (next === undefined) return null;
+  const all = session.findFile(next)?.blocks ?? [];
+  const blocks = withOk ? all : all.filter((block) => session.status(block) !== 'ok');
+  const block = by === 1 ? blocks[0] : blocks.at(-1);
+  return { path: next, ...(block && { blockId: block.id }) };
+}
+
 export async function panelState(
   session: ReviewSession,
   highlighter: Highlighter,
   path: string | null,
+  /** Unchanged lines to show around each change. */
+  context = CONTEXT_LINES,
+  /** Previous and next stop at what is OK too. */
+  withOk = false,
 ): Promise<PanelState> {
   const paths = listedPaths(session);
   const shown = path !== null && paths.includes(path) ? path : (paths[0] ?? null);
   const file = shown === null ? undefined : session.findFile(shown);
   const view =
-    file ? await fileView(session, highlighter, file)
+    file ? await fileView(session, highlighter, file, context)
     : shown !== null ? {
         path: shown, note: 'no changes now', blocks: session.reverted(shown).map(revertedView), canComment: false,
         comments: session.fileThreads(shown).map((thread) => threadView(session, thread)),
@@ -265,8 +304,36 @@ export async function panelState(
     drafts: session.drafts.length,
     fileIndex: shown === null ? 0 : paths.indexOf(shown),
     fileCount: paths.length,
+    hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
+    hasNext: fileNextTo(session, shown, 1, withOk) !== null,
+    withOk,
     file: view,
   };
+}
+
+/** One side of the user's change, whole, with the lines that differ marked. */
+function sideOf(thread: Thread, role: 'current' | 'proposed'): LineView[] {
+  const other = role === 'current' ? 'added' : 'removed';
+  return (proposalLines(thread, Infinity) ?? []).filter((line) => line.kind !== other)
+    .map((line) => ({ ...line, oldNo: null, newNo: null }));
+}
+
+function sameText(some: readonly LineView[], others: readonly LineView[]): boolean {
+  const text = (lines: readonly LineView[]) => lines.map(({ spans }) => spans.map(([piece]) => piece).join('')).join('\n');
+  return text(some) === text(others);
+}
+
+/** The parts of the message, with the code of a comment marked where its proposal differs. */
+function partViews(parts: readonly MessagePart[], threads: readonly Thread[]): PartView[] {
+  let thread: Thread | undefined;
+  return parts.map((part) => {
+    if (part.kind === 'heading') thread = threads.find(({ id }) => id === part.threadId);
+    const view = partView(part);
+    if (view.kind !== 'code' || !thread || (view.role !== 'current' && view.role !== 'proposed')) return view;
+    const marked = sideOf(thread, view.role);
+    // The current code may be newer than the one the proposal was written over.
+    return sameText(marked, view.lines) ? { ...view, lines: marked } : view;
+  });
 }
 
 function partView(part: MessagePart): PartView {
@@ -308,7 +375,7 @@ export function recapState(session: ReviewSession): RecapState {
         place: kind === 'file' || !anchor.label ? '' : place,
         blockId: block?.id ?? null,
         comment: thread.comment,
-        code: proposalLines(thread),
+        hasCode: thread.code !== undefined,
         outside: thread.outside?.length ?? 0,
         own,
         changed: kind === 'block' && session.changedSince(thread),
@@ -323,7 +390,8 @@ export function recapState(session: ReviewSession): RecapState {
     })),
     toReview: allBlocks(session.snapshot).filter((block) => session.status(block) === 'needs_review').length,
     message: empty ? '' : session.preview(),
-    parts: empty ? [] : session.previewParts().map(partView),
+    parts: empty ? [] : partViews(session.previewParts(), session.leaving),
+    later: partViews(session.laterParts(), session.drafts),
     last: lastSent ? { ...lastSent, canTakeBack: session.canTakeBack } : null,
   };
 }

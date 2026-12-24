@@ -44,11 +44,19 @@
         },
         {
           "id": "racoon.ok",
-          "name": "OK",
+          "name": "Ok",
           "contextualTitle": "Racoon",
           "visibility": "collapsed",
           "initialSize": 1,
           "when": "racoon.state == ready && !racoon.empty"
+        },
+        {
+          "id": "racoon.ignored",
+          "name": "Ignored",
+          "contextualTitle": "Racoon",
+          "visibility": "collapsed",
+          "initialSize": 1,
+          "when": "racoon.state == ready && racoon.hasIgnored"
         }
       ]
     },
@@ -70,7 +78,7 @@
       },
       {
         "view": "racoon.ok",
-        "contents": "What you mark OK moves here."
+        "contents": "What you mark Ok moves here."
       }
     ],
     "commands": [
@@ -135,7 +143,7 @@
       },
       {
         "command": "racoon.block.ok",
-        "title": "OK, Go to Next Block",
+        "title": "Ok, Go to Next Block",
         "category": "Racoon",
         "icon": "$(check)"
       },
@@ -240,19 +248,19 @@
       },
       {
         "command": "racoon.list.ok",
-        "title": "OK",
+        "title": "Ok",
         "category": "Racoon",
         "icon": "$(check-all)"
       },
       {
         "command": "racoon.list.undo",
-        "title": "Undo OK",
+        "title": "Undo Ok",
         "category": "Racoon",
         "icon": "$(discard)"
       },
       {
         "command": "racoon.list.okGenerated",
-        "title": "OK All Generated Files",
+        "title": "Ok All Generated Files",
         "category": "Racoon"
       },
       {
@@ -326,6 +334,33 @@
         "command": "racoon.shortcuts",
         "title": "Keyboard Shortcuts",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.ignore",
+        "title": "Ignore",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.stopIgnoring",
+        "title": "Stop Ignoring",
+        "category": "Racoon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "racoon.editIgnoreRules",
+        "title": "Edit Ignore Rules",
+        "category": "Racoon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "racoon.openIgnored",
+        "title": "Show Changes",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.toggleMarks",
+        "title": "Toggle Blocks in Editors",
+        "category": "Racoon"
       }
     ],
     "menus": {
@@ -384,6 +419,21 @@
           "command": "racoon.shortcuts",
           "when": "view == racoon.changes",
           "group": "9_settings@2"
+        },
+        {
+          "command": "racoon.editIgnoreRules",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "3_ignore"
+        },
+        {
+          "command": "racoon.editIgnoreRules",
+          "when": "view == racoon.ignored",
+          "group": "navigation@1"
+        },
+        {
+          "command": "racoon.toggleMarks",
+          "when": "view == racoon.changes && racoon.state == ready",
+          "group": "4_editors"
         }
       ],
       "view/item/context": [
@@ -446,6 +496,26 @@
           "command": "racoon.list.openFile",
           "when": "view =~ /^racoon\\.(changes|ok)$/ && viewItem =~ /^file(\\.done|\\.ok|\\.reverted)?$/",
           "group": "2_file@2"
+        },
+        {
+          "command": "racoon.ignore",
+          "when": "view == racoon.changes && viewItem =~ /^(file|folder|file\\.done)$/",
+          "group": "3_ignore"
+        },
+        {
+          "command": "racoon.openIgnored",
+          "when": "view == racoon.ignored && viewItem == file.ignored && !listMultiSelection",
+          "group": "1_open"
+        },
+        {
+          "command": "racoon.stopIgnoring",
+          "when": "view == racoon.ignored",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.stopIgnoring",
+          "when": "view == racoon.ignored",
+          "group": "2_ignore"
         }
       ],
       "commandPalette": [
@@ -596,6 +666,26 @@
         {
           "command": "racoon.block.open",
           "when": "false"
+        },
+        {
+          "command": "racoon.ignore",
+          "when": "false"
+        },
+        {
+          "command": "racoon.stopIgnoring",
+          "when": "false"
+        },
+        {
+          "command": "racoon.openIgnored",
+          "when": "false"
+        },
+        {
+          "command": "racoon.editIgnoreRules",
+          "when": "racoon.state == ready"
+        },
+        {
+          "command": "racoon.toggleMarks",
+          "when": "racoon.state == ready"
         }
       ],
       "editor/title": [
@@ -747,7 +837,7 @@
     "colors": [
       {
         "id": "racoon.blockBackground",
-        "description": "Background of the blocks that are not OK yet.",
+        "description": "Background of the blocks that are not Ok yet.",
         "defaults": {
           "dark": "#ffffff0a",
           "light": "#0000000a",
@@ -885,6 +975,12 @@
         "key": "ctrl+enter",
         "mac": "cmd+enter",
         "when": "config.racoon.shortcuts.enabled && racoon.recapFocused"
+      },
+      {
+        "command": "racoon.toggleMarks",
+        "key": "alt+b",
+        "mac": "ctrl+alt+b",
+        "when": "config.racoon.shortcuts.enabled && racoon.state == ready && !terminalFocus"
       }
     ],
     "submenus": [
@@ -917,20 +1013,60 @@
           "default": "fullWidth",
           "description": "Where a file goes when you open it from the Racoon panel."
         },
+        "racoon.blocksInEditors": {
+          "type": "string",
+          "enum": [
+            "always",
+            "fromRacoon"
+          ],
+          "enumItemLabels": [
+            "In Every Changed File",
+            "Only in Files Opened From Racoon"
+          ],
+          "enumDescriptions": [
+            "Highlights, actions and comments show up however you open the file.",
+            "Files you open on your own stay clean, and the Racoon shortcuts do nothing in them."
+          ],
+          "default": "always",
+          "markdownDescription": "Where to show the blocks in editors. Choose **Toggle Blocks in Editors** from the `…` menu of the Racoon list, or use its shortcut, to switch quickly.",
+          "order": 2
+        },
+        "racoon.navigateOkBlocks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Previous and next also stop at blocks and files that are Ok.",
+          "order": 3
+        },
+        "racoon.contextLines": {
+          "order": 4,
+          "type": "integer",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 50,
+          "description": "How many unchanged lines the Racoon panel shows above and below a change. Only affects what you see: what is Ok stays Ok, and the message for the agent is the same."
+        },
         "racoon.shortcuts.showHints": {
-          "order": 2,
+          "order": 5,
           "type": "boolean",
           "default": true,
           "description": "Show the shortcuts on buttons and in tooltips."
         },
         "racoon.shortcuts.enabled": {
-          "order": 3,
+          "order": 6,
           "type": "boolean",
           "default": true,
           "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."
         }
       }
-    }
+    },
+    "languages": [
+      {
+        "id": "ignore",
+        "filenames": [
+          "racoon-ignore"
+        ]
+      }
+    ]
   },
   "scripts": {
     "build": "node scripts/build.mjs",

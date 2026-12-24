@@ -17,6 +17,8 @@ export interface RecapActions {
   openThread(thread: Thread): Promise<void>;
   editCode(blockId: string): Promise<void>;
   review(): Promise<void>;
+  /** Asks, then deletes everything not sent yet. */
+  discardAll(): Promise<void>;
 }
 
 /** The page where the message is checked and put together before it leaves. */
@@ -131,6 +133,7 @@ export class RecapPage {
       case 'send': return this.#actions.send();
       case 'openText': return this.#actions.openText();
       case 'copyLast': return this.#actions.copyLast();
+      case 'discardAll': return this.#actions.discardAll();
       case 'review': return this.#actions.review();
     }
   }

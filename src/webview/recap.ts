@@ -1,7 +1,7 @@
 import type { Hints } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
 import type { FromRecap, PartView, RecapItem, RecapState, ToRecap } from '../shared/protocol.ts';
-import { codeText, proposedCode } from './code.ts';
+import { codeText } from './code.ts';
 import { button, h, swap, textarea } from './dom.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromRecap): void };
@@ -11,8 +11,8 @@ const post = (message: FromRecap): void => vscode.postMessage(message);
 const app = document.getElementById('app')!;
 let hints: Hints = {};
 let state: RecapState | null = null;
-/** Shows the message as text, exactly as it gets copied. */
-let plain = false;
+/** `text` is the message exactly as it gets copied; `later` is what stays out of it. */
+let view: 'message' | 'text' | 'later' = 'message';
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -62,7 +62,7 @@ function options(current: RecapState): HTMLElement {
     toggle(`form:${name}`, label, detail, current[name], (on) => post({ type: 'form', option: name, on }));
   return aside('Also tell the agent', false, h('div', { class: 'options' },
     option('code', 'The current code', 'Quotes each block. Otherwise only the file and the lines.'),
-    option('verified', 'What not to change', 'Lists what is OK and the changes you took out.'),
+    option('verified', 'What not to change', 'Lists what is Ok and the changes you took out.'),
     option('reply', 'To reply briefly', 'Asks for a short answer to each comment.')));
 }
 
@@ -71,17 +71,6 @@ function row(place: string, comment: string, ...actions: HTMLElement[]): HTMLEle
     h('p', { class: 'quiet place' }, place),
     h('p', { class: 'said' }, comment),
     h('div', { class: 'tools' }, ...actions));
-}
-
-function later(current: RecapState): HTMLElement | false {
-  const held = current.items.filter((item) => item.held);
-  return held.length > 0 && aside('Saved for later', 'Not in this message', ...held.map((item) => row(
-    `${item.path} · ${item.title}`,
-    item.comment.trim() || 'Your proposed code',
-    quiet('Add to message', () => post({ type: 'hold', threadId: item.id, held: false }), `hold:${item.id}`),
-    quiet('Go to code', () => post({ type: 'open', threadId: item.id }), `open:${item.id}`),
-    quiet('Delete', () => post({ type: 'discard', threadId: item.id }), `discard:${item.id}`),
-  )));
 }
 
 /** Right after sending; it becomes a detail once the next message is under way. */
@@ -126,36 +115,37 @@ function lastCard(current: RecapState): HTMLElement | false {
 
 function snippet(part: PartView & { kind: 'code' }, key: string): HTMLElement {
   return h('figure', {},
-    h('figcaption', {}, part.title),
+    // The proposed code has its title next to its button.
+    part.role !== 'proposed' && h('figcaption', {}, part.title),
     h('div', { class: 'snippet scroll', key, attributes: { tabindex: '0', role: 'region', 'aria-label': part.title } },
       h('div', { class: 'lines' }, ...part.lines.map((line) =>
         h('div', { class: `line ${line.kind}` },
-          h('code', {}, ...line.spans.map(([text, style]) => h('span', { class: style && `t-${style}` }, ...codeText(text)))))))));
+          h('code', {}, ...line.spans.map(([text, style, mark]) =>
+            h('span', { class: `${style && `t-${style}`}${mark ? ' mark' : ''}`.trim() }, ...codeText(text)))))))));
 }
 
 function commentBox(item: RecapItem): HTMLElement {
   const key = `comment:${item.id}`;
   const comment = textarea(key, `Comment on ${item.title}`, typed(key, item.comment), (value) => {
     // Emptying it on the way to other words must not delete the draft.
-    if (value.trim() !== '' || item.code) post({ type: 'comment', threadId: item.id, comment: value });
+    if (value.trim() !== '' || item.hasCode) post({ type: 'comment', threadId: item.id, comment: value });
   });
-  comment.placeholder = item.code ? 'Add a comment (optional)' : 'What should the agent change?';
+  comment.placeholder = item.hasCode ? 'Add a comment (optional)' : 'What should the agent change?';
   comment.addEventListener('blur', () => {
-    if (comment.value.trim() !== '' || item.code) return;
+    if (comment.value.trim() !== '' || item.hasCode) return;
     comment.value = state?.items.find(({ id }) => id === item.id)?.comment ?? item.comment;
   });
   return comment;
 }
 
-function ownCode(item: RecapItem, code: NonNullable<RecapItem['code']>): HTMLElement {
-  const shown = proposedCode(code);
-  shown.dataset['key'] = `own:${item.id}`;
+/** What the user proposes, whole, with a way to change it. */
+function ownCode(item: RecapItem, content: HTMLElement): HTMLElement {
   return h('div', { class: 'own-code' },
     h('div', { class: 'entry-head' },
-      h('strong', {}, 'Your code'),
+      h('strong', {}, 'Proposed code'),
       h('span', { class: 'space' }),
       item.canPropose && quiet('Edit code', () => post({ type: 'editCode', threadId: item.id }), `edit:${item.id}`)),
-    shown);
+    content);
 }
 
 /** One comment, as the agent gets it, with everything that can be done to it. */
@@ -164,36 +154,40 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
   const place = item.kind === 'file' ? 'whole file' : [item.title, item.place].filter(Boolean).join(' · ');
   const section = h('section', { attributes: { 'aria-label': `Comment on ${item.title}` } },
     h('div', { class: 'entry-head' },
-      h('span', { class: 'badge' }, String(number ?? '')),
+      number !== null && h('span', { class: 'badge' }, String(number)),
       h('code', { class: 'path' }, item.path),
       h('span', { class: 'quiet' }, place),
       h('span', { class: 'space' }),
       quiet('Go to code', act('open'), `open:${item.id}`),
-      quiet('Send later', () => post({ type: 'hold', threadId: item.id, held: true }), `hold:${item.id}`,
-        'Leaves it out of this message and keeps it for another one'),
+      item.held
+        ? button('Add to message', () => post({ type: 'hold', threadId: item.id, held: false }), { key: `hold:${item.id}` })
+        : quiet('Send later', () => post({ type: 'hold', threadId: item.id, held: true }), `hold:${item.id}`,
+          'Leaves it out of this message and keeps it for another one'),
       quiet('Delete', act('discard'), `discard:${item.id}`)),
     item.changed && h('div', { class: 'hint', attributes: { role: 'status' } },
       h('span', {}, 'The code changed after you wrote this.'),
       quiet('Keep comment', act('acknowledge'), `ack:${item.id}`)));
 
-  // The changes the user proposes show the current code too, so it is not repeated.
-  const changes = item.code?.length ? item.code : null;
+  // In the same order as in the text, with nothing left out.
   const before: HTMLElement[] = [];
   const after: HTMLElement[] = [];
   let commented = false;
   parts.forEach((part, index) => {
+    const key = `code:${item.id}:${index}`;
     if (part.kind === 'comment') commented = true;
-    else if (part.kind === 'text') (commented ? after : before).push(h('p', { class: 'said' }, part.text));
-    else if (part.kind === 'code' && part.role === 'outside') after.push(snippet(part, `code:${item.id}:${index}`));
-    else if (part.kind === 'code' && !changes) before.push(snippet(part, `code:${item.id}:${index}`));
+    else if (part.kind === 'text') {
+      const text = h('p', { class: 'said' }, part.text);
+      if (part.proposal) after.push(ownCode(item, text));
+      else (commented ? after : before).push(text);
+    } else if (part.kind === 'code' && part.role === 'proposed') after.push(ownCode(item, snippet(part, key)));
+    else if (part.kind === 'code') (part.role === 'outside' ? after : before).push(snippet(part, key));
   });
-  section.append(...before, commentBox(item), ...(item.code ? [ownCode(item, item.code)] : []), ...after);
+  section.append(...before, commentBox(item), ...after);
   return section;
 }
 
-function sections(current: RecapState): HTMLElement[] {
+function sections(current: RecapState, parts: readonly PartView[]): HTMLElement[] {
   const all: HTMLElement[] = [];
-  const { parts } = current;
   for (let start = 0; start < parts.length; ) {
     let end = start + 1;
     while (end < parts.length && parts[end]!.kind !== 'heading' && parts[end]!.kind !== 'closing') end += 1;
@@ -203,7 +197,7 @@ function sections(current: RecapState): HTMLElement[] {
     if (head.kind === 'closing') all.push(h('section', { class: 'quiet' }, head.text));
     if (head.kind !== 'heading') continue;
     const item = current.items.find(({ id }) => id === head.threadId);
-    if (item) all.push(entry(item, head.number, body));
+    if (item) all.push(entry(item, item.held ? null : head.number, body));
     // The instructions are on the left, where they are written.
     for (const part of body) {
       if (part.kind !== 'list') continue;
@@ -215,34 +209,57 @@ function sections(current: RecapState): HTMLElement[] {
   return all;
 }
 
-function messagePanel(current: RecapState): HTMLElement {
-  const { message } = current;
-  const sent = isFresh(current) && lastCard(current);
-  if (sent) return sent;
-  if (message === '') {
-    return h('div', { class: 'nothing' },
-      h('p', {}, 'Nothing to send yet.'),
-      h('p', { class: 'quiet' }, 'Comment on a block or propose code, then come back here.'));
-  }
-  const view = (label: string, on: boolean) => {
-    const item = button(label, () => {
-      plain = on;
-      render();
-    }, { key: `view:${label}`, class: 'tab' });
-    item.setAttribute('aria-pressed', String(plain === on));
-    return item;
-  };
-  const shown = plain ? [h('section', {}, h('pre', {}, message))] : sections(current);
-  if (!plain && !current.items.some((item) => !item.held)) {
+/** What is kept for another message, with the same room and actions as the message itself. */
+function laterSections(current: RecapState): HTMLElement[] {
+  const held = current.items.filter((item) => item.held);
+  return [
+    h('div', { class: 'later-head' },
+      h('p', { class: 'quiet' }, 'Not in this message. They wait here until you add or delete them.'),
+      h('span', { class: 'space' }),
+      held.length > 1 && button('Add all to message', () => {
+        for (const item of held) post({ type: 'hold', threadId: item.id, held: false });
+      }, { key: 'hold-none' })),
+    ...sections(current, current.later),
+  ];
+}
+
+function messageSections(current: RecapState): HTMLElement[] {
+  if (current.message === '') return [h('section', {}, emptyMessage(current))];
+  if (view === 'text') return [h('section', {}, h('pre', {}, current.message))];
+  const shown = sections(current, current.parts);
+  if (!current.items.some((item) => !item.held)) {
     shown.unshift(h('section', { class: 'quiet' }, 'No comments in this message, only your instructions.'));
   }
+  return shown;
+}
+
+function emptyMessage(current: RecapState): HTMLElement {
+  return (isFresh(current) && lastCard(current)) || h('div', { class: 'nothing' },
+    h('p', {}, 'Nothing to send yet.'),
+    h('p', { class: 'quiet' }, 'Comment on a block or propose code, then come back here.'));
+}
+
+function messagePanel(current: RecapState): HTMLElement {
+  const held = current.items.filter((item) => item.held).length;
+  if (held === 0 && view === 'later') view = 'message';
+  if (current.message === '' && held === 0) return emptyMessage(current);
+  const tab = (label: string, name: typeof view, count = 0) => {
+    const item = button(label, () => {
+      view = name;
+      render();
+    }, { key: `view:${name}`, class: 'tab' });
+    if (count > 0) item.append(h('span', { class: 'badge' }, String(count)));
+    item.setAttribute('aria-pressed', String(view === name));
+    return item;
+  };
   return h('div', { class: 'document' },
     h('div', { class: 'toolbar' },
-      h('div', { class: 'tabs', attributes: { role: 'group', 'aria-label': 'How to show the message' } },
-        view('Message', false), view('Plain text', true)),
+      h('div', { class: 'tabs', attributes: { role: 'group', 'aria-label': 'What to show' } },
+        tab('Message', 'message'), tab('Plain text', 'text'), held > 0 && tab('Saved for later', 'later', held)),
       h('span', { class: 'space' }),
-      quiet('Edit a copy', () => post({ type: 'openText' }), 'text', 'Opens the text in an editor tab. Changes there do not come back here.')),
-    ...shown);
+      view !== 'later' && current.message !== '' &&
+        quiet('Edit a copy', () => post({ type: 'openText' }), 'text', 'Opens the text in an editor tab. Changes there do not come back here.')),
+    ...(view === 'later' ? laterSections(current) : messageSections(current)));
 }
 
 function render(): void {
@@ -251,7 +268,7 @@ function render(): void {
   const leaving = current.items.filter((item) => !item.held);
   const empty = current.message === '';
   const open = app.querySelector<HTMLDetailsElement>('[data-key="last-text"]')?.open ?? false;
-  const withCode = leaving.filter((item) => item.code).length;
+  const withCode = leaving.filter((item) => item.hasCode).length;
   const summary = empty ? 'Nothing to send yet' : [
     leaving.length > 0 ? plural(leaving.length, 'comment') : 'Instructions only',
     withCode > 0 && `${withCode} with your code`,
@@ -265,7 +282,6 @@ function render(): void {
       h('aside', { class: 'scroll', key: 'aside', attributes: { 'aria-label': 'About the message' } },
         instructions(current),
         options(current),
-        later(current),
         !isFresh(current) && lastCard(current)),
       h('div', { class: 'outbox', attributes: { role: 'region', 'aria-label': 'Message for the agent' } },
         current.error !== null && h('div', { class: 'callout', attributes: { role: 'alert' } }, current.error),
@@ -277,6 +293,9 @@ function render(): void {
     h('footer', { class: 'row' },
       h('span', { class: empty ? 'quiet' : 'count' }, summary),
       h('span', { class: 'space' }),
+      current.items.length > 0 && button('Delete all…', () => post({ type: 'discardAll' }), {
+        key: 'discard-all', class: 'ghost', title: 'Deletes every comment and all proposed code that was not sent yet. Asks first.',
+      }),
       button('Copy only', () => post({ type: 'copy' }), {
         key: 'copy', disabled: empty, title: 'Copies the message. Your comments stay here as drafts.',
       }),

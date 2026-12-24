@@ -64,7 +64,7 @@ Scopul: să citești atent cât mai mult cod, cu cât mai puține clicuri și f�
 - **Progres:** „12 din 15 verificate” e mereu vizibil, la fel și numărul ciornelor.
 - **Înainte de trimitere** poți previzualiza mesajul; după, afli clar că e copiat și ce ai de făcut.
 - **Nicio stare fără explicație:** fără repo Git, fără modificări, totul verificat și erorile au fiecare mesajul lor.
-- **Fără OK în masă.** Nu există „OK pe tot fișierul”, fiindcă ar marca drept verificat cod necitit.
+- **Fără OK în masă.** Nu există „Ok pe tot fișierul”, fiindcă ar marca drept verificat cod necitit.
 - **Fișierele generate** (lockfile-uri, cod minificat) apar la sfârșitul listei, restrânse, dar apar.
 - Starea se vede din text și iconiță, nu doar din culoare. Totul se poate folosi din tastatură.
 
@@ -230,7 +230,7 @@ Ordinea rămâne cea din proiect, iar textul final nu se editează în ecran: al
 - [x] Mesajul îi spune agentului ce ai scos, ca să nu refacă
 - [x] Editor de cod în panou (CodeMirror), cu ciorna salvată singură și trecere în editorul VS Code
 
-VS Code ține butoanele din titlul unei bare cu mai multe liste (`viewContainer/title`) printre API-urile propuse. Ele apar acolo doar când bara are o singură listă. Cu „OK” ca secțiune separată, butoanele stau pe rândul „Changes”, ca la Source Control.
+VS Code ține butoanele din titlul unei bare cu mai multe liste (`viewContainer/title`) printre API-urile propuse. Ele apar acolo doar când bara are o singură listă. Cu „Ok” ca secțiune separată, butoanele stau pe rândul „Changes”, ca la Source Control.
 
 Două blocuri cu aceeași modificare își pot prelua identificatorul unul altuia. De aceea, editorul din panou își urmează ciorna, nu identificatorul blocului.
 
@@ -244,10 +244,28 @@ Un commit nou închide revenirile făcute înainte de el, ca și celelalte deciz
 - [x] Scurtăturile sunt comenzi VS Code și în panou, deci se schimbă din Keyboard Shortcuts, o singură dată pentru ambele locuri
 - [x] Scurtăturile se pot opri toate, iar afișarea lor se poate ascunde
 - [x] Fișierele se deschid peste panou sau alături
+- [x] Numărul de linii din jurul unei modificări se alege; se schimbă doar afișarea, blocurile se recunosc tot după 3 linii
 
 O extensie nu poate întreba VS Code ce taste a ales utilizatorul. Racoon citește `keybindings.json` doar ca să le afișeze; pe o mașină la distanță și în profilurile VS Code separate, butoanele arată tastele implicite.
 
 **Gata când:** o tastă schimbată merge în panou și apare pe buton fără repornire.
+
+## Etapa 14: fișiere ignorate
+
+- [x] Reguli ca în `.gitignore`, ținute local pentru fiecare proiect, în afara repo-ului; potrivirea o face Git
+- [x] Ce e ignorat stă în secțiunea „Ignored”: nu cere OK, dar se vede și se poate deschide
+- [x] „Ignore” și „Stop Ignoring” din listă, „Edit Ignore Rules” pentru text
+- [x] Un fișier cu comentarii nu dispare din listă; OK-urile se păstrează cât timp fișierul e ignorat
+
+**Gata când:** nicio modificare nu dispare fără urmă și niciun comentariu nu se pierde din cauza unei reguli.
+
+## Etapa 15: lucrul obișnuit și navigarea
+
+- [x] Blocurile se pot ascunde din editoare, cu o tastă sau din setări; ce deschizi din Racoon rămâne marcat
+- [x] Navigarea sare peste ce e Ok, dacă nu ceri altfel din setări
+- [x] „Saved for later” are tabul lui în „Review and Send”
+
+**Gata când:** poți lucra într-un fișier modificat fără nimic de la Racoon în el și fără să oprești extensia.
 
 ## Folosire pe un proiect real
 

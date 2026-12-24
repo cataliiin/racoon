@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
+import { currentCode } from '../../src/core/types.ts';
 import { recapState } from '../../src/session/viewModel.ts';
 import { block, fn, Project } from './project.ts';
 
@@ -97,4 +98,47 @@ test('any draft can be edited from the recap, whatever it is about', async (t) =
   assert.deepEqual(items.map((item) => item.kind).sort(), ['file', 'loose']);
   for (const item of items) session.editDraft(item.id, `${item.comment}, edited`);
   assert.deepEqual(session.drafts.map((draft) => draft.comment).sort(), ['a block, edited', 'a file, edited']);
+});
+
+test('the page shows the current and the proposed code, as the text does', async (t) => {
+  const { session } = await start(t);
+  const target = block(session, 'one()');
+  const code = currentCode(target);
+  const proposed = [...code.slice(0, 2), '  mine();', ...code.slice(3)];
+  session.saveDraft(target.id, { comment: '', code: proposed.join('\n') });
+  const shown = () => recapState(session).parts.flatMap((part) => (part.kind === 'code'
+    ? [[part.role, part.lines.map(({ spans }) => spans.map(([text]) => text).join('')).join('\n'), part.lines.filter(({ kind }) => kind !== 'context').length]] : []));
+  assert.deepEqual(shown(), [['current', code.join('\n'), 1], ['proposed', proposed.join('\n'), 1]]);
+  await session.setForm({ code: false });
+  assert.deepEqual(shown(), [['proposed', proposed.join('\n'), 1]]);
+  session.saveDraft(target.id, { comment: '', code: '' });
+  assert.deepEqual(shown(), [['current', code.join('\n'), 0]], 'what to delete is always said');
+});
+
+test('all drafts can be deleted at once, and brought back', async (t) => {
+  const { session } = await start(t);
+  session.saveComment(block(session, 'one()').id, 'first');
+  session.saveComment(block(session, 'two()').id, 'second');
+  session.saveFileDraft('a.ts', 'a file');
+  session.hold(session.drafts[1]!.id, true);
+  const before = structuredClone(session.drafts);
+  const deleted = session.discardAll();
+  assert.equal(session.drafts.length, 0);
+  assert.equal(session.status(block(session, 'one()')), 'needs_review');
+  assert.ok(deleted.every((thread) => session.restoreDraft(thread)));
+  assert.deepEqual(session.drafts, before);
+});
+
+test('what is saved for later is shown whole, and only there', async (t) => {
+  const { session } = await start(t);
+  const target = block(session, 'two()');
+  session.saveComment(block(session, 'one()').id, 'now');
+  session.saveDraft(target.id, { comment: 'later', code: 'mine();' });
+  session.hold(session.drafts[1]!.id, true);
+  await session.setForm({ code: false });
+  const { parts, later, items } = recapState(session);
+  const about = (list: typeof parts) => list.flatMap((part) => (part.kind === 'heading' && part.threadId ? [part.threadId] : []));
+  assert.deepEqual(about(parts), [items.find((item) => !item.held)!.id]);
+  assert.deepEqual(about(later), [items.find((item) => item.held)!.id]);
+  assert.deepEqual(later.map((part) => (part.kind === 'code' ? part.role : part.kind)), ['heading', 'current', 'comment', 'proposed']);
 });

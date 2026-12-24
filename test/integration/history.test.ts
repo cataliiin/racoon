@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { recentCommits, unpushedBase } from '../../src/git/history.ts';
-import { Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { fileNextTo, Highlighter, panelState } from '../../src/session/viewModel.ts';
 import { fn, Project } from './project.ts';
 
 test('commits come with their author and size, newest first', async (t) => {
@@ -38,7 +38,7 @@ test('unpushed commits start where the upstream branch is', async (t) => {
   assert.equal(await unpushedBase(root), start);
 });
 
-test('a file counts as OK only when all its blocks are', async (t) => {
+test('a file counts as Ok only when all its blocks are', async (t) => {
   const project = new Project(t);
   project.write('a.ts', fn('one') + fn('two'));
   project.commit('start');
@@ -51,7 +51,29 @@ test('a file counts as OK only when all its blocks are', async (t) => {
   session.approve(second!.id);
   assert.equal(session.isFileOk('a.ts'), true);
   assert.equal(session.isFileOk('missing.ts'), false);
-  assert.equal((await panelState(session, new Highlighter(), 'a.ts')).file?.canComment, false, 'what is OK takes no comment');
+  assert.equal((await panelState(session, new Highlighter(), 'a.ts')).file?.canComment, false, 'what is Ok takes no comment');
   session.withdrawApproval(first!.id);
   assert.equal((await panelState(session, new Highlighter(), 'a.ts')).file?.canComment, true);
+});
+
+test('previous and next skip files where everything is Ok, unless asked not to', async (t) => {
+  const project = new Project(t);
+  for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts']) project.write(name, fn('one') + fn('two'));
+  project.commit('start');
+  for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts']) {
+    project.edit(name, 'step3("one")', 'x("one")');
+    project.edit(name, 'step3("two")', 'x("two")');
+  }
+  const session = await project.open();
+  const ids = (name: string) => session.findFile(name)!.blocks.map((block) => block.id);
+  session.approveAll(session.findFile('b.ts')!.blocks);
+  session.approve(ids('c.ts')[0]!);
+  assert.deepEqual(fileNextTo(session, 'a.ts', 1, false), { path: 'c.ts', blockId: ids('c.ts')[1] });
+  assert.deepEqual(fileNextTo(session, 'a.ts', 1, true), { path: 'b.ts', blockId: ids('b.ts')[0] });
+  assert.deepEqual(fileNextTo(session, 'c.ts', -1, false), { path: 'a.ts', blockId: ids('a.ts')[1] });
+  assert.equal(fileNextTo(session, 'd.ts', 1, true), null);
+  session.approveAll(session.findFile('a.ts')!.blocks);
+  const view = await panelState(session, new Highlighter(), 'c.ts');
+  assert.deepEqual([view.hasPrevious, view.hasNext], [false, true]);
+  assert.equal((await panelState(session, new Highlighter(), 'c.ts', 3, true)).hasPrevious, true);
 });

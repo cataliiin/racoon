@@ -6,9 +6,10 @@ import { allBlocks, type Block, type Thread } from '../core/types.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
+import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
 import { listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
-import { CHANGES_VIEW_ID, ChangesProvider, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
+import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
 import { ReviewPanel } from './panel.ts';
@@ -19,6 +20,7 @@ import { pickScope } from './scopePicker.ts';
 export interface RacoonApi {
   readonly changesView: vscode.TreeView<Node>;
   readonly okView: vscode.TreeView<Node>;
+  readonly ignoredView: vscode.TreeView<Node>;
   readonly panel: ReviewPanel;
   readonly recap: RecapPage;
   readonly editors: EditorReview;
@@ -52,6 +54,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   const provider = new ChangesProvider(layout);
   const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider.list('open'), canSelectMany: true });
   const okView = vscode.window.createTreeView(OK_VIEW_ID, { treeDataProvider: provider.list('ok'), canSelectMany: true });
+  const ignoredView = vscode.window.createTreeView(IGNORED_VIEW_ID, { treeDataProvider: provider.list('ignored'), canSelectMany: true });
 
   const shortcuts = new Shortcuts(context);
   const decisions: Decision[] = [];
@@ -136,7 +139,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           'Your code is in the file, but the block also holds other changes and still has to be read.', undo,
         )
       : block
-        ? await vscode.window.showInformationMessage('Your code is in the file and marked OK.', comment, undo)
+        ? await vscode.window.showInformationMessage('Your code is in the file and marked Ok.', comment, undo)
         : await vscode.window.showInformationMessage(
             'Your code is in the file. It is the same as the old code, so the block left the list.', undo,
           );
@@ -158,13 +161,66 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   /** The rows a list command is about: the selection, when the row is a part of it. */
   function rowsOf(part: Part, node?: Node, selected?: readonly Node[]): readonly Node[] {
-    const selection = selected ?? (part === 'ok' ? okView : view).selection;
+    const selection = selected ?? { open: view, ok: okView, ignored: ignoredView }[part].selection;
     return !node ? selection : selection.includes(node) ? selection : [node];
   }
 
   function blocksOf(rows: readonly Node[]): Block[] {
     const blocks = rows.flatMap((row) => provider.blocksOf(row));
     return [...new Map(blocks.map((block) => [block.id, block])).values()].filter((block) => !editors.isWriting(block));
+  }
+
+  /** The files and folders of some rows; nothing when the rules are open with unsaved changes. */
+  function toIgnore(rows: readonly Node[]): Ignorable[] {
+    const target = current?.rules && vscode.Uri.file(current.rules.file).fsPath.toLowerCase();
+    if (vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && uri.fsPath.toLowerCase() === target)) {
+      throw new Error('The ignore rules have unsaved changes. Save them first.');
+    }
+    return rows.filter((row) => row.kind === 'file' || row.kind === 'folder')
+      .map((row) => ({ path: row.path, folder: row.kind === 'folder' }));
+  }
+
+  async function ignore(rows: readonly Node[]): Promise<void> {
+    const session = current;
+    const items = toIgnore(rows);
+    if (!session?.rules || items.length === 0) return;
+    if (rows.some((row) => provider.blocksOf(row).some((block) => editors.isWriting(block)))) throw new Error(UNFINISHED);
+    const { rules } = session;
+    const before = await rules.read();
+    await rules.ignore(items);
+    const after = await rules.read();
+    await session.refresh();
+    const covers = (file: string) => items.some((item) => file === item.path || (item.folder && file.startsWith(`${item.path}/`)));
+    const kept = session.snapshot.files.filter((file) => covers(file.path) && session.isKeptForComments(file.path)).length;
+    const note = kept === 0 ? ''
+      : ` ${kept === 1 ? 'A file with comments stays' : `${kept} files with comments stay`} in the list until the comments are closed.`;
+    const answer = await vscode.window.showInformationMessage(`Ignoring ${nameOf(rows)}.${note}`, 'Undo');
+    if (answer !== 'Undo') return;
+    // Rules written in the meantime are not ours to undo.
+    if ((await rules.read()) !== after) await editRules();
+    else {
+      await rules.write(before);
+      await session.refresh();
+    }
+  }
+
+  async function stopIgnoring(rows: readonly Node[]): Promise<void> {
+    const items = toIgnore(rows);
+    if (!current?.rules || items.length === 0) return;
+    const line = await current.rules.stop(items);
+    await current.refresh();
+    if (line === null) return;
+    await editRules(line);
+    void vscode.window.showInformationMessage('This rule covers more than what you chose. Change or delete it, then save.');
+  }
+
+  /** Opens the rules as text, at a line counted from 1. */
+  async function editRules(line?: number): Promise<void> {
+    if (!current?.rules) return;
+    await current.rules.prepare();
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(current.rules.file));
+    const at = line === undefined ? undefined : document.lineAt(Math.min(line, document.lineCount) - 1).range;
+    await vscode.window.showTextDocument(document, { preview: false, ...(at && { selection: at }) });
   }
 
   /** OK without going through the blocks, for changes the user trusts. */
@@ -174,7 +230,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const kept = drafted.length === 0 ? ''
       : ` ${drafted.length === 1 ? 'A block with an unsent draft was' : `${drafted.length} blocks with unsent drafts were`} left as is.`;
     if (approved.length === 0) {
-      void vscode.window.showInformationMessage(kept ? `Nothing was marked OK.${kept}` : 'Everything here is OK already.');
+      void vscode.window.showInformationMessage(kept ? `Nothing was marked Ok.${kept}` : 'Everything here is Ok already.');
       return;
     }
     // Many at once have their own Undo; Alt+U must not skip them and take back something older.
@@ -182,7 +238,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     if (blocks.length === 1) return;
     const count = `${approved.length} ${approved.length === 1 ? 'block' : 'blocks'}`;
     void vscode.window
-      .showInformationMessage(`${count} marked OK in ${where}.${kept}`, 'Undo')
+      .showInformationMessage(`${count} marked Ok in ${where}.${kept}`, 'Undo')
       .then((answer) => answer === 'Undo' && undo());
   }
 
@@ -196,7 +252,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const session = current;
     if (!session) return;
     const restore = 'Restore Previous Code';
-    const only = 'Keep My Code, Undo OK';
+    const only = 'Keep My Code, Undo Ok';
     const name = block ? titleOf(block) : path.posix.basename(own.path);
     const outside = own.edit?.outside.length ?? 0;
     const answer = await vscode.window.showWarningMessage(
@@ -312,7 +368,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         void vscode.window
           .showInformationMessage(`${path.posix.basename(block.path)} is ${wholeFile ? 'back in the project' : 'deleted: nothing else was in it'}.`, 'Undo')
           .then((answer) => (answer === 'Undo' ? actions.undoRevert(record.id) : undefined));
-      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the OK section.'}`, 5000);
+      } else void vscode.window.setStatusBarMessage(`$(discard) ${titleOf(block)}: ${done.toLowerCase()}. ${undoHint() || 'Undo it from the Ok section.'}`, 5000);
       const next = session.nextToReview(Math.max(position, 0));
       if (next) await show(next, where);
     },
@@ -382,14 +438,38 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.setStatusBarMessage(`$(trash) Draft deleted. ${undoHint()}`, 5000);
     },
 
+    async discardAll(): Promise<void> {
+      const session = current;
+      const count = session?.drafts.length ?? 0;
+      if (!session || count === 0) return;
+      const drafts = (number: number) => (number === 1 ? '1 draft' : `${number} drafts`);
+      const held = session.drafts.filter((thread) => thread.held).length;
+      const confirm = 'Delete All';
+      const answer = await vscode.window.showWarningMessage(
+        `Delete ${drafts(count)}?`,
+        {
+          modal: true,
+          detail: `All comments and proposed code that were not sent yet go away${held > 0 ? `, including ${held} saved for later` : ''}. Your files, the general instructions and what was already sent stay as they are.`,
+        },
+        confirm,
+      );
+      if (answer !== confirm) return;
+      const deleted = session.discardAll();
+      if ((await vscode.window.showInformationMessage(`${drafts(deleted.length)} deleted.`, 'Undo')) !== 'Undo') return;
+      const missing = deleted.filter((thread) => !session.restoreDraft(thread)).length;
+      if (missing > 0) {
+        void vscode.window.showWarningMessage(`${drafts(missing)} could not come back: there is a newer one in the same place.`);
+      }
+    },
+
     async approve(blockId: string, where: Surface = 'panel'): Promise<void> {
       if (!current) return;
       const block = current.findBlock(blockId);
       if (block && current.threadsOf(block).some((thread) => thread.state === 'draft')) {
-        const confirm = 'OK and Delete Draft';
+        const confirm = 'Ok and Delete Draft';
         const answer = await vscode.window.showWarningMessage(
           'This block has an unsent draft.',
-          { modal: true, detail: 'OK deletes the draft, so it will not reach the agent.' },
+          { modal: true, detail: 'Ok deletes the draft, so it will not reach the agent.' },
           confirm,
         );
         if (answer !== confirm) return;
@@ -403,7 +483,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (next) await show(next, where);
       else if (where === 'editor') {
         void vscode.window.setStatusBarMessage(
-          current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is OK.',
+          current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is Ok.',
           6000,
         );
       }
@@ -412,9 +492,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     async openFile(blockId: string): Promise<void> {
       const gone = current?.reverted().find(({ id }) => id === blockId);
       if (current && gone && gone.kind !== 'deleted') {
-        await vscode.window.showTextDocument(vscode.Uri.file(path.join(current.repository.root, gone.block.path)), {
+        const uri = editors.uriOf(gone.block.path);
+        await editors.show(uri, () => vscode.window.showTextDocument(uri, {
           viewColumn: besidePanel(), preview: true, selection: new vscode.Range(gone.line, 0, gone.line, 0),
-        });
+        }));
         return;
       }
       const block = current?.findBlock(blockId);
@@ -553,11 +634,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const drafts = current?.drafts.length ?? 0;
     view.description = current ? `${current.scopeLabel}${total > 0 ? ` · ${done}/${total}` : ''}` : '';
     okView.description = done > 0 ? String(done) : '';
+    const ignored = current?.ignored.length ?? 0;
+    ignoredView.description = ignored === 1 ? '1 file' : `${ignored} files`;
     view.badge =
-      total > done ? { value: total - done, tooltip: `${total - done} ${total - done === 1 ? 'block is' : 'blocks are'} not OK yet` } : undefined;
+      total > done ? { value: total - done, tooltip: `${total - done} ${total - done === 1 ? 'block is' : 'blocks are'} not Ok yet` } : undefined;
     const lines = [
       current?.error,
-      total > 0 && done === total && '✓ Everything is OK.',
+      total > 0 && done === total && '✓ Everything is Ok.',
     ].filter(Boolean);
     view.message = lines.join('\n');
     for (const [key, value] of Object.entries({
@@ -566,6 +649,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       hasGenerated: current?.snapshot.files.some((file) => file.generated && file.blocks.some((block) => current?.status(block) !== 'ok')) ?? false,
       empty: current !== null && current.loaded && total === 0,
       since: current?.scope.kind === 'since',
+      hasIgnored: ignored > 0,
     })) {
       void vscode.commands.executeCommand('setContext', `racoon.${key}`, value);
     }
@@ -605,7 +689,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   function onOpen(run: (block: Block, session: ReviewSession) => unknown) {
     return onBlock((block, session) => {
       if (session.status(block) !== 'ok' || editors.isWriting(block)) return run(block, session);
-      void vscode.window.setStatusBarMessage('This block is OK. Undo the OK first.', 4000);
+      void vscode.window.setStatusBarMessage('This block is Ok. Undo the Ok first.', 4000);
       return undefined;
     });
   }
@@ -652,10 +736,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
             `The review data was damaged and starts from scratch. The old copy is at ${damagedCopy}`,
           );
         }
-        const session = new ReviewSession(repository, state, store);
+        // Named for the tab it is edited in.
+        const rules = new IgnoreRules(path.join(context.storageUri.fsPath, name, 'racoon-ignore'));
+        const session = new ReviewSession(repository, state, store, rules);
         current = session;
         context.subscriptions.push(
           { dispose: session.onChange(render) },
+          vscode.workspace.onDidSaveTextDocument(({ uri }) => {
+            if (uri.fsPath.toLowerCase() === vscode.Uri.file(rules.file).fsPath.toLowerCase()) void session.refresh();
+          }),
           ...watch(session),
         );
         await session.refresh();
@@ -674,7 +763,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       panel.showHints();
       recap.showHints();
     }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (['racoon.contextLines', 'racoon.navigateOkBlocks'].some((name) => event.affectsConfiguration(name))) void panel.update();
+    }),
     view,
+    ignoredView,
     okView,
     okView.onDidChangeVisibility(({ visible }) => {
       revealed = '';
@@ -713,6 +806,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     shared('previousFile', () => editors.stepFile(-1)),
     shared('next', (from?: unknown) => step(1, from)),
     shared('previous', (from?: unknown) => step(-1, from)),
+    command(SHORTCUTS.marks, async () => {
+      const shown = await editors.toggleMarks();
+      const key = shortcuts.hint('marks');
+      void vscode.window.setStatusBarMessage(shown
+        ? '$(eye) Blocks are shown in every changed file.'
+        : `$(eye-closed) Blocks are shown only in files you open from Racoon.${key && ` ${key} shows them everywhere.`}`, 5000);
+    }),
     command('racoon.goToBlock', goToBlock),
     shared('ok', onFinished((block) => actions.approve(block.id, 'editor'))),
     shared('revert', onOpen((block) => actions.revert(block.id, 'editor'))),
@@ -766,7 +866,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         return;
       }
       if (current?.isFileOk(file.path) && !current.fileThreads(file.path).some((thread) => thread.state === 'draft')) {
-        void vscode.window.setStatusBarMessage('This file is OK. Undo the OK first.', 4000);
+        void vscode.window.setStatusBarMessage('This file is Ok. Undo the Ok first.', 4000);
         return;
       }
       const inEditor = editor && editors.fileOf(editor.document.uri) === file;
@@ -774,7 +874,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         await panel.commentOnFile(file.path);
         return;
       }
-      if (!inEditor) await vscode.window.showTextDocument(editors.uriOf(file.path));
+      if (inEditor) editors.mark(editor.document.uri);
+      else {
+        const uri = editors.uriOf(file.path);
+        await editors.show(uri, () => vscode.window.showTextDocument(uri));
+      }
       await comments.writeOnFile(file.path);
     }),
     command('racoon.comment.create', (reply: vscode.CommentReply) => comments.create(reply)),
@@ -814,8 +918,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         await panel.open(node.path);
         return;
       }
-      const uri = vscode.Uri.file(path.join(current!.repository.root, node.path));
-      await vscode.commands.executeCommand('vscode.open', uri);
+      const uri = editors.uriOf(node.path);
+      await editors.show(uri, () => vscode.commands.executeCommand('vscode.open', uri));
+    }),
+    command('racoon.ignore', (node?: Node, selected?: Node[]) => ignore(rowsOf('open', node, selected))),
+    command('racoon.stopIgnoring', (node?: Node, selected?: Node[]) => stopIgnoring(rowsOf('ignored', node, selected))),
+    command('racoon.editIgnoreRules', () => editRules()),
+    command('racoon.openIgnored', async (node: Node) => {
+      const file = current?.ignored.find((each) => each.path === node.path);
+      if (file) await editors.showChanges(file);
     }),
     command('racoon.viewAsTree', () => setLayout('tree')),
     command('racoon.viewAsList', () => setLayout('list')),
@@ -829,7 +940,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
-  return { changesView: view, okView, panel, recap, editors, edits, started: start(), session: () => current };
+  return { changesView: view, okView, ignoredView, panel, recap, editors, edits, started: start(), session: () => current };
 }
 
 /** Refreshes the list when files or commits change. */

@@ -37,7 +37,9 @@ export type CodeRole = 'current' | 'deleted' | 'proposed' | 'outside';
 export type MessagePart =
   /** The number is for the agent's answer; `threadId` tells which draft this starts. */
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
-  | { readonly kind: 'text' | 'comment'; readonly text: string }
+  /** `proposal`: stands for the proposed code, when that is to delete everything. */
+  | { readonly kind: 'text'; readonly text: string; readonly proposal?: true }
+  | { readonly kind: 'comment'; readonly text: string }
   | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly role: CodeRole }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] }
   | { readonly kind: 'closing'; readonly text: string };
@@ -85,7 +87,7 @@ function entry({ thread, block, own, anchor }: OutgoingComment, number: number, 
   }
   if (anchor.removed.length > 0 && block?.change === 'removed') code('deleted', 'Deleted code', anchor.removed.join('\n'));
   parts.push(...comment);
-  if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.' });
+  if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.', proposal: true });
   else if (thread.code !== undefined) {
     code('proposed', 'Proposed code', thread.code);
   }
