@@ -13,6 +13,7 @@ export interface RecapActions {
   /** Opens the message as a normal document, to change it by hand. */
   openText(): Promise<void>;
   copyLast(): Promise<void>;
+  discard(threadId: string, offerUndo: boolean): void;
   /** Shows the code a draft is about. */
   openThread(thread: Thread): Promise<void>;
   editCode(blockId: string): Promise<void>;
@@ -120,7 +121,7 @@ export class RecapPage {
         return message.option === 'keepNote'
           ? session.setForm({}, message.on)
           : session.setForm({ [message.option]: message.on });
-      case 'discard': session.discard(message.threadId); return;
+      case 'discard': return this.#actions.discard(message.threadId, true);
       case 'acknowledge': return session.acknowledge(message.threadId);
       case 'resend': return session.resend(message.threadId);
       case 'open': return thread && this.#actions.openThread(thread);

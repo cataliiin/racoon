@@ -19,6 +19,7 @@ export interface PanelActions {
   apply(threadId: string): Promise<void>;
   propose(blockId: string): Promise<void>;
   discard(threadId: string): void;
+  goToCode(threadId: string): Promise<void>;
   recap(): Promise<void>;
   pickScope(): Promise<void>;
   pickFilter(): void;
@@ -242,6 +243,8 @@ export class ReviewPanel {
       case 'draft':
         session.saveComment(message.blockId, message.comment, message.threadId ?? undefined);
         return;
+      case 'comment': return session.editDraft(message.threadId, message.comment);
+      case 'goToCode': return this.#actions.goToCode(message.threadId);
       case 'propose': return this.#actions.propose(message.blockId);
       case 'fileDraft':
         session.saveFileDraft(message.path, message.comment, message.threadId ?? undefined);

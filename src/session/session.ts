@@ -7,6 +7,7 @@ import { type OutsideChange, placesAfter } from '../core/proposal.ts';
 import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/revert.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
 import { locate } from '../core/tracking.ts';
+import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/whereabouts.ts';
 import {
   allBlocks, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
   type Snapshot, type Thread,
@@ -92,6 +93,8 @@ export class ReviewSession {
   readonly #state: ReviewState;
   readonly #listeners = new Set<() => void>();
   readonly #places = new Map<string, string>();
+  /** For the comments without a block, what became of their code. */
+  #whereabouts: ReadonlyMap<string, Whereabouts> = new Map();
   /** Blocks of the previous list, still on screen while a new one arrives. */
   #recent = new Map<string, Block>();
   #approved: ReadonlySet<string> = new Set();
@@ -169,7 +172,7 @@ export class ReviewSession {
       }
       const snapshot = await readSnapshot(this.repository, base);
       const scopeLabel = await this.#describeScope(scope, head);
-      await Promise.all([this.#match(snapshot), this.#sort(snapshot)]);
+      const [found] = await Promise.all([this.#look(snapshot), this.#match(snapshot), this.#sort(snapshot)]);
       // The scope may have been switched while Git was working.
       if (scope !== this.#state.scope) return this.#refresh();
 
@@ -180,6 +183,7 @@ export class ReviewSession {
         this.#recent = new Map(previous.map((block) => [block.id, block]));
       }
       this.#everything = snapshot;
+      this.#whereabouts = found;
       this.#leaveOutIgnored();
       this.scopeLabel = scopeLabel;
       this.#approved = approved;
@@ -226,6 +230,19 @@ export class ReviewSession {
       thread.track = anchorOf(block);
     }
     this.#leaveOutIgnored();
+  }
+
+  /** Looks in the files for the code of the comments that have no block. */
+  async #look(snapshot: Snapshot): Promise<Map<string, Whereabouts>> {
+    const loose = this.#state.threads.filter(({ track }) => track.kind !== 'file' && !locate(track, snapshot));
+    const files = new Map<string, Promise<string | null>>();
+    const found = new Map<string, Whereabouts>();
+    for (const thread of loose) {
+      const name = thread.track.path;
+      if (!files.has(name)) files.set(name, readFile(path.join(this.repository.root, name), 'utf8').catch(() => null));
+      found.set(thread.id, whereabouts(thread, await files.get(name)!));
+    }
+    return found;
   }
 
   async #match(snapshot: Snapshot): Promise<void> {
@@ -319,7 +336,20 @@ export class ReviewSession {
       (thread) =>
         thread.track.kind !== 'file' &&
         !this.#places.has(thread.id) && (path === undefined || thread.track.path === path),
-    );
+      // Where they were in the file, also for one that was closed and came back.
+    ).sort(({ track: a }, { track: b }) => (a.path === b.path ? a.newStart - b.newStart : a.path < b.path ? -1 : 1));
+  }
+
+  /** What became of the code of a comment without a block; null for the others. */
+  whereabouts(thread: Thread): Whereabouts | null {
+    if (thread.track.kind === 'file' || this.#places.has(thread.id)) return null;
+    return this.#whereabouts.get(thread.id) ?? NOT_IN_REVIEW;
+  }
+
+  /** Requests without a block, which only the user can tell are settled. */
+  get unsettled(): Thread[] {
+    // What was said about the user's own code asks for nothing.
+    return this.looseThreads().filter((thread) => thread.state === 'sent' && !thread.own);
   }
 
   /** Comments about a whole file. */
@@ -600,17 +630,19 @@ export class ReviewSession {
     return drafts;
   }
 
-  /** Brings a deleted draft back, unless another one has been started in its place. */
+  /** Brings a deleted comment back, unless another draft has been started in its place. */
   restoreDraft(thread: Thread): boolean {
     if (this.#thread(thread.id)) return false;
     this.#state.threads.push(thread);
     this.#locateThreads();
     const block = this.blockOf(thread);
-    if (this.#draftNextTo(thread)) {
+    if (thread.state === 'draft' && this.#draftNextTo(thread)) {
       this.#remove(thread);
       return false;
     }
-    if (block && !thread.own) this.#setApproved(block, false);
+    // Its code was last looked for before it was deleted.
+    if (!block && thread.track.kind !== 'file' && !this.#whereabouts.has(thread.id)) void this.refresh();
+    if (block && !thread.own && thread.state === 'draft') this.#setApproved(block, false);
     this.#changed();
     return true;
   }
@@ -673,7 +705,10 @@ export class ReviewSession {
       .map((thread) => {
         const block = this.blockOf(thread) ?? null;
         const own = thread.own === true && (!block || this.isOwn(block));
-        return { thread, block, own, anchor: block ? anchorOf(block) : thread.track.kind === 'file' ? thread.track : thread.origin };
+        const where = this.whereabouts(thread);
+        // The same code may be on other lines by now.
+        const last = where?.start ? { ...thread.origin, newStart: where.start } : thread.origin;
+        return { thread, block, own, where, anchor: block ? anchorOf(block) : thread.track.kind === 'file' ? thread.track : last };
       });
   }
 
@@ -774,8 +809,9 @@ export class ReviewSession {
       thread.origin = anchor;
       sent.add(thread);
     }
-    // History lasts one round.
-    const dropped = this.#state.threads.filter((thread) => thread.state === 'sent' && !sent.has(thread));
+    // History lasts one round, except for what would leave without ever coming back to be reviewed.
+    const { unsettled } = this;
+    const dropped = this.#state.threads.filter((thread) => thread.state === 'sent' && !sent.has(thread) && !unsettled.includes(thread));
     this.#state.threads = this.#state.threads.filter((thread) => !dropped.includes(thread));
     const { lastSent } = this.#state;
     this.#state.lastSent = { at: Date.now(), count: outgoing.length, text: message };

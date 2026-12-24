@@ -96,15 +96,15 @@ function lastMessage(current: RecapState): HTMLElement[] {
   ].filter((part) => part !== false);
 }
 
-/** Requests sent before, in the last message or earlier, on code that is still the same. */
+/** Requests sent before that nothing shows to be settled. */
 function unanswered(current: RecapState): HTMLElement {
-  return card(current.message === '' ? 'Waiting for the agent' : 'Asked, but still unchanged', false,
+  return card('Open requests', 'Sent before, and not settled yet.',
     ...current.unanswered.map((item) => h('div', { class: 'asked' },
-      h('p', { class: 'quiet place' }, item.place),
+      h('p', { class: 'quiet place' }, `${item.place} · ${item.news}`),
       h('p', { class: 'said' }, item.comment),
       h('div', { class: 'tools' },
         quiet('Ask again', () => post({ type: 'resend', threadId: item.id }), `resend:${item.id}`, 'Adds it to the new message'),
-        quiet('Drop', () => post({ type: 'discard', threadId: item.id }), `drop:${item.id}`, 'You no longer need this change')))));
+        quiet('Done', () => post({ type: 'discard', threadId: item.id }), `drop:${item.id}`, 'It is settled, or you no longer need it')))));
 }
 
 // --- The message, which is also where it is edited ---
@@ -154,7 +154,7 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
       h('code', { class: 'path' }, item.path),
       h('span', { class: 'quiet place' }, place),
       h('span', { class: 'space' }),
-      quiet('Go to code', act('open'), `open:${item.id}`),
+      quiet(item.canOpen ? 'Go to code' : 'Show comment', act('open'), `open:${item.id}`),
       item.held
         ? button('Add to message', () => post({ type: 'hold', threadId: item.id, held: false }), { key: `hold:${item.id}` })
         : quiet('Send later', () => post({ type: 'hold', threadId: item.id, held: true }), `hold:${item.id}`,
@@ -272,7 +272,7 @@ function tabs(current: RecapState): HTMLElement {
     tab('Plain text', 'text', 0, 'The new message, exactly as it gets copied'),
     held > 0 && tab('Saved for later', 'later', held, 'Comments that are not in this message'),
     hasLast(current) && tab('Last message', 'last', waiting,
-      waiting > 0 ? `What you sent before. Still unchanged: ${plural(waiting, 'request')}` : 'What you sent before'));
+      waiting > 0 ? `What you sent before, with ${plural(waiting, 'open request')}` : 'What you sent before'));
 }
 
 const VIEWS: Record<View, (current: RecapState) => HTMLElement[]> = {
@@ -308,7 +308,7 @@ function render(): void {
           h('span', { class: 'space' }),
           quiet('Continue review', () => post({ type: 'review' }), 'next')),
         ...VIEWS[view](current)),
-      aside && h('aside', { class: 'scroll', key: `aside:${view}`, attributes: { 'aria-label': isNew ? 'About the message' : 'Requests without a change' } }, aside)),
+      aside && h('aside', { class: 'scroll', key: `aside:${view}`, attributes: { 'aria-label': isNew ? 'About the message' : 'Open requests' } }, aside)),
     h('footer', { class: 'row' },
       h('span', { class: nothing ? 'quiet' : 'count' }, summary),
       h('span', { class: 'space' }),

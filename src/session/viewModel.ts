@@ -193,6 +193,7 @@ function readableCode(origin: Anchor): readonly string[] {
 
 function threadView(session: ReviewSession, thread: Thread): ThreadView {
   const { origin } = thread;
+  const where = session.whereabouts(thread);
   return {
     id: thread.id,
     state: thread.state,
@@ -204,7 +205,9 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     own: thread.own ?? false,
     changed: session.changedSince(thread),
     oldCode: withoutCarriageReturns(readableCode(origin)),
-    place: [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
+    // Lines of an earlier version would only mislead.
+    place: where ? (origin.label ?? '') : [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
+    where: where && { text: where.shown, canOpen: where.present },
   };
 }
 
@@ -401,6 +404,15 @@ export function blocksHidden(count: number): string {
   return count === 0 ? 'the rest is Ok' : `${count} ${count === 1 ? 'block' : 'blocks'} hidden`;
 }
 
+/** Said once every block is Ok; null before that. */
+export function finishedText(session: ReviewSession): string | null {
+  const { done, total } = session.progress();
+  if (total === 0 || done < total) return null;
+  // On blocks there can be none: they would not be Ok.
+  const left = session.looseThreads().length + session.fileThreads().filter((thread) => thread.state === 'draft').length;
+  return left === 0 ? '✓ Everything is Ok.' : `✓ Every block is Ok · ${left} ${left === 1 ? 'comment' : 'comments'} left`;
+}
+
 /** Something in the file waits for the user. */
 export function isOpen(session: ReviewSession, path: string): boolean {
   const blocks = session.findFile(path)?.blocks ?? [];
@@ -456,6 +468,7 @@ export async function panelState(
     scope: session.scopeLabel,
     error: session.error,
     ...session.progress(),
+    finished: finishedText(session),
     drafts: session.drafts.length,
     fileIndex: shown === null ? 0 : paths.indexOf(shown),
     fileCount: paths.length,
@@ -540,12 +553,14 @@ export function recapState(session: ReviewSession): RecapState {
         changed: kind === 'block' && session.changedSince(thread),
         held: thread.held ?? false,
         canPropose: block?.kind === 'code' && !isCell(block) && (session.findFile(block.path)?.editable ?? false),
+        canOpen: kind !== 'loose' || (session.whereabouts(thread)?.present ?? false),
       };
     }),
-    unanswered: session.unanswered.map((thread) => ({
+    unanswered: [...session.unanswered, ...session.unsettled].map((thread) => ({
       id: thread.id,
       place: [thread.track.path, thread.track.label].filter(Boolean).join(' · '),
       comment: thread.comment.trim() || 'Your proposed code',
+      news: session.whereabouts(thread)?.shown ?? 'still unchanged',
     })),
     toReview: allBlocks(session.snapshot).filter((block) => session.status(block) === 'needs_review').length,
     message: empty ? '' : session.preview(),

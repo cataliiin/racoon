@@ -40,6 +40,8 @@ export interface ThreadView {
   readonly changed: boolean;
   readonly oldCode: string;
   readonly place: string;
+  /** Without a block: what became of the code, and whether there is something to open. */
+  readonly where: { readonly text: string; readonly canOpen: boolean } | null;
 }
 
 /** The user's version of a block, with what it changes in the lines around it. */
@@ -136,6 +138,8 @@ export interface PanelState {
   readonly error: string | null;
   readonly done: number;
   readonly total: number;
+  /** Said when no block is left to review. */
+  readonly finished: string | null;
   readonly drafts: number;
   /** Among the files the filter shows; -1 when this one is not. */
   readonly fileIndex: number;
@@ -180,6 +184,8 @@ export type ToExtension =
   | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'media'; readonly path: string; readonly version: string }
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'filter' | 'clearFilter' | 'nextFile' | 'previousFile' }
+  /** Changes a draft that has no block. */
+  | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }
   | { readonly type: 'approve' | 'withdraw' | 'revert' | 'open' | 'propose'; readonly blockId: string }
   /** `code` may come with lines around the block: so many of the file's lines above and below it. */
@@ -195,7 +201,7 @@ export type ToExtension =
       readonly comment: string;
     }
   | {
-      readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply';
+      readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply' | 'goToCode';
       readonly threadId: string;
     };
 
@@ -250,6 +256,8 @@ export interface RecapItem {
   readonly changed: boolean;
   readonly held: boolean;
   readonly canPropose: boolean;
+  /** There is code to go to, not only the comment. */
+  readonly canOpen: boolean;
 }
 
 export type PartView =
@@ -267,8 +275,8 @@ export interface RecapState {
   readonly verified: boolean;
   readonly reply: boolean;
   readonly items: readonly RecapItem[];
-  /** Sent before, without any change since. */
-  readonly unanswered: readonly { readonly id: string; readonly place: string; readonly comment: string }[];
+  /** Sent before, without any change since, or with nothing left in the review to tell. */
+  readonly unanswered: readonly { readonly id: string; readonly place: string; readonly comment: string; readonly news: string }[];
   readonly toReview: number;
   /** Exactly what gets copied; empty when there is nothing to send. */
   readonly message: string;

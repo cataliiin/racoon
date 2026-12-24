@@ -244,8 +244,8 @@ function history(thread: ThreadView): HTMLElement {
       button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link', title: 'Turns it back into a draft, with the current code',
       }),
-      button('Drop', () => post({ type: 'discard', threadId: thread.id }), {
-        key: `dismiss:${thread.id}`, class: 'link', title: 'Hides the comment without approving the block',
+      button('Done', () => post({ type: 'discard', threadId: thread.id }), {
+        key: `dismiss:${thread.id}`, class: 'link', title: 'Closes the request without marking the block Ok',
       }),
     ),
     thread.comment && h('p', { class: 'comment' }, thread.comment),
@@ -254,28 +254,52 @@ function history(thread: ThreadView): HTMLElement {
   );
 }
 
+/** The text being typed is newer than the one that has just arrived. */
+function typedIn(key: string, received: string): string {
+  const focused = document.activeElement;
+  return focused instanceof HTMLTextAreaElement && focused.dataset['key'] === key ? focused.value : received;
+}
+
+/** A comment that has no block left to be under: what became of its code, and what can be done about it. */
 function loose(thread: ThreadView): HTMLElement {
+  const { id, where } = thread;
   const draft = thread.state === 'draft';
-  return h(
-    'section',
-    { class: 'history', attributes: { 'aria-label': 'Comment without a block' } },
-    h(
-      'div',
-      { class: 'history-head' },
-      h('strong', {}, draft ? 'Draft' : 'You asked'),
-      h('span', { class: 'quiet' }, thread.place),
-      h('span', { class: 'space' }),
-      !draft && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
-        key: `resend:${thread.id}`, class: 'link',
+  const active = id === activeId;
+  const card = h('article', {
+    class: `block ${thread.state}${active ? ' active' : ''}`,
+    attributes: { 'data-block': id, 'aria-label': `Comment on ${thread.place || 'code'}, ${where?.text ?? ''}`, ...(active && { 'aria-current': 'true' }) },
+  }, h('div', { class: 'head row', attributes: { tabindex: '-1' } },
+    h('span', { class: 'title' }, thread.place || 'Comment'), h('span', { class: 'quiet' }, where?.text ?? '')));
+  card.addEventListener('focusin', () => setActive(id));
+  card.addEventListener('mousedown', () => setActive(id));
+
+  const about = h('div', { class: 'history' });
+  if (draft) {
+    const key = `loose:${id}`;
+    const field = textarea(key, 'Comment for the agent', typedIn(key, thread.comment), (comment) => {
+      // Emptying it on the way to other words must not delete the draft.
+      if (comment.trim() !== '' || thread.code !== null) post({ type: 'comment', threadId: id, comment });
+    });
+    about.append(field);
+  } else {
+    about.append(h('strong', {}, 'You asked'));
+    if (thread.comment) about.append(h('p', { class: 'comment' }, thread.comment));
+  }
+  if (thread.code !== null) about.append(h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)));
+  if (thread.oldCode) about.append(h('details', {}, h('summary', {}, 'The code you commented on'), plainCode(thread.oldCode)));
+  card.append(about, h('div', { class: 'actions row' },
+    draft ? button('Delete draft', () => post({ type: 'discard', threadId: id }), { key: `dismiss:${id}`, shortcut: hints.deleteDraft })
+      : button('Done', () => post({ type: 'discard', threadId: id }), {
+        key: `dismiss:${id}`, class: 'primary', title: 'It is settled, or you no longer need it',
       }),
-      button(draft ? 'Delete' : 'Drop', () => post({ type: 'discard', threadId: thread.id }), {
-        key: `dismiss:${thread.id}`, class: 'link',
-      }),
-    ),
-    thread.comment && h('p', { class: 'comment' }, thread.comment),
-    thread.code !== null && h('details', {}, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)),
-    h('details', {}, h('summary', {}, 'The code you commented on'), plainCode(thread.oldCode)),
-  );
+    !draft && button('Ask again', () => post({ type: 'resend', threadId: id }), {
+      key: `resend:${id}`, title: 'Turns it back into a draft, for the next message',
+    }),
+    h('span', { class: 'space' }),
+    where?.canOpen && button('Go to code', () => post({ type: 'goToCode', threadId: id }), {
+      key: `code:${id}`, class: 'link', shortcut: hints.open,
+    })));
+  return card;
 }
 
 /** What a proposal changes away from its block. */
@@ -788,8 +812,8 @@ function body(current: PanelState): HTMLElement {
     ));
     return main;
   }
-  if (current.total > 0 && current.done === current.total) {
-    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, '✓ Everything is Ok.'));
+  if (current.finished) {
+    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, current.finished));
   } else if (filter && filter.left === 0) {
     main.append(h('div', { class: 'finished row', attributes: { role: 'status' } },
       `✓ Everything in ${filter.label} is Ok.`,
@@ -798,11 +822,7 @@ function body(current: PanelState): HTMLElement {
   const about = fileCard(file);
   if (about) main.append(about);
   if (file.loose.length > 0) {
-    main.append(
-      h('h2', {}, 'Comments on code not shown here'),
-      h('p', { class: 'quiet' }, 'The code was rewritten, or it is not among the changes you are reviewing now.'),
-      ...file.loose.map(loose),
-    );
+    main.append(...file.loose.map(loose));
   }
   if (file.media && !file.whole) {
     main.append(h('section', { class: 'block', attributes: { 'aria-label': 'Preview' } },
@@ -940,6 +960,10 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   }
   // A block that changed: stay with its new version, or at least nearby.
   const successor = (id: string | null): string | null => {
+    // A draft that has just lost its block goes on without one.
+    const drafted = before.find((block) => block.id === id)?.threads ?? [];
+    const loose = state?.file?.loose.find((thread) => thread.id === id || drafted.some((other) => other.id === thread.id));
+    if (loose) return loose.id;
     const index = before.findIndex((block) => block.id === id);
     const named = blocks.filter((block) => block.title === before[index]?.title);
     // The id alone may now be of another block, with the same change.
@@ -1011,6 +1035,12 @@ function press(action: KeyAction): void {
   const block = activeBlock();
   const entry = block && entries.get(block.id);
   const open = block !== undefined && block.status !== 'ok';
+  const comment = state?.file?.loose.find((thread) => thread.id === activeId);
+  if (comment) {
+    if (action === 'open' && comment.where?.canOpen) return post({ type: 'goToCode', threadId: comment.id });
+    if (action === 'deleteDraft' && comment.state === 'draft') return post({ type: 'discard', threadId: comment.id });
+    if (action === 'comment' && comment.state === 'draft') return void focusKey(`loose:${comment.id}`);
+  }
   switch (action) {
     case 'previous': return step(-1);
     case 'next': return step(1);

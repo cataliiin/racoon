@@ -166,7 +166,7 @@ Press `Alt+C` to comment on a block, or `Alt+W` to comment on the whole file. Sa
 
 In the panel, comments are saved as you type. In the editor, choose **Save Draft**, because VS Code does not tell extensions about text still in a comment box.
 
-If the code changes while your comment is still a draft, Racoon warns you. If its block can no longer be found, the comment moves to the file. It is never dropped.
+If the code changes while your comment is still a draft, Racoon warns you. If its block leaves the review, the comment [stays in the list](#comments-without-a-block). It is never dropped.
 
 ## Proposing code
 
@@ -233,7 +233,21 @@ To skip this screen, run **Racoon: Copy Message and Mark as Sent** from the Comm
 
 When the agent changes a block you commented on, it comes back to review with your request and the earlier code above it.
 
-The **Last message** tab in Review and Send shows the whole text you sent, and **Copy again** puts it back on the clipboard. Next to it are the requests the agent has not acted on, and the tab shows how many there are. **Ask again** puts one in the next message, and **Drop** gives it up.
+The **Last message** tab in Review and Send shows the whole text you sent, and **Copy again** puts it back on the clipboard. Next to it are the open requests, and the tab shows how many there are. **Ask again** puts one in the next message, and **Done** closes it.
+
+### Comments without a block
+
+The code you commented on can leave the review: it was committed, you chose another starting point, or the change was taken out. Your comment then gets a row of its own under the file, which tells what became of the code:
+
+| The row says | Meaning |
+| --- | --- |
+| still in the file, line 42 | The code is as it was, only not among the changes you are reviewing |
+| changed since, now at line 42 | It was rewritten, and the new version is not in the review either |
+| no longer in the file | It was rewritten or removed, and Racoon cannot tell where |
+
+Click the row to see your comment and the code you wrote it about. **Go to code** opens the file at that line, when there is one. Choose **Done** if a request is settled, or **Ask again** if it is not. Racoon does not decide this for you: that the code changed does not mean it changed the way you asked.
+
+An open request stays until you choose, even after you send other messages. `Alt+U` takes back **Done**. If the block comes back to the review, the comment goes back under it.
 
 ## Filtering by kind of file
 

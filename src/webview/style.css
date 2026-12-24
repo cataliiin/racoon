@@ -180,7 +180,7 @@ kbd {
   box-shadow: 0 0 0 1px var(--accent), 0 2px 14px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 /* The frame of the card already shows where the focus is. */
-.focused .block.active > .diff:focus-visible { outline: none; }
+.focused .block.active > .diff:focus-visible, .head[tabindex='-1']:focus-visible { outline: none; }
 .focused .block.active kbd { opacity: 1; }
 .block:not(.active) kbd, body:not(.focused) kbd { opacity: 0.25; }
 .block:not(.active) button.primary {

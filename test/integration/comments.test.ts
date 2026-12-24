@@ -208,7 +208,7 @@ test('tracking: a block split without a clear successor goes to file level', asy
   await session.refresh();
   assert.equal(blocks(session).length, 2);
   assert.deepEqual(session.looseThreads('a.txt').map((thread) => thread.comment), ['prea mult']);
-  assert.match(session.preview(), /This code has changed since/);
+  assert.match(session.preview(), /This code is no longer in the file the way I saw it\. Below/);
 });
 
 test('text written while the block changes is never lost', async (t) => {

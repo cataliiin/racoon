@@ -222,9 +222,9 @@
       },
       {
         "command": "racoon.comment.dismiss",
-        "title": "Drop",
+        "title": "Done",
         "category": "Racoon",
-        "icon": "$(close)"
+        "icon": "$(check)"
       },
       {
         "command": "racoon.write.propose",
@@ -406,6 +406,30 @@
         "command": "racoon.addToCategory",
         "title": "Add to Category…",
         "category": "Racoon"
+      },
+      {
+        "command": "racoon.list.done",
+        "title": "Done",
+        "category": "Racoon",
+        "icon": "$(check)"
+      },
+      {
+        "command": "racoon.list.resend",
+        "title": "Ask Again",
+        "category": "Racoon",
+        "icon": "$(redo)"
+      },
+      {
+        "command": "racoon.list.discard",
+        "title": "Delete Draft",
+        "category": "Racoon",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "racoon.list.goToCode",
+        "title": "Go to Code",
+        "category": "Racoon",
+        "icon": "$(go-to-file)"
       }
     ],
     "menus": {
@@ -601,6 +625,36 @@
           "command": "racoon.addToCategory",
           "when": "view =~ /^racoon\\.(changes|ok)$/ && viewItem =~ /^(file|folder)(\\..*)?$/",
           "group": "3_ignore@2"
+        },
+        {
+          "command": "racoon.list.done",
+          "when": "view == racoon.changes && viewItem == comment.sent",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.list.discard",
+          "when": "view == racoon.changes && viewItem == comment.draft",
+          "group": "inline@1"
+        },
+        {
+          "command": "racoon.list.done",
+          "when": "view == racoon.changes && viewItem == comment.sent",
+          "group": "1_comment@1"
+        },
+        {
+          "command": "racoon.list.resend",
+          "when": "view == racoon.changes && viewItem == comment.sent",
+          "group": "1_comment@2"
+        },
+        {
+          "command": "racoon.list.discard",
+          "when": "view == racoon.changes && viewItem == comment.draft",
+          "group": "1_comment@1"
+        },
+        {
+          "command": "racoon.list.goToCode",
+          "when": "view == racoon.changes && viewItem =~ /^comment\\./ && !listMultiSelection",
+          "group": "2_file@1"
         }
       ],
       "commandPalette": [
@@ -798,6 +852,22 @@
         },
         {
           "command": "racoon.addToCategory",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.done",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.resend",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.discard",
+          "when": "false"
+        },
+        {
+          "command": "racoon.list.goToCode",
           "when": "false"
         }
       ],

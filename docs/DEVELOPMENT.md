@@ -61,6 +61,7 @@ test/
 | How changes become blocks | `src/core/blocks.ts`, `src/core/symbols.ts` |
 | When Ok still holds | `src/core/approvals.ts` |
 | How a comment finds its block again | `src/core/tracking.ts` |
+| What became of code that left the review | `src/core/whereabouts.ts` |
 | The text the agent gets | `src/core/message.ts` |
 | What a user action does | `src/session/session.ts` |
 | Commands and notifications | `src/extension/extension.ts` |

@@ -1,5 +1,6 @@
 import { cellSource, isCell } from './notebook.ts';
 import type { Anchor, Block, Snapshot, Thread } from './types.ts';
+import { NOT_IN_REVIEW, type Whereabouts } from './whereabouts.ts';
 
 export interface OutgoingComment {
   thread: Thread;
@@ -9,6 +10,8 @@ export interface OutgoingComment {
   own: boolean;
   /** The block as it is now, or as it was when last seen. */
   anchor: Anchor;
+  /** What is known about its code, when there is no block. */
+  where?: Whereabouts | null;
 }
 
 /** What the message says besides the comments. */
@@ -75,7 +78,7 @@ function readable(anchor: Anchor, thread: Thread): Anchor {
   return { ...anchor, code: cellSource(anchor.code) ?? anchor.code, removed: cellSource(anchor.removed) ?? anchor.removed };
 }
 
-function entry({ thread, block, own, anchor: exact }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+function entry({ thread, block, own, anchor: exact, where }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
   const anchor = readable(exact, thread);
   const { path } = anchor;
   const comment: MessagePart[] = thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() }];
@@ -85,7 +88,7 @@ function entry({ thread, block, own, anchor: exact }: OutgoingComment, number: n
   const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · '))];
   const code = (role: CodeRole, title: string, text: string) => parts.push({ kind: 'code', title, code: text, path, role });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
-  else if (!block) parts.push({ kind: 'text', text: 'This code has changed since, or is not among the changes I am looking at now. Below is what I commented on.' });
+  else if (!block) parts.push({ kind: 'text', text: `${(where ?? NOT_IN_REVIEW).told} Below is what I commented on.` });
   if (block?.note) parts.push({ kind: 'text', text: `Change: ${block.note}` });
 
   // Without a block, or to say what to delete, the code is the only way to tell what is meant.

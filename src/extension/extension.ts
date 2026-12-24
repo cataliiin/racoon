@@ -9,7 +9,7 @@ import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { filterView, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
+import { filterView, finishedText, listedPaths, revertWords, titleOf } from '../session/viewModel.ts';
 import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
 import { EditorComments, type ShownComment } from './editorComments.ts';
 import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
@@ -50,7 +50,7 @@ interface Decision {
   readonly id: string;
   /** Set when the user wrote the code. */
   readonly own?: OwnBlock;
-  /** A draft that was deleted. */
+  /** A comment that was deleted, or marked as done. */
   readonly thread?: Thread;
 }
 
@@ -413,7 +413,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   const actions = {
     reading(blockId: string): void {
-      const path = current?.findBlock(blockId)?.path ?? current?.reverted().find(({ id }) => id === blockId)?.block.path;
+      const path = current?.findBlock(blockId)?.path ?? current?.reverted().find(({ id }) => id === blockId)?.block.path ??
+        current?.looseThreads().find(({ id }) => id === blockId)?.track.path;
       if (path) follow({ path, blockId });
     },
 
@@ -506,6 +507,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           if (!session.restoreDraft(thread)) continue;
           const about = session.blockOf(thread);
           if (about) await show(about, where);
+          else await panel.open(thread.track.path, thread.id);
           return;
         }
         const blocks = () => session.findFile(file)?.blocks ?? [];
@@ -526,11 +528,44 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.setStatusBarMessage('There is nothing to undo.', 3000);
     },
 
-    discard(threadId: string): void {
-      const thread = current?.discard(threadId);
-      if (thread?.state !== 'draft') return;
+    /** Deletes a draft, or closes a request. In Review and Send there is no key to undo it with. */
+    discard(threadId: string, offerUndo = false): void {
+      const session = current;
+      const thread = session?.discard(threadId);
+      if (!session || !thread) return;
+      const what = thread.state === 'draft' ? 'Draft deleted.' : 'Request marked as done.';
+      if (offerUndo) {
+        void vscode.window.showInformationMessage(what, 'Undo').then((answer) => {
+          if (answer === 'Undo' && !session.restoreDraft(thread)) {
+            void vscode.window.showWarningMessage('It could not come back: there is a newer draft in the same place.');
+          }
+        });
+        return;
+      }
       decisions.push({ path: thread.track.path, id: thread.id, thread });
-      void vscode.window.setStatusBarMessage(`$(trash) Draft deleted. ${undoHint()}`, 5000);
+      void vscode.window.setStatusBarMessage(`$(${thread.state === 'draft' ? 'trash' : 'check'}) ${what} ${undoHint()}`, 5000);
+    },
+
+    /** Goes to where the code of a comment is now, in the review or only in the file. */
+    async goToCode(threadId: string): Promise<void> {
+      const session = current;
+      const thread = [...session?.looseThreads() ?? [], ...session?.drafts ?? []].find(({ id }) => id === threadId);
+      if (!session || !thread) return;
+      const block = session.blockOf(thread);
+      if (block) {
+        await show(block);
+        return;
+      }
+      const where = session.whereabouts(thread);
+      if (!where?.present) {
+        await panel.open(thread.track.path, thread.id);
+        return;
+      }
+      const uri = editors.uriOf(thread.track.path);
+      const at = where.line === null ? undefined : new vscode.Range(where.line - 1, 0, where.line - 1, 0);
+      await editors.show(uri, () => vscode.commands.executeCommand('vscode.open', uri, {
+        viewColumn: besidePanel(), preview: true, ...(at && { selection: at }),
+      }));
     },
 
     async discardAll(): Promise<void> {
@@ -580,7 +615,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         const filter = filterView(current);
         void vscode.window.setStatusBarMessage(
           filter && filter.hidden > 0 ? `$(filter-filled) Nothing left in ${filter.label}. The filter hides ${filter.hidden === 1 ? '1 more block' : `${filter.hidden} more blocks`}.`
-          : current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : '$(check) Everything is Ok.',
+          : current.drafts.length > 0 ? '$(check) Nothing left to read. Your drafts are ready to send.' : finishedText(current)?.replace('✓', '$(check)') ?? '',
           6000,
         );
       }
@@ -706,9 +741,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     },
 
     async openThread(thread: Thread): Promise<void> {
-      const block = current?.blockOf(thread);
-      if (block) await show(block);
-      else await panel.open(thread.track.path);
+      if (thread.track.kind === 'file') await panel.open(thread.track.path);
+      else await actions.goToCode(thread.id);
     },
 
     async review(): Promise<void> {
@@ -752,7 +786,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       total > done ? { value: total - done, tooltip: `${total - done} ${total - done === 1 ? 'block is' : 'blocks are'} not Ok yet` } : undefined;
     const lines = [
       current?.error,
-      total > 0 && done === total && '✓ Everything is Ok.',
+      current && finishedText(current),
     ].filter(Boolean);
     view.message = lines.join('\n');
     for (const [key, value] of Object.entries({
@@ -814,6 +848,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     return async (item: CommentItem) => {
       const id = comments.threadIdOf(item);
       if (id) await run(id);
+    };
+  }
+
+  /** For the comments that have a row of their own in the list. */
+  function onRows(run: (threadId: string) => unknown) {
+    return async (node?: Node, selected?: Node[]) => {
+      for (const row of rowsOf('open', node, selected)) if (row.kind === 'comment') await run(row.thread.id);
     };
   }
 
@@ -1010,7 +1051,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (draft) comments.edit(draft);
     })),
     command('racoon.comment.delete', onThread(actions.discard)),
-    command('racoon.comment.dismiss', onThread((id) => current?.discard(id))),
+    command('racoon.list.discard', onRows((id) => actions.discard(id))),
+    command('racoon.list.done', onRows((id) => actions.discard(id))),
+    command('racoon.list.resend', onRows((id) => current?.resend(id))),
+    command('racoon.list.goToCode', onRows(actions.goToCode)),
+    command('racoon.comment.dismiss', onThread(actions.discard)),
     command('racoon.comment.resend', onThread((id) => current?.resend(id))),
     command('racoon.comment.editCode', onThread(async (id) => {
       const draft = current?.drafts.find((thread) => thread.id === id);
