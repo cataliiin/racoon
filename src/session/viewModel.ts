@@ -3,6 +3,7 @@ import path from 'node:path';
 import { CONTEXT_LINES, contextAround } from '../core/contextLines.ts';
 import { highlightLines, type Token } from '../core/highlight.ts';
 import { imageType } from '../core/images.ts';
+import { type Document, documentChange, isMarkdown, readMarkdown } from '../core/markdown.ts';
 import { lineRange, type MessagePart } from '../core/message.ts';
 import { allBlocks, type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../core/types.ts';
 import { compareLines } from '../core/proposal.ts';
@@ -56,29 +57,39 @@ export function titleCase(text: string): string {
 
 type Colors = readonly (readonly Token[])[] | null;
 
-/** Colors for whole files; a hunk alone may start inside a comment or string. */
+/** Colors and structure of whole files; a hunk alone may start inside a comment or string. */
 export class Highlighter {
-  readonly #cache = new Map<string, Colors>();
+  readonly #colors = new Map<string, Colors>();
+  readonly #documents = new Map<string, Document | null>();
 
-  async colors(session: ReviewSession, file: FileChange): Promise<{ before: Colors; after: Colors }> {
+  colors(session: ReviewSession, file: FileChange): Promise<{ before: Colors; after: Colors }> {
+    return this.#both(session, file, this.#colors, (name, code) => highlightLines(name, code.replaceAll('\r\n', '\n')));
+  }
+
+  documents(session: ReviewSession, file: FileChange): Promise<{ before: Document | null; after: Document | null }> {
+    return this.#both(session, file, this.#documents, (_, source) => readMarkdown(source));
+  }
+
+  async #both<T>(
+    session: ReviewSession, file: FileChange, cache: Map<string, T | null>, parse: (name: string, text: string) => T | null,
+  ): Promise<{ before: T | null; after: T | null }> {
     const { root } = session.repository;
+    const cached = async (name: string, blob: string, read: () => Promise<string | null>) => {
+      const key = `${name}\0${blob}`;
+      if (!cache.has(key)) {
+        const text = await read();
+        if (cache.size > 40) cache.clear();
+        cache.set(key, text === null ? null : parse(name, text));
+      }
+      return cache.get(key) ?? null;
+    };
     const [before, after] = await Promise.all([
-      this.#cached(file.oldPath ?? file.path, file.oldBlob, () => readBlob(root, file.oldBlob)),
-      this.#cached(file.path, file.newBlob, async () =>
+      cached(file.oldPath ?? file.path, file.oldBlob, () => readBlob(root, file.oldBlob)),
+      cached(file.path, file.newBlob, async () =>
         file.readable ? readFile(path.join(root, file.path), 'utf8').catch(() => null) : null,
       ),
     ]);
     return { before, after };
-  }
-
-  async #cached(name: string, blob: string, read: () => Promise<string | null>): Promise<Colors> {
-    const key = `${name}\0${blob}`;
-    if (!this.#cache.has(key)) {
-      const code = await read();
-      if (this.#cache.size > 40) this.#cache.clear();
-      this.#cache.set(key, code === null ? null : highlightLines(name, code.replaceAll('\r\n', '\n')));
-    }
-    return this.#cache.get(key) ?? null;
   }
 }
 
@@ -181,7 +192,7 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
     id, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: linesOf(block.lines, null, null), code: '', firstLine: 0, version: '',
+    lines: linesOf(block.lines, null, null), preview: null, code: '', firstLine: 0, version: '',
     revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
   };
 }
@@ -260,9 +271,14 @@ async function fileView(
   // Only wider blocks need more than what they already have.
   const old = context > CONTEXT_LINES ? await readBlob(session.repository.root, file.oldBlob) : null;
   const oldLines = old ? old.split('\n') : [];
-  const shownLines = (block: Block): LineView[] => {
+  const documents = isMarkdown(file.path) ? await highlighter.documents(session, file) : null;
+  const shownLines = (block: Block): Pick<BlockView, 'lines' | 'preview'> => {
     const { above, lines, below } = contextAround(block, file.blocks, oldLines, context);
-    return [above, lines, below].flatMap((part) => linesOf(part, before, after));
+    return {
+      lines: [above, lines, below].flatMap((part) => linesOf(part, before, after)),
+      preview: documents && lines.length > 0
+        ? documentChange(documents.before ?? [], documents.after ?? [], [...above, ...lines, ...below]) : null,
+    };
   };
   const blocks = file.blocks.map((block): BlockView => ({
     id: block.id,
@@ -275,7 +291,7 @@ async function fileView(
     edited: session.isOwn(block) ? { before: session.ownOf(block)?.edit?.change.added.join('\n').replaceAll('\r', '') ?? null } : null,
     added: block.lines.filter((line) => line.kind === 'added').length,
     removed: block.lines.filter((line) => line.kind === 'removed').length,
-    lines: shownLines(block),
+    ...shownLines(block),
     code: currentCode(block).join('\n').replaceAll('\r', ''),
     firstLine: block.newCount === 0 ? block.newStart + 1 : block.newStart,
     version: block.newBlob,
@@ -350,6 +366,7 @@ export async function panelState(
   /** Previous and next stop at what is OK too. */
   withOk = false,
   codeView: CodeView = 'changes',
+  preview = false,
 ): Promise<PanelState> {
   const paths = listedPaths(session);
   const shown = path !== null && paths.includes(path) ? path : (paths[0] ?? null);
@@ -373,6 +390,7 @@ export async function panelState(
     hasNext: fileNextTo(session, shown, 1, withOk) !== null,
     withOk,
     view: codeView,
+    preview,
     file: view,
   };
 }

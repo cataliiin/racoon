@@ -9,10 +9,6 @@ export function isCodeView(value: unknown): value is CodeView {
   return CODE_VIEWS.some((view) => view === value);
 }
 
-export function nextView(view: CodeView): CodeView {
-  return CODE_VIEWS[(CODE_VIEWS.indexOf(view) + 1) % CODE_VIEWS.length]!;
-}
-
 type Side = 'new' | 'old';
 
 /** Unchanged lines one by one, and changed ones together with what they replace. */

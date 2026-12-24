@@ -79,6 +79,14 @@ In **New** and **Old**, changed lines have a colored bar, and a note such as "2 
 
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
 
+#### Markdown
+
+Markdown files have one more view, **Preview**: headings, lists, tables and code the way readers will see them. What was removed is red, what was added is green, and changed words are marked. Blocks, comments and Ok work as before.
+
+- Some changes do not show in formatted text, such as a paragraph split over other lines. The card then says how many lines are concerned, and **Changes** has the details.
+- A changed link or image shows its address. For the others, hold the mouse over them. Links do not open from here and images are not loaded.
+- Racoon remembers **Preview** apart from the other views, so other files keep the view you chose for code.
+
 #### Images
 
 The card of an image shows the image itself, with its size. When there is an older version, the same four ways apply:
@@ -257,6 +265,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
+| `racoon.previewMarkdown` | off | Show Markdown files as formatted text in the panel |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

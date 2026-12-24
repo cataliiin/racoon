@@ -2,13 +2,14 @@ import type { OutsideChange } from '../core/proposal.ts';
 import type {
   BlockView, CodeVersion, FileView, LineView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../shared/protocol.ts';
-import { CODE_VIEWS, type CodeView, nextView } from '../shared/codeView.ts';
+import { CODE_VIEWS, type CodeView } from '../shared/codeView.ts';
 import { blockCode, plainCode, proposedCode } from './code.ts';
 import { CodeEditor } from './codeEditor.ts';
 import { button, focusKey, h, swap, textarea } from './dom.ts';
 import type { Hints, KeyAction } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './keys.ts';
 import { pictures, receivePictures } from './pictures.ts';
+import { blockPreview } from './preview.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
 
@@ -539,7 +540,8 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   card.append(...block.threads.filter((thread) => thread.state === 'sent').map(history));
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
   if (state?.file?.whole && state.file.image) card.append(preview(state.file));
-  if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
+  if (block.preview && state?.preview) card.append(blockPreview(block));
+  else if (block.lines.length > 0) card.append(blockCode(block, state?.view ?? 'changes'));
   if (block.edited && block.edited.before !== null) {
     card.append(h('section', { class: 'history' },
       h('details', {}, h('summary', {}, 'The code before your edit'),
@@ -602,11 +604,15 @@ function blockCard(block: BlockView, position: string): HTMLElement {
 
 // --- How the code is shown ---
 
-const VIEWS: Record<CodeView, readonly [label: string, title: string]> = {
+/** Files that can be shown formatted have one more way. */
+type View = CodeView | 'preview';
+
+const VIEWS: Record<View, readonly [label: string, title: string]> = {
   changes: ['Changes', 'Deleted and added lines, one below the other'],
   sideBySide: ['Side by side', 'The old code on the left, the new code on the right'],
   new: ['New', 'Only the code as it is after the change'],
   old: ['Old', 'Only the code as it was before the change'],
+  preview: ['Preview', 'The formatted text, with the changes marked'],
 };
 
 function preview(file: FileView): HTMLElement {
@@ -618,29 +624,48 @@ function hasViews({ blocks, image }: FileView): boolean {
   return (image?.old && image.new) || blocks.some((block) => block.lines.length > 0);
 }
 
-function setView(view: CodeView): void {
-  if (!state || state.view === view) return;
+function viewsOf(file: FileView | null): readonly View[] {
+  return file?.blocks.some((block) => block.preview) ? [...CODE_VIEWS, 'preview'] : CODE_VIEWS;
+}
+
+function currentView({ file, view, preview }: PanelState): View {
+  return preview && viewsOf(file).includes('preview') ? 'preview' : view;
+}
+
+function followingView(current: PanelState): View {
+  const views = viewsOf(current.file);
+  return views[(views.indexOf(currentView(current)) + 1) % views.length]!;
+}
+
+function setView(view: View): void {
+  if (!state || currentView(state) === view) return;
   // The code being read stays where it is, even when the blocks above change their height.
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
   const seen = [...app.querySelectorAll<HTMLElement>('[data-block]')].find((card) => card.getBoundingClientRect().bottom > top + 40);
   const place = seen?.getBoundingClientRect().top ?? 0;
-  state = { ...state, view };
+  const wasPreview = currentView(state) === 'preview';
+  const code = view === 'preview' ? state.view : view;
+  if (code !== state.view) post({ type: 'view', view: code });
+  // Code in other files does not decide how this kind is shown.
+  const preview = view === 'preview' || (state.preview && !wasPreview);
+  if (preview !== state.preview) post({ type: 'preview', on: preview });
+  state = { ...state, view: code, preview };
   rendered = visible(state);
-  post({ type: 'view', view });
   render();
   const card = cardOf(seen?.dataset['block'] ?? null);
   if (card) window.scrollBy(0, card.getBoundingClientRect().top - place);
 }
 
-function viewSelector(current: CodeView): HTMLElement {
-  const next = nextView(current);
+function viewSelector(page: PanelState): HTMLElement {
+  const current = currentView(page);
+  const next = followingView(page);
   return h('div', { class: 'views', attributes: { role: 'group', 'aria-label': 'How to show the code' } },
-    ...CODE_VIEWS.map((view) => button(VIEWS[view][0], () => setView(view), {
+    ...viewsOf(page.file).map((view) => button(VIEWS[view][0], () => setView(view), {
       key: `view:${view}`, class: 'view', pressed: view === current,
       title: withKey(VIEWS[view][1], view === next ? hints.view : undefined),
     })),
     // Takes the place of the others when there is no room for them.
-    button(`${VIEWS[current][0]} ⇄`, () => setView(nextView(current)), {
+    button(`${VIEWS[current][0]} ⇄`, () => setView(next), {
       key: 'next-view', class: 'view compact', title: withKey(`Show: ${VIEWS[next][0]}`, hints.view),
     }));
 }
@@ -677,7 +702,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       file && current.fileCount > 1 && h('span', { class: 'quiet' }, `file ${current.fileIndex + 1}/${current.fileCount}`),
       file?.note && h('span', { class: 'quiet' }, file.note),
       h('span', { class: 'space' }),
-      file && hasViews(file) && viewSelector(current.view),
+      file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
         key: 'write-file', shortcut: hints.commentFile, class: 'link',
       }),
@@ -796,7 +821,7 @@ function goTo(id: string): void {
   const card = cardOf(id);
   card?.scrollIntoView({ block: 'start' });
   // The code gets the focus, so that the arrows scroll it.
-  (card?.querySelector<HTMLElement>('.diff') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
+  (card?.querySelector<HTMLElement>('.diff, .prose') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }
 
 /** Goes to a block the user asked for, with its code in sight. */
@@ -959,7 +984,7 @@ function press(action: KeyAction): void {
     case 'previousFile':
     case 'nextFile': return post({ type: action });
     case 'commentFile': return openFileComment();
-    case 'view': return state?.file && hasViews(state.file) ? setView(nextView(state.view)) : undefined;
+    case 'view': return state?.file && hasViews(state.file) ? setView(followingView(state)) : undefined;
     case 'recap':
       if ((state?.drafts ?? 0) > 0) post({ type: 'recap' });
       return;

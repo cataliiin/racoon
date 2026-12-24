@@ -28,6 +28,10 @@ function preferredView(): CodeView {
   return isCodeView(view) ? view : 'changes';
 }
 
+function prefersPreview(): boolean {
+  return vscode.workspace.getConfiguration('racoon').get('previewMarkdown') === true;
+}
+
 /** The page where one file is read, block after block. */
 export class ReviewPanel {
   readonly #extensionUri: vscode.Uri;
@@ -45,6 +49,7 @@ export class ReviewPanel {
   #focused = false;
   #version = 0;
   #view = preferredView();
+  #preview = prefersPreview();
   /** Choices made in the page that are still on their way to the settings. */
   #savingView = 0;
 
@@ -109,19 +114,19 @@ export class ReviewPanel {
 
   /** Follows the setting, unless it is only catching up with the page. */
   async followView(): Promise<void> {
-    if (this.#savingView > 0 || preferredView() === this.#view) return;
+    if (this.#savingView > 0 || (preferredView() === this.#view && prefersPreview() === this.#preview)) return;
     this.#view = preferredView();
+    this.#preview = prefersPreview();
     await this.update();
   }
 
   /** The page shows its choice already; this remembers it. */
-  async #setView(view: CodeView): Promise<void> {
-    this.#view = view;
+  async #remember(name: 'codeView' | 'previewMarkdown', value: CodeView | boolean): Promise<void> {
     const settings = vscode.workspace.getConfiguration('racoon');
-    const inWorkspace = settings.inspect('codeView')?.workspaceValue !== undefined;
+    const inWorkspace = settings.inspect(name)?.workspaceValue !== undefined;
     this.#savingView++;
     try {
-      await settings.update('codeView', view, inWorkspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+      await settings.update(name, value, inWorkspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
     } finally {
       this.#savingView--;
     }
@@ -135,7 +140,7 @@ export class ReviewPanel {
     // Written by hand, the setting can hold anything.
     const asked = Number(vscode.workspace.getConfiguration('racoon').get('contextLines'));
     const context = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), 50) : undefined;
-    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view);
+    const state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view, this.#preview);
     // A newer update has started in the meantime.
     if (version !== this.#version || !this.#panel) return;
     this.#path = state.file?.path ?? this.#path;
@@ -193,7 +198,12 @@ export class ReviewPanel {
       case 'active':
         this.#active = message.blockId;
         return this.#actions.reading(message.blockId);
-      case 'view': return this.#setView(message.view);
+      case 'view':
+        this.#view = message.view;
+        return this.#remember('codeView', message.view);
+      case 'preview':
+        this.#preview = message.on;
+        return this.#remember('previewMarkdown', message.on);
       case 'pictures': {
         const { path, version } = message;
         this.#post({ type: 'pictures', path, version, ...(await picturesOf(session, path)) });

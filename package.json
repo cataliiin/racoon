@@ -1099,14 +1099,20 @@
           "default": "changes",
           "description": "How the Racoon panel shows the code of a block. The buttons at the top of the panel change it too."
         },
-        "racoon.shortcuts.showHints": {
+        "racoon.previewMarkdown": {
           "order": 6,
+          "type": "boolean",
+          "default": false,
+          "description": "Show Markdown files as formatted text in the Racoon panel, with the changes marked. The Preview button at the top of the panel changes it too."
+        },
+        "racoon.shortcuts.showHints": {
+          "order": 7,
           "type": "boolean",
           "default": true,
           "description": "Show the shortcuts on buttons and in tooltips."
         },
         "racoon.shortcuts.enabled": {
-          "order": 7,
+          "order": 8,
           "type": "boolean",
           "default": true,
           "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."
@@ -1138,11 +1144,13 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.4",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^22.20.8",
     "@types/vscode": "1.100.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "lowlight": "3.3.0",
+    "markdown-it": "14.3.3",
     "typescript": "^7.1.2"
   }
 }

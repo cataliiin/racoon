@@ -1,3 +1,4 @@
+import type { DocumentChange } from '../core/markdown.ts';
 import type { OutsideChange } from '../core/proposal.ts';
 import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
@@ -68,6 +69,8 @@ export interface BlockView {
   readonly added: number;
   readonly removed: number;
   readonly lines: readonly LineView[];
+  /** The formatted text, for Markdown. */
+  readonly preview: DocumentChange | null;
   /** The block as it is in the file now. */
   readonly code: string;
   /** The first line of `code` in the file. */
@@ -123,6 +126,8 @@ export interface PanelState {
   readonly withOk: boolean;
   /** How the code of the blocks is shown. */
   readonly view: CodeView;
+  /** Files with a preview show that instead. */
+  readonly preview: boolean;
   readonly file: FileView | null;
 }
 
@@ -149,6 +154,7 @@ export type ToExtension =
   /** The block being read has changed. */
   | { type: 'active'; blockId: string }
   | { readonly type: 'view'; readonly view: CodeView }
+  | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'pictures'; readonly path: string; readonly version: string }
   | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'nextFile' | 'previousFile' }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }

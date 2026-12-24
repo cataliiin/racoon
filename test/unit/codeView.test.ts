@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CODE_VIEWS, nextView, oneSide, sideBySide } from '../../src/shared/codeView.ts';
+import { CODE_VIEWS, oneSide, sideBySide } from '../../src/shared/codeView.ts';
 import type { LineView } from '../../src/shared/protocol.ts';
 
 /** ' a' is unchanged, '-a' deleted and '+a' added. */
@@ -28,10 +28,9 @@ test('side by side, both versions stay aligned and whole', () => {
   assert.deepEqual(rows.flatMap((row) => row.new ?? []).map(text), change.filter(({ kind }) => kind !== 'removed').map(text));
 });
 
-test('the setting offers the same views as the panel, and the shortcut goes through all', () => {
+test('the setting offers the same views as the panel', () => {
   const { contributes } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8'));
   const setting = contributes.configuration.properties['racoon.codeView'];
   assert.deepEqual(setting.enum, [...CODE_VIEWS]);
   assert.equal(setting.default, CODE_VIEWS[0]);
-  assert.deepEqual(CODE_VIEWS.map(nextView), ['sideBySide', 'new', 'old', 'changes']);
 });

@@ -102,6 +102,7 @@ const highlighter = new Highlighter();
 await session.refresh();
 let shown: string | null = null;
 let view: CodeView = 'changes';
+let preview = false;
 
 async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPanel[]> {
   let focus: string | undefined;
@@ -118,6 +119,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
     }
     case 'pictures': return [{ ...message, ...(await picturesOf(session, message.path)) }];
     case 'view': ({ view } = message); break;
+    case 'preview': preview = message.on; break;
     case 'approve':
       session.approve(message.blockId);
       go(session.nextToReview(message.blockId)?.id);
@@ -163,7 +165,7 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       break;
     }
   }
-  const state = await panelState(session, highlighter, shown, undefined, false, view);
+  const state = await panelState(session, highlighter, shown, undefined, false, view, preview);
   shown = state.file?.path ?? null;
   return [...(message.type === 'ready' ? [{ type: 'hints' as const, hints: HINTS }] : []), { type: 'state', state }, ...(focus ? [{ type: 'focus' as const, blockId: focus }] : [])];
 }

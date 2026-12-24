@@ -782,7 +782,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (['racoon.contextLines', 'racoon.navigateOkBlocks'].some((name) => event.affectsConfiguration(name))) void panel.update();
-      if (event.affectsConfiguration('racoon.codeView')) void panel.followView();
+      if (['racoon.codeView', 'racoon.previewMarkdown'].some((name) => event.affectsConfiguration(name))) void panel.followView();
     }),
     view,
     ignoredView,

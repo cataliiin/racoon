@@ -165,6 +165,28 @@ const tests: Record<string, () => Promise<string | void>> = {
     }
   },
 
+  'Markdown files have a preview, remembered apart from the view of code': async () => {
+    const settings = () => vscode.workspace.getConfiguration('racoon');
+    const notes = path.join(root, 'notes.md');
+    writeFileSync(notes, '# Notes\n');
+    try {
+      await until(() => api.session()!.findFile('notes.md') !== undefined, 'the file is noticed');
+      await api.panel.open('notes.md');
+      await settings().update('codeView', 'old', vscode.ConfigurationTarget.Global);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await vscode.commands.executeCommand('racoon.nextView');
+      await until(() => settings().get('previewMarkdown') === true, 'the preview is on');
+      assert.equal(settings().get('codeView'), 'old');
+      await vscode.commands.executeCommand('racoon.nextView');
+      await until(() => settings().get('previewMarkdown') === false, 'the preview is off');
+      await until(() => settings().get('codeView') === 'changes', 'the first view comes after it');
+    } finally {
+      rmSync(notes);
+      for (const name of ['codeView', 'previewMarkdown']) await settings().update(name, undefined, vscode.ConfigurationTarget.Global);
+    }
+    await until(() => api.session()!.findFile('notes.md') === undefined, 'the file is gone');
+  },
+
   'files opened by the user stay clean, unless they prefer otherwise': async () => {
     const settings = () => vscode.workspace.getConfiguration('racoon');
     const uri = vscode.Uri.file(order);
