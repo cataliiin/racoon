@@ -5,7 +5,7 @@ import { pathKey } from '../core/pathKey.ts';
 import { type PlacedBlock, placeBlocks, removedRuns } from '../core/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../core/types.ts';
 import { readBlob } from '../git/snapshot.ts';
-import type { RevertedBlock, ReviewSession } from '../session/session.ts';
+import type { ReviewSession } from '../session/session.ts';
 import type { Shortcuts } from './shortcuts.ts';
 import { filterView, listedPaths, newsAbout, newsText, pieceWords, plural, restHidden, revertWords, sentence, titleCase, titleOf } from '../session/viewModel.ts';
 
@@ -278,16 +278,6 @@ export class EditorReview {
     if (typeof argument === 'string') return this.#session()?.findBlock(argument);
     const editor = vscode.window.activeTextEditor;
     return editor && this.isMarked(editor.document.uri) ? this.blockAt(editor.document, editor.selection.active.line) : undefined;
-  }
-
-  /** The block whose old code was put back at the cursor. */
-  revertedHere(): RevertedBlock | undefined {
-    const editor = vscode.window.activeTextEditor;
-    const name = editor && this.#nameOf(editor.document.uri);
-    if (!editor || name === undefined || editor.document.isDirty || !this.isMarked(editor.document.uri)) return undefined;
-    const { line } = editor.selection.active;
-    return this.#session()?.reverted(name)
-      .find((item) => line >= item.line && line < item.line + Math.max(item.block.oldCount, 1));
   }
 
   // --- Moving around ---

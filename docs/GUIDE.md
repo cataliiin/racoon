@@ -76,7 +76,7 @@ Uncommitted changes are always included. The starting point stays the same when 
 
 ## The panel
 
-Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
+Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you scroll the active card away, the one you are reading takes its place. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
 
 The selector at the top changes how the code is shown, for all blocks. `Alt+L` goes to the next view:
 
@@ -228,7 +228,9 @@ The panel's editor has syntax colors, word suggestions, search, multiple cursors
 
 ## Undoing
 
-`Alt+U` undoes the decision on the current block, or your last decision if this block has none. That includes Ok, reverted changes, deleted drafts, and code you wrote to the file.
+`Alt+U` takes back your last decision, wherever it was, then the one before it. It goes to the block and the status bar says what was undone. That includes Ok, reverted changes, deleted drafts, and code you wrote to the file.
+
+To take back an older decision, go to its block and click its own button, such as **Undo Ok**.
 
 Racoon never overwrites code that changed in the meantime. If it cannot undo safely, it tells you and leaves the file alone.
 

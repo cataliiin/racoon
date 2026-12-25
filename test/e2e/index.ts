@@ -429,19 +429,21 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.block.revert', blockId('saveOrder()'));
     await until(() => document.getText() === readFileSync(order, 'utf8'), 'the editor shows the old code again');
     await vscode.commands.executeCommand('racoon.block.ok', blockId('validate()'));
+    // The block at the cursor is Ok since long ago: that is not what was done last.
     const approved = session.status(session.findBlock(blockId('calcTotal()'))!) === 'ok';
-    session.withdrawApproval(blockId('calcTotal()'));
+    session.approve(blockId('calcTotal()'));
     const first = await reopen();
     const calc = api.editors.rangeOf(session.findBlock(blockId('calcTotal()'))!)!;
     first.selection = new vscode.Selection(calc.start, calc.start);
     await vscode.commands.executeCommand('racoon.block.undo');
     assert.equal(session.status(session.findBlock(blockId('validate()'))!), 'needs_review');
     assert.equal(session.reverted().length, 1);
+    assert.equal(session.status(session.findBlock(blockId('calcTotal()'))!), 'ok');
     await vscode.commands.executeCommand('racoon.block.undo');
     assert.equal(session.reverted().length, 0);
     assert.equal(readFileSync(order, 'utf8'), before);
     await until(() => document.getText() === before, 'the change is back');
-    if (approved) session.approve(blockId('calcTotal()'));
+    if (!approved) session.withdrawApproval(blockId('calcTotal()'));
 
     // A new file with nothing else in it goes away as a whole.
     await vscode.commands.executeCommand('racoon.block.revert', blockId('validate()'));

@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Racoon starts with VS Code: its icon shows how much there is to review before you open it, and the first time a message takes you to the first change.
 - In a folder that is not trusted, the icon stays in place and the list says what to do. Before, Racoon was missing without a word.
 - When Git refuses a folder that belongs to another user, the list explains it and copies the command that allows it.
 - The **Old** view is only for reading. Ok, comments and proposals are about the current code, which it does not show. It is also no longer remembered, nor a value of `racoon.codeView`.
+- Shortcuts follow what you read: once the active block is scrolled away, the one in sight becomes active. `Alt+A` and `Alt+X` never act on a block you cannot see.
+- `Alt+U` always takes back your last decision, and the status bar says which one. Before, it could be about the current block instead.
 - The license is now GPL v3.
 
 ## 0.1.0

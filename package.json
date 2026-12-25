@@ -2,7 +2,7 @@
   "name": "racoon",
   "displayName": "Racoon: Review AI Code Changes",
   "description": "Review changed code block by block, then send your AI agent one precise message.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "preview": true,
   "publisher": "cataliiin",
   "license": "GPL-3.0-only",
@@ -194,7 +194,7 @@
       },
       {
         "command": "racoon.block.undo",
-        "title": "Undo the Last Decision or the One About This Block",
+        "title": "Undo the Last Decision",
         "category": "Racoon"
       },
       {
@@ -957,8 +957,7 @@
       "racoon.editor": [
         {
           "command": "racoon.block.undo",
-          "when": "racoon.blockOk",
-          "group": "1_block@1"
+          "group": "1_block@5"
         },
         {
           "command": "racoon.block.ok",

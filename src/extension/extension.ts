@@ -55,7 +55,7 @@ interface Decision {
   /** A comment that was deleted, or marked as done. */
   readonly thread?: Thread;
   /** Several parts that became Ok together. */
-  readonly parts?: { readonly ids: readonly string[]; readonly undo: () => void };
+  readonly parts?: { readonly ids: readonly string[]; readonly undo: () => void; readonly name?: string };
 }
 
 export function activate(context: vscode.ExtensionContext): RacoonApi {
@@ -113,6 +113,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   function besidePanel(): vscode.ViewColumn {
     const place = vscode.workspace.getConfiguration('racoon').get('openInEditor');
     return place === 'beside' ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active;
+  }
+
+  /** Names what was taken back, which may be in another file. */
+  function undone(what: string): void {
+    void vscode.window.setStatusBarMessage(`$(discard) ${what}`, 5000);
   }
 
   function undoHint(): string {
@@ -292,13 +297,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.showInformationMessage(kept ? `Nothing was marked Ok.${kept}` : 'Everything here is Ok already.');
       return;
     }
-    // Many at once have their own Undo; Alt+U must not skip them and take back something older.
-    decisions.length = 0;
-    if (current.progress(blocks).total === 1 && drafted.length === 0) {
-      decisions.push({ path: approved[0]!.path, id: approved[0]!.id, parts: { ids: approved.map(({ id }) => id), undo } });
-      return;
-    }
     const count = amountOf(current, approved);
+    const single = current.progress(blocks).total === 1;
+    decisions.push({
+      path: approved[0]!.path, id: approved[0]!.id,
+      parts: { ids: approved.map(({ id }) => id), undo, ...(!single && { name: `${count} in ${where}` }) },
+    });
+    if (single && drafted.length === 0) return;
     void vscode.window
       .showInformationMessage(`${count} marked Ok in ${where}.${kept}`, 'Undo')
       .then((answer) => answer === 'Undo' && undo());
@@ -326,10 +331,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     return rows.length !== 1 || !row ? 'the selection' : row.kind === 'folder' ? row.folder.name : path.posix.basename(row.path);
   }
 
-  /** Asks first: the user's own code goes away. */
-  async function undoEdit(own: OwnBlock, block: Block | null): Promise<void> {
+  /** Asks first: the user's own code goes away. False when it can be tried again. */
+  async function undoEdit(own: OwnBlock, block: Block | null): Promise<boolean> {
     const session = current;
-    if (!session) return;
+    if (!session) return true;
     const restore = 'Restore Previous Code';
     const only = 'Keep My Code, Undo Ok';
     const name = block ? titleOf(block) : path.posix.basename(own.path);
@@ -344,10 +349,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       ...(block && session.status(block) === 'ok' ? [only] : []),
     );
     if (answer === only && block) session.withdrawApproval(block.id);
-    if (answer !== restore) return;
+    if (answer !== restore) return answer === only;
     if (edits.active || isUnsaved(own.path)) {
       void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then undo again.');
-      return;
+      return false;
     }
     const result = await session.undoEdit(own);
     if (result === 'changed') {
@@ -356,7 +361,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       void vscode.window.showWarningMessage(
         'The block is back, but the file has changed since, so the changes you made elsewhere in it are still there.',
       );
-    } else void vscode.window.setStatusBarMessage('$(discard) The code from before your edit is back.', 4000);
+    } else void vscode.window.setStatusBarMessage(`$(discard) ${name}: the code from before your edit is back.`, 5000);
+    return true;
   }
 
   /** Opens a notebook as one, at the cell of a block. False when VS Code cannot. */
@@ -523,19 +529,21 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (next) await show(next, where);
     },
 
-    async undoRevert(id: string): Promise<void> {
+    /** False when it can be tried again. */
+    async undoRevert(id: string): Promise<boolean> {
       const session = current;
       const item = session?.reverted().find((other) => other.id === id);
-      if (!session || !item) return;
+      if (!session || !item) return true;
       if (edits.active || isUnsaved(item.block.path)) {
         void vscode.window.showWarningMessage('The file has unsaved changes or a version you are still writing. Finish it, then undo again.');
-        return;
+        return false;
       }
       if ((await session.undoRevert(id)) === 'changed') {
-        void vscode.window.showWarningMessage('The code around has changed since. Nothing was overwritten.');
-        return;
+        void vscode.window.showWarningMessage(`${titleOf(item.block)}: the code around has changed since. Nothing was overwritten.`);
+        return true;
       }
       void vscode.window.setStatusBarMessage(`$(redo) ${titleOf(item.block)}: the change is back, to be reviewed.`, 5000);
+      return true;
     },
 
     /** Takes back the OK, or what led to it. */
@@ -561,6 +569,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         if (thread) {
           if (!session.restoreDraft(thread)) continue;
           const about = session.blockOf(thread);
+          undone(`${thread.track.label ?? path.posix.basename(file)}: ${thread.state === 'draft' ? 'your draft is back' : 'your request is open again'}.`);
           if (about) await show(about, where);
           else await panel.open(thread.track.path, thread.id);
           return;
@@ -570,12 +579,16 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           const still = blocks().find((block) => parts.ids.includes(block.id) && session.status(block) === 'ok');
           if (!still) continue;
           parts.undo();
+          undone(parts.name ? `${parts.name}: no longer Ok.` : `${path.posix.basename(file)}: no longer Ok.`);
           await show(still, where);
           return;
         }
         const gone = session.reverted(file).find((item) => item.id === id);
         if (gone) {
-          await actions.undoRevert(id);
+          if (!await actions.undoRevert(id)) {
+            decisions.push(last);
+            return;
+          }
           const back = blocks().find((block) => block.id === gone.block.id) ?? blocks()[0];
           if (back) await show(back, where);
           return;
@@ -584,7 +597,13 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           own ? session.ownOf(candidate) === own : candidate.id === id && session.status(candidate) === 'ok');
         if (!block) continue;
         await show(block, where);
-        await actions.undo(block.id);
+        if (own?.edit) {
+          if (!await undoEdit(own, block)) decisions.push(last);
+          return;
+        }
+        // Only the Ok: what the user wrote in the block is another decision.
+        session.withdrawApproval(block.id);
+        undone(`${titleOf(block)}: no longer Ok.`);
         return;
       }
       void vscode.window.setStatusBarMessage('There is nothing to undo.', 3000);
@@ -1086,12 +1105,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         else await vscode.commands.executeCommand('racoon.block.revert');
       })),
     shared('undo', async (argument?: unknown) => {
-      if (argument === undefined) {
+      if (typeof argument !== 'string') {
         const here = editors.target(undefined);
-        const gone = here ? undefined : editors.revertedHere();
-        if (gone) return actions.undoRevert(gone.id);
-        const settled = here && (current?.status(here) === 'ok' || current?.ownOf(here)?.edit);
-        if (!settled && !(here && editors.isWriting(here))) return actions.undoLast('editor');
+        if (!here || !editors.isWriting(here)) return actions.undoLast('editor');
       }
       await onFinished((block) => actions.undo(block.id))(argument);
     }),

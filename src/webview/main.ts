@@ -15,7 +15,12 @@ import { blockPreview } from './preview.ts';
 declare function acquireVsCodeApi(): { postMessage(message: ToExtension): void };
 
 const vscode = acquireVsCodeApi();
-const post = (message: ToExtension): void => vscode.postMessage(message);
+/** Decisions, for Undo: a version dropped before them is no longer the last thing that was done. */
+const DECIDING: ReadonlySet<ToExtension['type']> = new Set(['approve', 'revert', 'writeCode', 'apply', 'discard', 'withdraw']);
+const post = (message: ToExtension): void => {
+  if (DECIDING.has(message.type)) lastCancelled = null;
+  vscode.postMessage(message);
+};
 
 /** What is being written. It is newer than what the extension has saved. */
 interface Entry {
@@ -47,6 +52,8 @@ const entries = new Map<string, Entry>();
 let fileEntry: { path: string; threadId: string | null; comment: string } | null = null;
 /** Versions dropped with Cancel, until something else is written. */
 const cancelled = new Map<string, { readonly version: CodeVersion; readonly title: string }>();
+/** The block whose version was dropped, as long as nothing was decided after it. */
+let lastCancelled: string | null = null;
 /** Everything in the file was Ok when it was opened: it is here to be read again, not to be finished. */
 let openedDone = false;
 /** Blocks folded or unfolded by hand, or opened from the list. */
@@ -521,6 +528,7 @@ function cancelCode(block: BlockView, entry: Entry): void {
   closeEditor(entry);
   if (JSON.stringify([version.code, version.outside ?? []]) !== JSON.stringify([opened.code, opened.outside ?? []])) {
     cancelled.set(block.id, { version, title: block.title });
+    lastCancelled = block.id;
     post({
       type: 'code', blockId: block.id, threadId: entry.threadId, code: opened.code,
       ...(version.outside && { ...version, code: opened.code, outside: opened.outside ?? [] }),
@@ -539,11 +547,11 @@ function continueCode(block: BlockView, entry: Entry): void {
 }
 
 /** Takes back the last decision about the block. */
-function undoBlock(block: BlockView): void {
-  const dropped = cancelled.get(block.id);
-  if (dropped !== undefined) openCode(block, dropped.version);
-  else if (block.status === 'ok' || (block.edited && block.edited.before !== null)) post({ type: 'withdraw', blockId: block.id });
-  // After a decision the page has moved on to the next block.
+/** Takes back what was done last, wherever it was: after a decision the page has moved on to the next block. */
+function undoLast(): void {
+  const block = state?.file?.blocks.find(({ id }) => id === lastCancelled);
+  const dropped = block && cancelled.get(block.id);
+  if (dropped) openCode(block, dropped.version);
   else post({ type: 'undoLast' });
 }
 
@@ -599,7 +607,9 @@ function changedWarning(draft: ThreadView): HTMLElement {
 function droppedVersion(block: BlockView): HTMLElement {
   return h('div', { class: 'row history', attributes: { role: 'status' } },
     h('span', { class: 'quiet' }, 'You dropped your version.'),
-    button('Undo', () => undoBlock(block), { key: `restore:${block.id}`, shortcut: hints.undo, class: 'link' }));
+    button('Undo', () => openCode(block, cancelled.get(block.id)?.version), {
+      key: `restore:${block.id}`, ...(lastCancelled === block.id && { shortcut: hints.undo }), class: 'link',
+    }));
 }
 
 function blockCard(block: BlockView, position: string): HTMLElement {
@@ -638,8 +648,8 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   card.addEventListener('mousedown', () => setActive(block.id));
   const { reverted } = block;
   const undo = reverted && !inOld() && h('div', { class: 'row actions' },
-    button(reverted.undo, () => undoBlock(block), {
-      key: `withdraw:${block.id}`, shortcut: hints.undo, title: 'Puts the change back into the file, to be reviewed again',
+    button(reverted.undo, () => post({ type: 'withdraw', blockId: block.id }), {
+      key: `withdraw:${block.id}`, title: 'Puts the change back into the file, to be reviewed again',
     }));
   if (folded) {
     if (undo) card.append(undo);
@@ -676,7 +686,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       'div',
       { class: 'row actions' },
       block.status === 'ok'
-        ? button(block.edited ? 'Undo' : 'Undo Ok', () => undoBlock(block), { key: `withdraw:${block.id}`, shortcut: hints.undo })
+        ? button(block.edited ? 'Undo' : 'Undo Ok', () => post({ type: 'withdraw', blockId: block.id }), { key: `withdraw:${block.id}` })
         : button('Ok', () => post({ type: 'approve', blockId: block.id }), {
             key: `ok:${block.id}`, shortcut: hints.ok, class: 'primary', title: 'I read it and it is fine; go to the next one',
           }),
@@ -691,9 +701,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
           title: `${REVERTS[block.change]} The block is then done. You can undo it.`,
         }),
       block.status !== 'ok' && block.edited && block.edited.before !== null &&
-        button('Undo my edit', () => post({ type: 'withdraw', blockId: block.id }), {
-          key: `withdraw:${block.id}`, ...(!cancelled.has(block.id) && { shortcut: hints.undo }),
-        }),
+        button('Undo my edit', () => post({ type: 'withdraw', blockId: block.id }), { key: `withdraw:${block.id}` }),
       h('span', { class: 'space' }),
       block.canOpen && !entry?.editor && button('Open in editor', () => post({ type: 'open', blockId: block.id }), {
         key: `open:${block.id}`, shortcut: hints.open, class: 'link',
@@ -741,7 +749,7 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
   const onlyDrafts = parts.length > 1 && open.length > 0 && !open.some(({ status }) => status !== 'draft');
   return h('div', { class: 'row actions sticky' },
     open.length === 0
-      ? button('Undo Ok', () => post({ type: 'withdraw', blockId: id }), { key: 'withdraw:file', shortcut: hints.undo })
+      ? button('Undo Ok', () => post({ type: 'withdraw', blockId: id }), { key: 'withdraw:file' })
       : !onlyDrafts && button(rest ? 'Ok the rest' : 'Ok file', () => post({ type: 'approve', blockId: id }), {
         key: 'ok:file', shortcut: hints.ok, class: 'primary',
         title: rest ? 'The sections without a comment are fine; those with one stay open' : 'I read the file and it is fine; go to the next one',
@@ -768,6 +776,7 @@ function placeTools(): void {
   (tools.firstElementChild as HTMLElement).style.transform = `translateY(${down}px)`;
 }
 window.addEventListener('scroll', placeTools, { passive: true });
+window.addEventListener('scrollend', () => followReading());
 window.addEventListener('resize', placeTools);
 
 /** What belongs to one part and is not its code: what was asked, and what is being written. */
@@ -1042,7 +1051,7 @@ function footer(current: PanelState): HTMLElement {
       hints.previous && h('kbd', {}, hints.previous), hints.next && h('kbd', {}, hints.next),
       (hints.previous || hints.next) && partsOf(current.file).length > 1 ? ' previous and next section' : ' previous and next block'),
     button('Undo', () => press('undo'), {
-      key: 'undo', class: 'link', shortcut: hints.undo, title: 'Takes back the last decision, or the one about the current block', disabled: inOld(),
+      key: 'undo', class: 'link', shortcut: hints.undo, title: 'Takes back your last decision, wherever it was', disabled: inOld(),
     }),
     h('span', { class: 'space' }),
     button(
@@ -1149,6 +1158,50 @@ function setActive(id: string): void {
     placeTools();
   }
   announce();
+}
+
+/** The part of the window between the two bars. */
+function readingArea(): { top: number; bottom: number } {
+  return {
+    top: app.querySelector('header')?.getBoundingClientRect().bottom ?? 0,
+    bottom: app.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight,
+  };
+}
+
+/** Whether the user can still be reading a card: its end, with the actions, is in sight, or it fills half of the window. */
+function isRead(card: HTMLElement): boolean {
+  const { top, bottom } = readingArea();
+  const box = card.getBoundingClientRect();
+  if (box.bottom <= bottom + 1) return box.bottom - top >= Math.min(box.height, 60);
+  return Math.min(box.bottom, bottom) - Math.max(box.top, top) >= (bottom - top) / 2;
+}
+
+/** While something is being written, the shortcuts stay with it. */
+function isWriting(): boolean {
+  return document.activeElement instanceof HTMLTextAreaElement || !!document.activeElement?.closest('.cm-editor');
+}
+
+/** The shortcuts are about what is being read: once the active card is scrolled away, the one in its place takes over. */
+function followReading(): void {
+  const active = cardOf(activeId);
+  if (!active || isRead(active) || isWriting()) return;
+  const { top, bottom } = readingArea();
+  const line = top + (bottom - top) / 3;
+  const distance = (card: HTMLElement): number => {
+    const box = card.getBoundingClientRect();
+    return Math.max(box.top - line, line - box.bottom, 0);
+  };
+  const cards = [...app.querySelectorAll<HTMLElement>('main [data-block]')].filter((card) => {
+    const box = card.getBoundingClientRect();
+    return box.bottom > top && box.top < bottom;
+  });
+  const [next] = cards.sort((a, b) => distance(a) - distance(b));
+  const id = next?.dataset['block'];
+  if (!next || !id || id === activeId) return;
+  const focused = active.contains(document.activeElement);
+  setActive(id);
+  // The focus comes along, or it would call the page back.
+  if (focused) (next.querySelector<HTMLElement>('.diff, .prose') ?? next.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }
 
 function goTo(id: string): void {
@@ -1323,10 +1376,26 @@ function activeBlock(): BlockView | undefined {
 /** What can also be done while the old code is in sight. */
 const READING: ReadonlySet<KeyAction> = new Set(['previous', 'next', 'previousFile', 'nextFile', 'view', 'preview', 'recap']);
 
+/** What closes a block, and so is never done to one that is out of sight. */
+const CLOSING: ReadonlySet<KeyAction> = new Set(['ok', 'revert']);
+
 /** Runs a shortcut. VS Code has matched the keys, the same ones as in the editor. */
 function press(action: KeyAction): void {
   if (isHeld() && action !== 'previous' && action !== 'next') return;
   flush();
+  const card = cardOf(activeId);
+  if (card && !isRead(card)) {
+    const before = activeId;
+    followReading();
+    if (CLOSING.has(action) && !inOld()) {
+      // The page was still moving: the user has not seen yet which block is next.
+      if (activeId !== before) return;
+      // Something is being written further away.
+      const { top, bottom } = readingArea();
+      const box = card.getBoundingClientRect();
+      if (before !== null && (box.bottom <= top || box.top >= bottom)) return goTo(before);
+    }
+  }
   const block = activeBlock();
   const entry = block && entries.get(block.id);
   const open = block !== undefined && block.status !== 'ok';
@@ -1349,8 +1418,7 @@ function press(action: KeyAction): void {
       if ((state?.drafts ?? 0) > 0) post({ type: 'recap' });
       return;
     case 'undo':
-      if (!block) post({ type: 'undoLast' });
-      else if (!entry?.editor) undoBlock(block);
+      if (!entry?.editor) undoLast();
       return;
     case 'deleteDraft': {
       // In the comment on the whole file, the key is about that one.
