@@ -6,7 +6,10 @@
 - In a folder that is not trusted, the icon stays in place and the list says what to do. Before, Racoon was missing without a word.
 - When Git refuses a folder that belongs to another user, the list explains it and copies the command that allows it.
 - The **Old** view is only for reading. Ok, comments and proposals are about the current code, which it does not show. It is also no longer remembered, nor a value of `racoon.codeView`.
-- Shortcuts follow what you read: once the active block is scrolled away, the one in sight becomes active. `Alt+A` and `Alt+X` never act on a block you cannot see.
+- A block that is scrolled out of sight is no longer the active one, so shortcuts never act on something you cannot see. Click a block or press `Alt+K` to choose one.
+- A button after the last block of a file opens the next file to review.
+- In the message, a folder where every change is Ok is named once under “Do not modify”, instead of each of its files.
+- **Ok All Generated Files** is gone from the menu.
 - `Alt+U` always takes back your last decision, and the status bar says which one. Before, it could be about the current block instead.
 - The license is now GPL v3.
 

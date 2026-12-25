@@ -78,7 +78,7 @@ test('the filter limits what is shown and where to go, not what counts', async (
   const panel = await panelState(session, new Highlighter(), 'src/a.ts', undefined, true);
   assert.equal(panel.file?.path, 'src/a.ts');
   assert.deepEqual([panel.fileIndex, panel.fileCount], [-1, 3]);
-  assert.deepEqual([panel.hasPrevious, panel.hasNext], [true, true]);
+  assert.deepEqual([panel.hasPrevious, panel.nextFile !== null], [true, true]);
   for (const by of [1, -1] as const) assert.equal(session.isShown(fileNextTo(session, 'src/a.ts', by, true)!.path), true);
 
   session.setFilter(['media']);

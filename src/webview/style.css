@@ -451,6 +451,7 @@ textarea {
 textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
 
 .warning { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-left: 3px solid var(--warn); }
+.onward { justify-content: center; margin-top: 20px; }
 main > .warning, .finished { margin-bottom: 14px; }
 .finished { color: var(--good); font-weight: 600; }
 .message { display: grid; justify-items: center; gap: 10px; padding: 15vh 20px; text-align: center; }

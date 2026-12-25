@@ -61,7 +61,7 @@ The buttons on the **Changes** row open Review and Send (when you have drafts), 
 
 ### Marking many blocks Ok
 
-When you trust a whole change, use the double check mark on a file or folder. You can also select several rows with `Ctrl` or `Shift` and press `Alt+A`. For lockfiles and the like, choose **Ok All Generated Files** from the `…` menu.
+When you trust a whole change, use the double check mark on a file or folder. You can also select several rows with `Ctrl` or `Shift` and press `Alt+A`.
 
 Blocks with an unsent draft are skipped, so nothing you wrote is lost. To go back, use **Undo** in the notification, **Undo Ok** on a row, or **Undo All Ok** on the section. None of these touch your files.
 
@@ -76,7 +76,7 @@ Uncommitted changes are always included. The starting point stays the same when 
 
 ## The panel
 
-Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you scroll the active card away, the one you are reading takes its place. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
+Shortcuts act on one block, the **active card**: it has a frame in the color of its status and a filled **Ok** button. On the other cards the key hints are faded. When you scroll the active card out of sight, no card is active anymore, so a shortcut cannot act on something you do not see. Click a card, or press `Alt+K`, to choose one. When you work elsewhere in VS Code, the frame gets thinner and all hints fade.
 
 The selector at the top changes how the code is shown, for all blocks. `Alt+L` goes to the next view:
 
@@ -90,6 +90,8 @@ The selector at the top changes how the code is shown, for all blocks. `Alt+L` g
 In **New** and **Old**, changed lines have a colored bar, and a note such as "2 lines deleted here" marks what the view leaves out. Racoon remembers your choice, except for **Old**.
 
 **Old is only for reading.** Everything you decide is about the code of now, which you do not see there. So the buttons are gone, your comments can be read but not changed, and a shortcut such as `Alt+A` does nothing except light up the note at the top. **Back to current code** returns to the view you came from, and the next file opens in it too.
+
+After the last block, **Next file** opens the next one that has something to review.
 
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
 
@@ -241,7 +243,7 @@ Racoon never overwrites code that changed in the meantime. If it cannot undo saf
 **Adjust the message**
 
 - **General instructions** apply to everything, for example "Run the tests when you are done." Turn on **Reuse in the next messages** to keep them.
-- **Include in the message** chooses whether to quote the current code, list what not to change, and ask for brief replies.
+- **Include in the message** chooses whether to quote the current code, list what not to change, and ask for brief replies. When every change in a folder is Ok, the list names the folder instead of each file.
 - **Send later** moves a comment to the **Saved for later** tab.
 - **Edit a copy** opens the text in an editor for changes by hand.
 - **Delete all…** removes every unsent draft, including those saved for later. It asks first and can be undone.
@@ -300,7 +302,7 @@ While a filter is on:
 
 - The first row of the list names the categories and says how many blocks are hidden. Its `×` shows all files again.
 - Moving to the next block or file stays inside the filter. When nothing is left there, Racoon says how much is still hidden.
-- **Ok All Generated Files** and **Undo All Ok** touch only the files you see.
+- **Undo All Ok** touches only the files you see.
 - Your progress still counts everything. Oks, comments and the message for the agent stay as they are.
 
 The filter goes away when you change where the review starts, and when you close VS Code.

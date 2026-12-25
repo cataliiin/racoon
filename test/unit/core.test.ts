@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { highlightLines } from '../../src/core/highlight.ts';
-import { composeMessage } from '../../src/core/message.ts';
+import { composeMessage, messageParts } from '../../src/core/message.ts';
 import { parseDiff } from '../../src/core/parseDiff.ts';
 import { enclosingLabel, splitNewFile } from '../../src/core/symbols.ts';
 import { similarity } from '../../src/core/tracking.ts';
-import type { Anchor, DiffLine } from '../../src/core/types.ts';
+import type { Anchor, DiffLine, FileChange } from '../../src/core/types.ts';
 import { markChangedWords } from '../../src/core/wordDiff.ts';
 
 function label(path: string, code: string): string | null {
@@ -84,6 +84,27 @@ test('proposed code cannot break out of its fence', () => {
   );
   assert.match(message, /\n`````md\n````\nx\n`````\n/);
   assert.match(message, /\*\*Proposed code:\*\*\n/);
+});
+
+test('a folder where everything is Ok is named once', () => {
+  const listed = (paths: string[], open: string[] = [], ignored: string[] = [], commented: string[] = []) => {
+    const files = [...paths, ...open].sort().map((path) => ({ path, blocks: [{ id: path, label: 'f()' }] }) as unknown as FileChange);
+    const comments = commented.map((path) => {
+      const anchor: Anchor = {
+        path, label: null, kind: 'code', fingerprint: '', oldBlob: '', newBlob: '',
+        oldStart: 1, oldCount: 1, newStart: 1, newCount: 1, inNewFile: false, code: ['x'], removed: [],
+      };
+      return { thread: { id: path, state: 'draft' as const, comment: 'c', origin: anchor, track: anchor }, block: null, own: false, anchor };
+    });
+    const parts = messageParts(comments, { base: '', files }, new Set(paths), undefined, [], ignored);
+    return parts.flatMap((part) => (part.kind === 'list' ? part.items.map(({ path, detail }) => path + detail) : []));
+  };
+  assert.deepEqual(listed(['src/a/1.ts', 'src/a/b/2.ts', 'src/c/3.ts', 'top.ts']), ['src/ (all changes, 3 files)', 'top.ts (all changes)']);
+  // Only as far up as nothing is open, and a name that only starts the same is another folder.
+  assert.deepEqual(listed(['src/a/1.ts', 'src/a/b/2.ts', 'src/c/3.ts'], ['src/ab/4.ts']), ['src/a/ (all changes, 2 files)', 'src/c/3.ts (all changes)']);
+  const each = ['src/1.ts (all changes)', 'src/2.ts (all changes)'];
+  assert.deepEqual(listed(['src/1.ts', 'src/2.ts'], [], ['src/skipped.ts']), each, 'an ignored file was not read');
+  assert.deepEqual(listed(['src/1.ts', 'src/2.ts'], [], [], ['src/gone.ts']), each, 'a comment asks for a change there');
 });
 
 test('similarity ignores indentation', () => {

@@ -1,5 +1,5 @@
 import { cellSource, isCell } from './notebook.ts';
-import type { Anchor, Block, Snapshot, Thread } from './types.ts';
+import type { Anchor, Block, FileChange, Snapshot, Thread } from './types.ts';
 import { NOT_IN_REVIEW, type Whereabouts } from './whereabouts.ts';
 
 export interface OutgoingComment {
@@ -128,16 +128,38 @@ const REMOVED: Record<Block['change'], string> = {
   removed: 'I restored the deleted code',
 };
 
+/** The largest folder of a path where nothing is open, when it says more than one file at once. */
+function verifiedFolder(path: string, verified: readonly string[], open: readonly string[]): string | null {
+  for (let end = path.indexOf('/'); end !== -1; end = path.indexOf('/', end + 1)) {
+    const folder = path.slice(0, end + 1);
+    const inside = (other: string) => other.startsWith(folder);
+    if (!open.some(inside) && verified.filter(inside).length > 1) return folder;
+  }
+  return null;
+}
+
 function verifiedList(
   snapshot: Snapshot,
   approved: ReadonlySet<string>,
   /** Files with a comment of their own, which may ask for changes anywhere in them. */
   discussed: ReadonlySet<string>,
+  /** Files that are not verified although the snapshot does not tell: those with a comment, and those left out of the review. */
+  open: readonly string[],
 ): { path: string; detail: string }[] {
+  const isDone = (file: FileChange) => file.blocks.length > 0 && file.blocks.every((block) => approved.has(block.id));
+  const verified = snapshot.files.filter(isDone).map(({ path }) => path).filter((path) => !open.includes(path));
+  const rest = [...open, ...snapshot.files.filter((file) => !isDone(file)).map(({ path }) => path)];
+  const said = new Set<string>();
   return snapshot.files.flatMap((file) => {
     const except = discussed.has(file.path) ? ' (unless my comment on the whole file requires it)' : '';
     const done = file.blocks.filter((block) => approved.has(block.id));
     if (done.length === 0) return [];
+    const folder = done.length === file.blocks.length && verified.includes(file.path) ? verifiedFolder(file.path, verified, rest) : null;
+    if (folder !== null) {
+      if (said.has(folder)) return [];
+      said.add(folder);
+      return [{ path: folder, detail: ` (all changes, ${verified.filter((path) => path.startsWith(folder)).length} files)` }];
+    }
     if (done.length === file.blocks.length) return [{ path: file.path, detail: ` (all changes)${except}` }];
     const names = done.map(
       (block) => block.label ?? block.note ?? lineRange(block.newStart, block.newCount),
@@ -152,6 +174,8 @@ export function messageParts(
   approved: ReadonlySet<string>,
   form: MessageForm = DEFAULT_FORM,
   removed: readonly Block[] = [],
+  /** Changed files the user chose not to review. */
+  ignored: readonly string[] = [],
 ): MessagePart[] {
   const parts: MessagePart[] = [];
   const heading = (title: string) => parts.push({ kind: 'heading', number: null, path: null, title, threadId: null });
@@ -165,6 +189,7 @@ export function messageParts(
     // A block with a comment has its own instructions.
     new Set([...approved].filter((id) => !comments.some(({ block }) => block?.id === id))),
     new Set(comments.filter(({ anchor }) => anchor.kind === 'file').map(({ anchor }) => anchor.path)),
+    [...ignored, ...comments.map(({ anchor }) => anchor.path)],
   );
   if (verified.length > 0) {
     heading('Do not modify, already verified');

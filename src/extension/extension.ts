@@ -870,7 +870,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       hasDrafts: drafts > 0,
       hasOk: okShown > 0,
       filtered,
-      hasGenerated: session?.snapshot.files.some((file) => file.generated && session.isShown(file.path) && file.blocks.some((block) => session.status(block) !== 'ok')) ?? false,
       empty: current !== null && current.loaded && total === 0,
       since: current?.scope.kind === 'since',
       hasIgnored: ignored > 0,
@@ -1194,10 +1193,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       for (const row of rows) if (row.kind === 'reverted') await actions.undoRevert(row.item.id);
     }),
     command('racoon.list.undoAll', undoAllOk),
-    command('racoon.list.okGenerated', () => {
-      const files = current?.snapshot.files.filter((file) => file.generated && current?.isShown(file.path)) ?? [];
-      return approveAll(files.flatMap((file) => file.blocks), 'generated files');
-    }),
     command('racoon.list.openFile', async (node: Node) => {
       if (current?.findFile(node.path)?.status === 'deleted') {
         await panel.open(node.path);

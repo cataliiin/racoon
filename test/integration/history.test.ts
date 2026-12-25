@@ -89,7 +89,7 @@ test('previous and next skip files where everything is Ok, unless asked not to',
   assert.equal(fileNextTo(session, 'd.ts', 1, true), null);
   session.approveAll(session.findFile('a.ts')!.blocks);
   const view = await panelState(session, new Highlighter(), 'c.ts');
-  assert.deepEqual([view.hasPrevious, view.hasNext], [false, true]);
+  assert.deepEqual([view.hasPrevious, view.nextFile !== null], [false, true]);
   assert.equal((await panelState(session, new Highlighter(), 'c.ts', 3, true)).hasPrevious, true);
 });
 

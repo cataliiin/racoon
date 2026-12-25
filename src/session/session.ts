@@ -949,7 +949,7 @@ export class ReviewSession {
   }
 
   preview(): string {
-    return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack);
+    return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack, this.ignored.map(({ path }) => path));
   }
 
   /** The drafts kept for another message, written as they would be in it. */
@@ -960,7 +960,7 @@ export class ReviewSession {
 
   /** What `preview` says, before it becomes text. */
   previewParts(): MessagePart[] {
-    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack);
+    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack, this.ignored.map(({ path }) => path));
   }
 
   get #takenBack(): Block[] {
@@ -997,7 +997,7 @@ export class ReviewSession {
 
     const leaving = ignored === 'resend' ? [...drafts, ...unanswered] : drafts;
     const outgoing = this.#outgoing(leaving);
-    const message = composeMessage(outgoing, this.snapshot, this.#approved, form, this.#takenBack);
+    const message = composeMessage(outgoing, this.snapshot, this.#approved, form, this.#takenBack, this.ignored.map(({ path }) => path));
     const textOf = ({ comment, code, outside }: Thread) => JSON.stringify([comment, code, outside]);
     const written = new Map(leaving.map((thread) => [thread, textOf(thread)]));
     await deliver(message);

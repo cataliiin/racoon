@@ -776,7 +776,7 @@ function placeTools(): void {
   (tools.firstElementChild as HTMLElement).style.transform = `translateY(${down}px)`;
 }
 window.addEventListener('scroll', placeTools, { passive: true });
-window.addEventListener('scrollend', () => followReading());
+window.addEventListener('scroll', () => leaveUnseen(), { passive: true });
 window.addEventListener('resize', placeTools);
 
 /** What belongs to one part and is not its code: what was asked, and what is being written. */
@@ -846,7 +846,7 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
     status !== 'needs_review' && h('span', { class: 'quiet' }, STATUS[status]),
   ];
   const card = h('article', {
-    class: `block piece ${isNew ? 'new' : 'rewritten'} ${status}${parts.some(({ id }) => id === activeId) ? ' active' : ''}`,
+    class: `block piece ${isNew ? 'new' : 'rewritten'} ${status}${activeId === null || parts.some(({ id }) => id === activeId) ? ' active' : ''}`,
     attributes: { 'aria-label': `${name}, ${STATUS[status]}` },
   }, status === 'ok'
     ? h('button', { class: 'head', key: 'head:file', attributes: { type: 'button', 'aria-expanded': String(shown.length > 0) }, onClick: toggle }, ...label)
@@ -1017,7 +1017,7 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
           key: 'previous', class: 'chevron back', title: withKey(`Previous file${toReview}`, hints.previousFile), disabled: !current.hasPrevious,
         }),
         button('', () => post({ type: 'nextFile' }), {
-          key: 'next', class: 'chevron', title: withKey(`Next file${toReview}`, hints.nextFile), disabled: !current.hasNext,
+          key: 'next', class: 'chevron', title: withKey(`Next file${toReview}`, hints.nextFile), disabled: current.nextFile === null,
         })),
       h('div', { class: 'titles' },
         file && h('h1', { title: file.path }, file.path.slice(slash + 1)),
@@ -1107,7 +1107,16 @@ function body(current: PanelState): HTMLElement {
   const present = file.blocks.filter((block) => !block.reverted);
   main.append(...file.blocks.filter((block) => !parts.includes(block)).map((block) =>
     blockCard(block, block.reverted || file.whole ? '' : `${present.indexOf(block) + 1}/${present.length}`)));
+  if (current.nextFile !== null) main.append(nextFile(current.nextFile));
   return main;
+}
+
+/** After the last block, the way on. */
+function nextFile(path: string): HTMLElement {
+  return h('div', { class: 'row onward' },
+    button(`Next file: ${path.slice(path.lastIndexOf('/') + 1)}`, () => post({ type: 'nextFile' }), {
+      key: 'onward', shortcut: hints.nextFile, title: path,
+    }));
 }
 
 function cardOf(id: string | null): HTMLElement | null {
@@ -1120,12 +1129,13 @@ function cardOf(id: string | null): HTMLElement | null {
 /** Rebuilds the page and puts the focus, the selection and the scroll back. */
 function render(): void {
   if (!state) return;
-  const offset = cardOf(activeId)?.getBoundingClientRect().top;
+  const anchor = activeId ?? cardsInSight()[0]?.dataset['block'] ?? null;
+  const offset = cardOf(anchor)?.getBoundingClientRect().top;
   const editors = [...entries.values()].flatMap(({ editor }) =>
     (editor ? [{ editor, focused: editor.focused, scroll: editor.scroll }] : []));
   swap(app, header(state, state.file), body(state), footer(state));
   for (const { editor, focused, scroll } of editors) editor.settle(scroll, focused);
-  const card = cardOf(activeId);
+  const card = cardOf(anchor);
   if (offset !== undefined && card) window.scrollBy(0, card.getBoundingClientRect().top - offset);
   placeTools();
 }
@@ -1168,40 +1178,34 @@ function readingArea(): { top: number; bottom: number } {
   };
 }
 
-/** Whether the user can still be reading a card: its end, with the actions, is in sight, or it fills half of the window. */
-function isRead(card: HTMLElement): boolean {
+/** Cards count as seen from a couple of lines on. */
+function isInSight(card: HTMLElement): boolean {
   const { top, bottom } = readingArea();
   const box = card.getBoundingClientRect();
-  if (box.bottom <= bottom + 1) return box.bottom - top >= Math.min(box.height, 60);
-  return Math.min(box.bottom, bottom) - Math.max(box.top, top) >= (bottom - top) / 2;
+  return Math.min(box.bottom, bottom) - Math.max(box.top, top) >= Math.min(box.height, 24);
 }
 
-/** While something is being written, the shortcuts stay with it. */
-function isWriting(): boolean {
-  return document.activeElement instanceof HTMLTextAreaElement || !!document.activeElement?.closest('.cm-editor');
+function cardsInSight(): HTMLElement[] {
+  return [...app.querySelectorAll<HTMLElement>('main [data-block]')].filter(isInSight);
 }
 
-/** The shortcuts are about what is being read: once the active card is scrolled away, the one in its place takes over. */
-function followReading(): void {
-  const active = cardOf(activeId);
-  if (!active || isRead(active) || isWriting()) return;
-  const { top, bottom } = readingArea();
-  const line = top + (bottom - top) / 3;
-  const distance = (card: HTMLElement): number => {
-    const box = card.getBoundingClientRect();
-    return Math.max(box.top - line, line - box.bottom, 0);
-  };
-  const cards = [...app.querySelectorAll<HTMLElement>('main [data-block]')].filter((card) => {
-    const box = card.getBoundingClientRect();
-    return box.bottom > top && box.top < bottom;
-  });
-  const [next] = cards.sort((a, b) => distance(a) - distance(b));
-  const id = next?.dataset['block'];
-  if (!next || !id || id === activeId) return;
-  const focused = active.contains(document.activeElement);
-  setActive(id);
-  // The focus comes along, or it would call the page back.
-  if (focused) (next.querySelector<HTMLElement>('.diff, .prose') ?? next.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
+/** Shortcuts are never about something out of sight: the user chooses again. Only what is being written stays chosen. */
+function leaveUnseen(): void {
+  const card = cardOf(activeId);
+  if (!card || isInSight(card)) return;
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && card.contains(focused)) {
+    if (focused instanceof HTMLTextAreaElement || focused.closest('.cm-editor')) return;
+    focused.blur();
+  }
+  // The row with the actions of a section closes; the code must not move.
+  const [seen] = cardsInSight();
+  const place = seen?.getBoundingClientRect().top ?? 0;
+  activeId = null;
+  announcedId = null;
+  card.classList.remove('active');
+  card.removeAttribute('aria-current');
+  if (seen) window.scrollBy(0, seen.getBoundingClientRect().top - place);
 }
 
 function goTo(id: string): void {
@@ -1227,7 +1231,24 @@ function read(id: string): void {
   goTo(id);
 }
 
+/** With no active block, the one to start from: in sight if there is one, or else the first on the way. */
+function firstStop(by: 1 | -1): BlockView | undefined {
+  const { top, bottom } = readingArea();
+  const stops = (state?.file?.blocks ?? []).filter((block) => state?.withOk || block.status !== 'ok').flatMap((block) => {
+    const card = cardOf(block.id);
+    return card ? [{ block, card, box: card.getBoundingClientRect() }] : [];
+  });
+  const seen = stops.filter(({ card }) => isInSight(card));
+  const found = seen.find(({ box }) => box.top >= top) ?? seen[0] ??
+    (by === 1 ? stops.find(({ box }) => box.top >= bottom) : stops.findLast(({ box }) => box.bottom <= top));
+  return found?.block;
+}
+
 function step(by: 1 | -1): void {
+  if (activeId === null) {
+    const start = firstStop(by);
+    return start ? read(start.id) : post({ type: by === 1 ? 'nextFile' : 'previousFile' });
+  }
   if (by === 1 && state?.hasAnswers) return post({ type: 'nextAnswer' });
   const blocks = state?.file?.blocks ?? [];
   const index = blocks.findIndex((block) => block.id === activeId);
@@ -1316,7 +1337,8 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
       blocks[Math.min(Math.max(index, 0), blocks.length - 1)];
     return next?.id ?? null;
   };
-  activeId = successor(activeId);
+  // Nothing was chosen, and an update does not choose either.
+  if (activeId !== null || before.length === 0) activeId = successor(activeId);
   const parts = partsOf(state.file);
   // What has just become Ok folds away; the shortcuts go on with what is left.
   if (parts.some(({ id }) => id === activeId)) activeId = currentPart(parts).id;
@@ -1376,6 +1398,9 @@ function activeBlock(): BlockView | undefined {
 /** What can also be done while the old code is in sight. */
 const READING: ReadonlySet<KeyAction> = new Set(['previous', 'next', 'previousFile', 'nextFile', 'view', 'preview', 'recap']);
 
+/** What needs an active block. */
+const ABOUT_BLOCK: ReadonlySet<KeyAction> = new Set(['ok', 'comment', 'propose', 'revert', 'open', 'deleteDraft', 'write']);
+
 /** What closes a block, and so is never done to one that is out of sight. */
 const CLOSING: ReadonlySet<KeyAction> = new Set(['ok', 'revert']);
 
@@ -1383,20 +1408,13 @@ const CLOSING: ReadonlySet<KeyAction> = new Set(['ok', 'revert']);
 function press(action: KeyAction): void {
   if (isHeld() && action !== 'previous' && action !== 'next') return;
   flush();
+  leaveUnseen();
   const card = cardOf(activeId);
-  if (card && !isRead(card)) {
-    const before = activeId;
-    followReading();
-    if (CLOSING.has(action) && !inOld()) {
-      // The page was still moving: the user has not seen yet which block is next.
-      if (activeId !== before) return;
-      // Something is being written further away.
-      const { top, bottom } = readingArea();
-      const box = card.getBoundingClientRect();
-      if (before !== null && (box.bottom <= top || box.top >= bottom)) return goTo(before);
-    }
-  }
-  const block = activeBlock();
+  // Something is being written further away: show it before it is closed.
+  if (activeId && card && !isInSight(card) && CLOSING.has(action) && !inOld()) return goTo(activeId);
+  const parts = partsOf(state?.file);
+  // Ok and Revert are about all of a new file, whichever section is active.
+  const block = activeBlock() ?? (activeId === null && parts.length > 0 && CLOSING.has(action) ? currentPart(parts) : undefined);
   const entry = block && entries.get(block.id);
   const open = block !== undefined && block.status !== 'ok';
   const comment = state?.file?.loose.find((thread) => thread.id === activeId);
@@ -1406,6 +1424,7 @@ function press(action: KeyAction): void {
     if (action === 'comment' && comment.state === 'draft') return void focusKey(`loose:${comment.id}`);
   }
   if (inOld() && !READING.has(action)) return refuse();
+  if (activeId === null && !block && ABOUT_BLOCK.has(action) && !(document.activeElement instanceof HTMLTextAreaElement)) return post({ type: 'nothingActive' });
   switch (action) {
     case 'previous': return step(-1);
     case 'next': return step(1);

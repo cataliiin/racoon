@@ -310,11 +310,6 @@
         "icon": "$(discard)"
       },
       {
-        "command": "racoon.list.okGenerated",
-        "title": "Ok All Generated Files",
-        "category": "Racoon"
-      },
-      {
         "command": "racoon.list.openFile",
         "title": "Open File",
         "category": "Racoon",
@@ -518,11 +513,6 @@
           "command": "racoon.recap",
           "when": "view == racoon.changes && racoon.state == ready",
           "group": "1_message"
-        },
-        {
-          "command": "racoon.list.okGenerated",
-          "when": "view == racoon.changes && racoon.hasGenerated",
-          "group": "2_bulk"
         },
         {
           "command": "racoon.settings",
@@ -810,10 +800,6 @@
         {
           "command": "racoon.list.undoAll",
           "when": "racoon.hasOk"
-        },
-        {
-          "command": "racoon.list.okGenerated",
-          "when": "racoon.hasGenerated"
         },
         {
           "command": "racoon.viewAsTree",

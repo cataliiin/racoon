@@ -159,9 +159,10 @@ export interface PanelState {
   readonly fileIndex: number;
   readonly fileCount: number;
   readonly filter: FilterView | null;
-  /** There is a file to go to, before or after this one. */
+  /** There is a file to go to before this one. */
   readonly hasPrevious: boolean;
-  readonly hasNext: boolean;
+  /** The file to go to after this one, by its path. */
+  readonly nextFile: string | null;
   /** Previous and next stop at what is OK too. */
   readonly withOk: boolean;
   /** Next goes first to blocks that changed after a comment; some of them were not shown yet. */
@@ -198,7 +199,7 @@ export type ToExtension =
   | { readonly type: 'view'; readonly view: CodeView }
   | { readonly type: 'preview'; readonly on: boolean }
   | { readonly type: 'media'; readonly path: string; readonly version: string }
-  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'clearFilter' | 'nextFile' | 'previousFile' | 'nextAnswer' }
+  | { readonly type: 'ready' | 'recap' | 'scope' | 'undoLast' | 'clearFilter' | 'nextFile' | 'previousFile' | 'nextAnswer' | 'nothingActive' }
   /** Changes a draft that has no block. */
   | { readonly type: 'comment'; readonly threadId: string; readonly comment: string }
   | { readonly type: 'fileDraft'; readonly path: string; readonly threadId: string | null; readonly comment: string }

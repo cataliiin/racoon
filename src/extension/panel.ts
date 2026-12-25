@@ -279,6 +279,11 @@ export class ReviewPanel {
       case 'recap': return this.#actions.recap();
       case 'scope': return this.#actions.pickScope();
       case 'clearFilter': return session.setFilter([]);
+      case 'nothingActive': {
+        const key = this.#shortcuts.hints().next;
+        void vscode.window.setStatusBarMessage(`Choose a block first: click it${key ? ` or press ${key}` : ''}.`, 5000);
+        return;
+      }
       case 'nextFile': return this.#step(session, 1);
       case 'previousFile': return this.#step(session, -1);
       case 'nextAnswer':

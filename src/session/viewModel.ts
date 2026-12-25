@@ -577,7 +577,7 @@ export async function panelState(
     fileCount: paths.length,
     filter: filterView(session),
     hasPrevious: fileNextTo(session, shown, -1, withOk) !== null,
-    hasNext: fileNextTo(session, shown, 1, withOk) !== null,
+    nextFile: fileNextTo(session, shown, 1, withOk)?.path ?? null,
     withOk,
     hasAnswers: session.nextAnswer() !== undefined,
     view: codeView,
