@@ -689,9 +689,6 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
   .rc * { animation: none; }
   .rc-z:not(.rc-later) { opacity: 1; }
 }
-.message .rc { width: min(220px, 60vw); }
-.message:has(.rc) { padding-top: 6vh; }
-.finished .rc { width: 66px; margin: -20px 0 -4px; }
 
 /* In the place of the list, while there is nothing in it. */
 body:has(.den) { background: transparent; }

@@ -1,6 +1,6 @@
 import type { FromRaccoon, RaccoonMood, RaccoonRest, ToRaccoon } from '../shared/protocol.ts';
 import { button, h } from './common/dom.ts';
-import { raccoon } from './common/raccoon.ts';
+import { raccoon } from './raccoonDrawing.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromRaccoon): void };
 

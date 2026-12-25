@@ -13,7 +13,7 @@ const EMPTIES_WITHIN = 300;
 /** The list comes even if the page never says that the raccoon has left. */
 const LEAVES_WITHIN = 5000;
 
-export function showsRaccoon(): boolean {
+function showsRaccoon(): boolean {
   return vscode.workspace.getConfiguration('racoon').get('showRaccoon') !== false;
 }
 

@@ -1319,7 +1319,7 @@
           "order": 7,
           "type": "boolean",
           "default": true,
-          "description": "Show the raccoon when there is nothing to review: in the place of the list, and in the panel."
+          "description": "Show the raccoon in the place of the list when there is nothing to review."
         },
         "racoon.shortcuts.showHints": {
           "order": 8,

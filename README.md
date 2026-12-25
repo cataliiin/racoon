@@ -234,7 +234,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see; short functions are always shown whole | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide` or `new` | `changes` |
 | `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel | `true` |
-| `racoon.showRaccoon` | Shows the raccoon when there is nothing to review, in the place of the list and in the panel | `true` |
+| `racoon.showRaccoon` | Shows the raccoon in the place of the list when there is nothing to review | `true` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

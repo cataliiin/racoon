@@ -14,7 +14,6 @@ import { fileNextTo, filterView, listedPaths } from './files.ts';
 import type { Highlighter } from './highlighter.ts';
 import { linesOf, proposalLines, readableCode, shorten, withoutCarriageReturns } from './lines.ts';
 import { versionsOf } from './media.ts';
-import { restOf } from './raccoonState.ts';
 import { changeOf, finishedText, newsText, pieceWords, placeOf, revertWords, sentence, titleOf } from './words.ts';
 import type { CodeView } from '../../shared/codeView.ts';
 import type { BlockView, FileView, PanelState, ThreadView } from '../../shared/protocol.ts';
@@ -186,7 +185,6 @@ export async function panelState(
   withOk = false,
   codeView: CodeView = 'changes',
   preview = false,
-  withRaccoon = true,
 ): Promise<PanelState> {
   const all = listedPaths(session);
   const paths = all.filter((other) => session.isShown(other));
@@ -216,7 +214,6 @@ export async function panelState(
     hasAnswers: session.nextAnswer() !== undefined,
     view: codeView,
     preview,
-    napping: withRaccoon && restOf(session) !== null,
     file: view,
   };
 }

@@ -9,7 +9,6 @@ import { isReviewView, type ReviewView } from '../../shared/codeView.ts';
 import type { PanelState, ToExtension, ToPanel } from '../../shared/protocol.ts';
 import type { KeyAction } from '../../shared/shortcuts.ts';
 import { createPage } from './page.ts';
-import { showsRaccoon } from './raccoonView.ts';
 import type { Shortcuts } from '../shortcuts.ts';
 import { noMore, stopsAtOk } from '../editor/editorReview.ts';
 
@@ -156,7 +155,7 @@ export class ReviewPanel {
     const context = Number.isInteger(asked) ? Math.min(Math.max(asked, 0), 50) : undefined;
     let state: PanelState;
     try {
-      state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view, this.#preview, showsRaccoon());
+      state = await panelState(session, this.#highlighter, this.#path, context, stopsAtOk(), this.#view, this.#preview);
     } catch (error) {
       // Said once for each file: this runs again after every change.
       if (this.#failed !== this.#path) {

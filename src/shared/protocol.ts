@@ -171,8 +171,6 @@ export interface PanelState {
   readonly view: CodeView;
   /** Files that can be formatted are, in every view. */
   readonly preview: boolean;
-  /** Nothing is left to do, and the raccoon may be shown. */
-  readonly napping: boolean;
   readonly file: FileView | null;
 }
 

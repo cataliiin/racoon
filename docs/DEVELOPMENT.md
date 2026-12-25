@@ -97,7 +97,7 @@ test/
 | Review and Send | `src/webview/recap.ts`, `src/session/view/recapState.ts` |
 | Categories and their default rules | `src/session/rules/categories.ts`, `src/session/rules/defaultCategories.ts` |
 | The raccoon: when it moves and what it says | `src/session/view/raccoonState.ts`, `src/extension/pages/raccoonView.ts` |
-| How the raccoon looks | `src/webview/raccoon.ts`, `src/webview/common/raccoon.ts` |
+| How the raccoon looks | `src/webview/raccoon.ts`, `src/webview/raccoonDrawing.ts` |
 | The page where categories are edited | `src/webview/categories.ts`, `src/extension/pages/categoriesPage.ts` |
 
 ## How it works

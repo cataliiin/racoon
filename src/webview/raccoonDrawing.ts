@@ -1,4 +1,4 @@
-import type { RaccoonMood } from '../../shared/protocol.ts';
+import type { RaccoonMood } from '../shared/protocol.ts';
 
 /** The head of the icon, without the eyes. */
 const face = (x: number, y: number, scale: number): string => `<g transform="translate(${x} ${y}) scale(${scale})">
