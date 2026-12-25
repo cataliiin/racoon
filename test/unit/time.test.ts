@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ago, dayOf } from '../../src/core/time.ts';
+import { ago, dayOf } from '../../src/core/util/time.ts';
 
 const now = new Date(2026, 11, 24, 0, 30);
 

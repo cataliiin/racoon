@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileTree, filesIn, type Folder } from '../../src/core/fileTree.ts';
+import { fileTree, filesIn, type Folder } from '../../src/core/util/fileTree.ts';
 
 type Plain = string | (string | Plain)[];
 const plain = (item: Folder | string): Plain =>

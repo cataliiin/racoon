@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
 import { currentCode } from '../../src/core/types.ts';
-import { recapState } from '../../src/session/viewModel.ts';
+import { recapState } from '../../src/session/view/recapState.ts';
 import { block, fn, Project } from './project.ts';
 
 async function start(t: TestContext): Promise<{ project: Project; session: ReviewSession }> {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { blocks, Project } from './project.ts';
 
 const numbered = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i}`);

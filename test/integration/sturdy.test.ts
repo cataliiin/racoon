@@ -3,10 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { inTurns } from '../../src/core/limit.ts';
+import { inTurns } from '../../src/core/util/limit.ts';
 import { register } from '../../src/git/snapshot.ts';
 import { Store } from '../../src/session/store.ts';
-import { Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { block, blocks, fn, Project } from './project.ts';
 
 /** Makes a file unreadable, the way one kept open by another program is. */

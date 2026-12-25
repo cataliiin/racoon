@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isTable, readTable, type TableCell, tableChange } from '../../src/core/csv.ts';
+import { isTable, readTable, type TableCell, tableChange } from '../../src/core/formats/csv.ts';
 
 type Line = Parameters<typeof tableChange>[2][number];
 

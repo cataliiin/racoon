@@ -1,8 +1,8 @@
 import type { Hints } from '../shared/shortcuts.ts';
-import { isHeld, reportFocus } from './keys.ts';
+import { isHeld, reportFocus } from './common/keys.ts';
 import type { FromRecap, PartView, RecapItem, RecapState, ToRecap } from '../shared/protocol.ts';
-import { codeText } from './code.ts';
-import { button, h, swap, textarea } from './dom.ts';
+import { codeText } from './common/code.ts';
+import { button, h, swap, textarea } from './common/dom.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromRecap): void };
 

@@ -1,6 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { splitNewFile } from '../../src/core/symbols.ts';
+import { enclosingLabel, splitNewFile } from '../../src/core/diff/symbols.ts';
+
+function label(path: string, code: string): string | null {
+  const lines = code.split('\n');
+  const at = lines.findIndex((line) => line.includes('<<'));
+  return enclosingLabel(path, lines.slice(0, at), [lines[at]!.replace('<<', '')]);
+}
+
+test('names the enclosing declaration in several languages', () => {
+  assert.equal(label('a.ts', 'export class Order {\n  private async save(id: string): Promise<void> {\n    if (id) {\n      go();<<'), 'Order.save()');
+  assert.equal(label('a.ts', 'export const total = (a: number) => {\n  return a;<<'), 'total()');
+  assert.equal(label('a.ts', 'function long(\n  a: string,\n  b: string,\n) {\n  run();<<'), 'long()');
+  assert.equal(label('a.ts', 'export async function load<T>() {<<'), 'load()');
+  assert.equal(label('a.py', 'class A:\n    def run(self):\n        for x in y:\n            go()<<'), 'A.run()');
+  assert.equal(label('a.go', 'func (r *Repo) Save(id int) error {\n\treturn nil<<'), 'Save()');
+  assert.equal(label('a.rs', 'impl Order {\n    pub fn total(&self) -> u32 {\n        1<<'), 'Order.total()');
+  assert.equal(label('a.cs', 'class A\n{\n    public void Run()\n    {\n        Go();<<'), 'A.Run()');
+  assert.equal(label('a.ts', 'function done() {\n  x();\n}\n\nstart();<<'), null);
+  assert.equal(label('a.ts', "describe('x', () => {\n  go();<<"), "describe('x')");
+  assert.equal(label('notes.md', 'class of things\n  text<<'), null);
+});
+
+test('splitting a new file keeps every line exactly once', () => {
+  const method = (name: string) => `  ${name}() {\n${'    work();\n'.repeat(20)}  }\n\n`;
+  const code = `// header\nimport x from 'x';\nconst a = 1;\n\n/** Docs. */\nexport function one() {\n  return 1;\n}\nconst b = 2;\n@deco\nexport class Big {\n  field = 1;\n\n${method('first')}${method('second')}${method('third')}}\n`;
+  const lines = code.split('\n');
+  const segments = splitNewFile('a.ts', lines);
+  assert.deepEqual(segments.flatMap(({ start, end }) => lines.slice(start, end)), lines);
+  assert.deepEqual(segments.map((s) => s.label), [
+    null, 'one()', null, 'Big', 'Big.first()', 'Big.second()', 'Big.third()',
+  ]);
+  assert.ok(lines[segments[1]!.start]!.includes('Docs'), 'comments stay with their function');
+});
 
 const LONG = Array.from({ length: 40 }, () => '    go();').join('\n');
 

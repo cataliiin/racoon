@@ -3,11 +3,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { findRepository } from '../../src/git/history.ts';
-import { Categories, type Category } from '../../src/session/categories.ts';
-import { DEFAULT_CATEGORIES } from '../../src/session/defaultCategories.ts';
+import { Categories, type Category } from '../../src/session/rules/categories.ts';
+import { DEFAULT_CATEGORIES } from '../../src/session/rules/defaultCategories.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { Store } from '../../src/session/store.ts';
-import { restHidden, fileNextTo, filterView, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { fileNextTo, filterView } from '../../src/session/view/files.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { restHidden } from '../../src/session/view/words.ts';
 import { fn, Project } from './project.ts';
 
 function categoriesOf(project: Project): Categories {

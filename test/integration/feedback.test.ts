@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { Highlighter, panelState, requestsText } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { requestsText } from '../../src/session/view/words.ts';
 import type { BlockView } from '../../src/shared/protocol.ts';
 import { block, fn, Project } from './project.ts';
 

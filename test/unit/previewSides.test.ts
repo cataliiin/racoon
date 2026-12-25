@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readTable, tableChange } from '../../src/core/csv.ts';
-import type { ShownPart } from '../../src/core/markdown.ts';
+import { readTable, tableChange } from '../../src/core/formats/csv.ts';
+import type { ShownPart } from '../../src/core/formats/markdown.ts';
 import type { DiffLine } from '../../src/core/types.ts';
 import { documentPairs, documentSide, type Gap, tableSide } from '../../src/shared/previewSides.ts';
 

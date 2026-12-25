@@ -1,5 +1,5 @@
-import type { TableCell, TableChange } from '../core/csv.ts';
-import type { ShownPart } from '../core/markdown.ts';
+import type { TableCell, TableChange } from '../core/formats/csv.ts';
+import type { ShownPart } from '../core/formats/markdown.ts';
 
 /** The formatted text and the tables of a block, taken apart into the version before and the one after. */
 export type Side = 'old' | 'new';

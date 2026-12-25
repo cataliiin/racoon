@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { applyChanges, applyProposal } from '../core/applyCode.ts';
-import { reconcile, setApproved } from '../core/approvals.ts';
-import { type OutsideChange, placesAfter } from '../core/proposal.ts';
-import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/revert.ts';
-import { decidedAnchor } from '../core/since.ts';
-import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/message.ts';
-import { isOnePiece, joined } from '../core/onePiece.ts';
-import { locate } from '../core/tracking.ts';
-import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/whereabouts.ts';
+import { applyChanges, applyProposal } from '../core/edits/applyCode.ts';
+import { reconcile, setApproved } from '../core/review/approvals.ts';
+import { type OutsideChange, placesAfter } from '../core/edits/proposal.ts';
+import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/edits/revert.ts';
+import { decidedAnchor } from '../core/review/since.ts';
+import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/review/message.ts';
+import { isOnePiece, joined } from '../core/diff/onePiece.ts';
+import { locate } from '../core/review/tracking.ts';
+import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/review/whereabouts.ts';
 import {
   allBlocks, type Anchor, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
   type Snapshot, type Thread,
@@ -19,8 +19,8 @@ import {
 } from '../git/history.ts';
 import { matchIgnored } from '../git/ignore.ts';
 import { readOldFile, readSnapshot } from '../git/snapshot.ts';
-import { type Categories, type Category, OTHER, type Sorted } from './categories.ts';
-import type { IgnoreRules } from './ignoreRules.ts';
+import { type Categories, type Category, OTHER, type Sorted } from './rules/categories.ts';
+import type { IgnoreRules } from './rules/ignoreRules.ts';
 import { limitSeen, type OwnBlock, type Reverted, type ReviewState, type Scope, type Seen, type SentMessage, type Store } from './store.ts';
 
 interface DraftInput {

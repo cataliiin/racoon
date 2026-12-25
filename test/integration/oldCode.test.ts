@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { fn, Project } from './project.ts';
 
 test('the old code of a block comes whole, whatever is shown of it', async (t) => {

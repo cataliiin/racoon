@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { OutsideChange } from '../../src/core/proposal.ts';
+import type { OutsideChange } from '../../src/core/edits/proposal.ts';
 import { currentCode } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';

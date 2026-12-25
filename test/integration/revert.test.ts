@@ -4,7 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { currentCode } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { colorsOf, Highlighter, linesAround, panelState } from '../../src/session/viewModel.ts';
+import { colorsOf, linesAround } from '../../src/session/view/around.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 const revert = async (session: ReviewSession, label: string) => {

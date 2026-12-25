@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildFile } from '../../src/core/blocks.ts';
-import { cellChange, notebookLanguage } from '../../src/core/notebook.ts';
-import { parseDiff, type RawFile } from '../../src/core/parseDiff.ts';
+import { buildFile } from '../../src/core/diff/blocks.ts';
+import { cellChange, notebookLanguage } from '../../src/core/formats/notebook.ts';
+import { parseDiff, type RawFile } from '../../src/core/diff/parseDiff.ts';
 import type { Block } from '../../src/core/types.ts';
-import { align } from '../../src/core/align.ts';
+import { align } from '../../src/core/diff/align.ts';
 
 interface Made { id?: string; type?: string; source: string; run?: number; outputs?: unknown[]; metadata?: object }
 

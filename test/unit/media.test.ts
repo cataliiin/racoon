@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasAacSound, lengthText, mediaType } from '../../src/core/media.ts';
+import { hasAacSound, lengthText, mediaType } from '../../src/core/formats/media.ts';
 
 test('sound, video and images are known by the end of their name', () => {
   assert.deepEqual(['a/B.MP3', 'x.webm', 'x.png', 'x.woff2', 'x.VSIX', 'x.ts', 'mp3', 'x.constructor'].map((name) => mediaType(name)?.kind ?? null),

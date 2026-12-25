@@ -4,7 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { findRepository, hasGitFolder, recentCommits, safeDirectoryCommand, unpushedBase } from '../../src/git/history.ts';
 import { readSnapshot } from '../../src/git/snapshot.ts';
-import { fileNextTo, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { fileNextTo } from '../../src/session/view/files.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { fn, Project } from './project.ts';
 
 test('commits come with their author and size, newest first', async (t) => {

@@ -1,10 +1,10 @@
-import type { TableChange } from '../core/csv.ts';
-import type { CellChange } from '../core/notebook.ts';
-import type { DocumentChange } from '../core/markdown.ts';
-import type { ArchivedFile } from '../core/archives.ts';
-import type { FontFacts, MediaKind } from '../core/media.ts';
-import type { FilePart } from '../core/extend.ts';
-import type { OutsideChange } from '../core/proposal.ts';
+import type { TableChange } from '../core/formats/csv.ts';
+import type { CellChange } from '../core/formats/notebook.ts';
+import type { DocumentChange } from '../core/formats/markdown.ts';
+import type { ArchivedFile } from '../core/formats/archives.ts';
+import type { FontFacts, MediaKind } from '../core/formats/media.ts';
+import type { FilePart } from '../core/edits/extend.ts';
+import type { OutsideChange } from '../core/edits/proposal.ts';
 import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
 

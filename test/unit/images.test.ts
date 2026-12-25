@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareImages, imageType, sizeText } from '../../src/core/images.ts';
+import { compareImages, imageType, sizeText } from '../../src/core/formats/images.ts';
 
 const image = (...pixels: number[][]) => new Uint8ClampedArray(pixels.flat());
 const RED = [255, 0, 0, 255];

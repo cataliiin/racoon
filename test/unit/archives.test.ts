@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
-import { compareArchives, readArchive } from '../../src/core/archives.ts';
+import { compareArchives, readArchive } from '../../src/core/formats/archives.ts';
 
 interface Entry { readonly path: string | Buffer; readonly text?: string; readonly secret?: boolean }
 

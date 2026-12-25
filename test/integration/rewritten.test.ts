@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { allBlocks, currentCode } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { amountOf, fileChangeOf, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { amountOf, fileChangeOf } from '../../src/session/view/words.ts';
 import { fn, Project } from './project.ts';
 
 /** A function with the same name and other code. */

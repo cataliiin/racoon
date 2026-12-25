@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { documentChange, isMarkdown, readMarkdown, type DocPart, type ShownPart } from '../../src/core/markdown.ts';
-import { compareLines } from '../../src/core/proposal.ts';
+import { documentChange, isMarkdown, readMarkdown, type DocPart, type ShownPart } from '../../src/core/formats/markdown.ts';
+import { compareLines } from '../../src/core/edits/proposal.ts';
 
 const words = (part: DocPart) => part.cells.map((cell) => cell.map(({ text, mark }) => (mark ? `[${text}]` : text)).join('')).join(' | ');
 const show = (part: ShownPart) => `${{ same: ' ', added: '+', removed: '-' }[part.change]}${part.marker && `${part.marker} `}${words(part)}`;

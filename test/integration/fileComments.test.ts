@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { listedPaths } from '../../src/session/viewModel.ts';
+import { listedPaths } from '../../src/session/view/files.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 async function send(session: ReviewSession, ignored?: 'resend' | 'drop') {

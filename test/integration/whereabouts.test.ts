@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { finishedText, Highlighter, panelState, recapState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { recapState } from '../../src/session/view/recapState.ts';
+import { finishedText } from '../../src/session/view/words.ts';
 import { fn, Project } from './project.ts';
 
 const shown = (session: ReviewSession) => session.looseThreads().map((thread) => session.whereabouts(thread)!.shown);

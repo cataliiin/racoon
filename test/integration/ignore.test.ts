@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { allBlocks } from '../../src/core/types.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { matchIgnored } from '../../src/git/ignore.ts';
-import { IgnoreRules, ruleFor } from '../../src/session/ignoreRules.ts';
+import { IgnoreRules, ruleFor } from '../../src/session/rules/ignoreRules.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { Store } from '../../src/session/store.ts';
 import { fn, Project } from './project.ts';

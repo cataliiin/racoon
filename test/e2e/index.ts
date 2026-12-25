@@ -1,4 +1,4 @@
-import { proposalLines } from '../../src/session/viewModel.ts';
+import { proposalLines } from '../../src/session/view/lines.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

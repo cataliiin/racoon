@@ -49,37 +49,51 @@ Before committing, run `npm run typecheck`, `npm test` and `npm run test:e2e`.
 
 ```
 src/
-  core/       diff, blocks, approvals, tracking, message; no vscode, no disk access
-  git/        runs Git and reads files; no vscode
-  session/    joins core, Git and the saved data; no vscode
-  extension/  lists, commands, editors, page hosts; the only layer that imports vscode
-  webview/    the panel and Review and Send, running in the page
-  shared/     messages between the extension and its pages
+  core/         no vscode, no disk access
+    diff/       from Git's text to blocks, sections and lines
+    review/     Ok, following comments, what is new, the message
+    edits/      proposed code, writing it, putting old code back
+    formats/    Markdown, CSV, notebooks, images, fonts, archives, syntax colors
+    util/       small helpers without a subject of their own
+  git/          runs Git and reads files; no vscode
+  session/      joins core, Git and the saved data; no vscode
+    rules/      categories and ignore rules
+    view/       what the lists and pages show, made from a session
+  extension/    commands and startup; the only layer that imports vscode
+    list/       the sidebar and its pickers
+    editor/     blocks, comments and proposed code in editors
+    pages/      hosts for the pages
+  webview/      the pages: Review and Send, and categories
+    panel/      the review panel
+    common/     what the pages share
+  shared/       messages between the extension and its pages
 test/
-  unit/         core
+  unit/         core, and rules about the code itself
   integration/  sessions on temporary Git repositories
   e2e/          the extension in a real VS Code
   ui/           the panel in a browser
 ```
 
-`test/unit/layers.test.ts` fails when `core`, `git` or `session` imports something it must not. This keeps the review logic testable without VS Code.
+`test/unit/layers.test.ts` fails when `core`, `git` or `session` imports something it must not. This keeps the review logic testable without VS Code. A new file goes in the folder of its subject, and its unit test has the same name.
 
 ### Where to start reading
 
 | To change | Start with |
 | --- | --- |
-| How changes become blocks | `src/core/blocks.ts`, `src/core/symbols.ts` |
-| When Ok still holds | `src/core/approvals.ts` |
-| How a comment finds its block again | `src/core/tracking.ts` |
-| What became of code that left the review | `src/core/whereabouts.ts` |
-| The text the agent gets | `src/core/message.ts` |
+| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/symbols.ts` |
+| When Ok still holds | `src/core/review/approvals.ts` |
+| How a comment finds its block again | `src/core/review/tracking.ts` |
+| What became of code that left the review | `src/core/review/whereabouts.ts` |
+| The text the agent gets | `src/core/review/message.ts` |
 | What a user action does | `src/session/session.ts` |
+| What the lists and pages show | `src/session/view/panelState.ts`, `src/session/view/words.ts` |
 | Commands and notifications | `src/extension/extension.ts` |
-| Highlights and actions in editors | `src/extension/editorReview.ts`, `src/extension/codeEdits.ts` |
-| The panel | `src/webview/main.ts`, `src/webview/codeEditor.ts` |
-| Review and Send | `src/webview/recap.ts` |
-| Categories and their default rules | `src/session/categories.ts`, `src/session/defaultCategories.ts` |
-| The page where categories are edited | `src/webview/categories.ts`, `src/extension/categoriesPage.ts` |
+| When the project is read again | `src/extension/watch.ts` |
+| Highlights and actions in editors | `src/extension/editor/editorReview.ts`, `src/extension/editor/codeEdits.ts` |
+| The panel | `src/webview/panel/main.ts`, `src/webview/panel/codeEditor.ts` |
+| Review and Send | `src/webview/recap.ts`, `src/session/view/recapState.ts` |
+| Categories and their default rules | `src/session/rules/categories.ts`, `src/session/rules/defaultCategories.ts` |
+| The page where categories are edited | `src/webview/categories.ts`, `src/extension/pages/categoriesPage.ts` |
 
 ## How it works
 
@@ -95,11 +109,11 @@ A block is a Git hunk with three context lines. Changes with up to six unchanged
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
-**New files** are split at function level (`src/core/symbols.ts`), Markdown at its headings, and every line belongs to exactly one block. There is no parser for each language: a declaration is a line at the base indentation that looks like one, and it lasts until the next. Names are only a display aid: a wrong one never affects what counts as reviewed.
+**New files** are split at function level (`src/core/diff/symbols.ts`), Markdown at its headings, and every line belongs to exactly one block. There is no parser for each language: a declaration is a line at the base indentation that looks like one, and it lasts until the next. Names are only a display aid: a wrong one never affects what counts as reviewed.
 
-To the user such a file is one piece (`src/core/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change.
+To the user such a file is one piece (`src/core/diff/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change.
 
-**Rewritten files** are treated the same (`isRewritten` in `src/core/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
+**Rewritten files** are treated the same (`isRewritten` in `src/core/diff/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
 
 ### Ok
 
@@ -121,7 +135,7 @@ A comment remembers its block as it was, and is matched again after every change
 
 ### What is new since a decision
 
-`src/core/since.ts` compares a block with how it was when the user last decided about it: `Thread.origin` for a comment, `ReviewState.seen` for an Ok. `ReviewSession.newsOf` picks the one that counts. The code is saved with the decision, so it does not depend on the messages.
+`src/core/review/since.ts` compares a block with how it was when the user last decided about it: `Thread.origin` for a comment, `ReviewState.seen` for an Ok. `ReviewSession.newsOf` picks the one that counts. The code is saved with the decision, so it does not depend on the messages.
 
 The two versions must cover the same lines. In an existing file, the old line range of both blocks is compared, against the same old version. Where one is longer, the old lines fill the gap in the other, but only if no other block had changed them (`Anchor.untouched`). Sections of a new file have no old lines, so their name has to match. In any doubt `linesSince` returns null and the whole change is shown: a wrong difference would hide code from the user.
 
@@ -192,7 +206,7 @@ These shaped the interface, and are worth knowing before you try to change it:
 
 Racoon is developed on Windows. These are the places where other systems behave differently:
 
-- **Paths:** compare them with `pathKey` (`src/core/pathKey.ts`), never as plain text. macOS does not tell capitals apart and may keep accents as separate characters.
+- **Paths:** compare them with `pathKey` (`src/core/util/pathKey.ts`), never as plain text. macOS does not tell capitals apart and may keep accents as separate characters.
 - **Symbolic links:** Git answers with the real path. `Repository.root` stays the way the folder was opened, and `realRoot` names the saved data.
 - **Keys:** each shortcut has a `mac` key in `package.json`. `keyLabel` writes it with the symbols macOS uses.
 

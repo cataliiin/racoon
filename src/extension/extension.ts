@@ -1,27 +1,28 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { findRepository, hasGitFolder, safeDirectoryCommand } from '../git/history.ts';
-import { isNotebook } from '../core/notebook.ts';
-import { isOnePiece } from '../core/onePiece.ts';
-import { pathKey } from '../core/pathKey.ts';
+import { isOnePiece } from '../core/diff/onePiece.ts';
+import { isNotebook } from '../core/formats/notebook.ts';
 import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
+import { findRepository, hasGitFolder, safeDirectoryCommand } from '../git/history.ts';
+import { Categories, type Category, CATEGORY_FILE, OTHER } from '../session/rules/categories.ts';
+import { type Ignorable, IgnoreRules } from '../session/rules/ignoreRules.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
-import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
-import { Shortcuts } from './shortcuts.ts';
-import { type Ignorable, IgnoreRules } from '../session/ignoreRules.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
-import { amountOf, filterView, finishedText, listedPaths, pieceWords, requestsText, revertWords, titleOf } from '../session/viewModel.ts';
-import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './changesView.ts';
-import { EditorComments, type ShownComment } from './editorComments.ts';
-import { EditorReview, fitsEditor, STATUS } from './editorReview.ts';
-import { ReviewPanel } from './panel.ts';
-import { RecapPage } from './recapPage.ts';
-import { Categories, type Category, CATEGORY_FILE, OTHER } from '../session/categories.ts';
-import { addToCategory, pickFilter } from './categoryPicker.ts';
-import { CategoriesPage } from './categoriesPage.ts';
-import { CodeEdits } from './codeEdits.ts';
-import { pickScope } from './scopePicker.ts';
+import { filterView, listedPaths } from '../session/view/files.ts';
+import { amountOf, finishedText, pieceWords, requestsText, revertWords, titleOf } from '../session/view/words.ts';
+import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
+import { CodeEdits } from './editor/codeEdits.ts';
+import { EditorComments, type ShownComment } from './editor/editorComments.ts';
+import { EditorReview, fitsEditor, STATUS } from './editor/editorReview.ts';
+import { addToCategory, pickFilter } from './list/categoryPicker.ts';
+import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type Node, OK_VIEW_ID, type Part, type Place, rowColors } from './list/changesView.ts';
+import { pickScope } from './list/scopePicker.ts';
+import { CategoriesPage } from './pages/categoriesPage.ts';
+import { ReviewPanel } from './pages/panel.ts';
+import { RecapPage } from './pages/recapPage.ts';
+import { Shortcuts } from './shortcuts.ts';
+import { keyOf, watch } from './watch.ts';
 
 export interface RacoonApi {
   readonly changesView: vscode.TreeView<Node>;
@@ -40,7 +41,6 @@ export interface RacoonApi {
 /** Where blocks are read: in Racoon's own page or in normal editors. */
 type Surface = 'panel' | 'editor';
 
-const REFRESH_DELAY = 300;
 const UNFINISHED = 'Finish your version first: propose it, write it to the file or cancel it.';
 
 let current: ReviewSession | null = null;
@@ -1232,39 +1232,6 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
   return { changesView: view, okView, ignoredView, panel, recap, categories: categoriesPage, editors, edits, started: start(), session: () => current };
-}
-
-/** Refreshes the list when files or commits change. */
-/** To tell whether two addresses are of the same file. */
-function keyOf(uri: vscode.Uri): string {
-  return pathKey(uri.fsPath, process.platform);
-}
-
-function watch(session: ReviewSession): vscode.Disposable[] {
-  let timer: NodeJS.Timeout | undefined;
-  const refresh = () => {
-    // Not restarted by later events: a long build would postpone it forever.
-    timer ??= setTimeout(() => {
-      timer = undefined;
-      void session.refresh();
-    }, REFRESH_DELAY);
-  };
-  const { root, gitDir } = session.repository;
-  const inGitDir = keyOf(vscode.Uri.file(path.join(root, '.git'))) + path.sep;
-  const files = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), '**/*'));
-  const commits = vscode.workspace.createFileSystemWatcher(
-    new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,logs/HEAD}'),
-  );
-  const onFile = (uri: vscode.Uri) => {
-    if (!keyOf(uri).startsWith(inGitDir)) refresh();
-  };
-  return [
-    files, commits,
-    files.onDidChange(onFile), files.onDidCreate(onFile), files.onDidDelete(onFile),
-    commits.onDidChange(refresh), commits.onDidCreate(refresh),
-    vscode.window.onDidChangeWindowState((state) => state.focused && refresh()),
-    { dispose: () => clearTimeout(timer) },
-  ];
 }
 
 export async function deactivate(): Promise<void> {

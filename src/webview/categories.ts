@@ -1,5 +1,5 @@
 import type { CategoriesState, CategoryView, FromCategories, ToCategories } from '../shared/protocol.ts';
-import { button, h, swap, textarea } from './dom.ts';
+import { button, h, swap, textarea } from './common/dom.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromCategories): void };
 

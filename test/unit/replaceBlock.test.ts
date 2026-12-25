@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readWritten, replaceBlock } from '../../src/core/proposal.ts';
+import { readWritten, replaceBlock } from '../../src/core/edits/proposal.ts';
 
 const CODES = ['', 'x', 'x\ny', 'x\n', '\nx', 'a', 'same\nlines\nhere'];
 

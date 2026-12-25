@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Thread } from '../../src/core/types.ts';
-import { proposalLines } from '../../src/session/viewModel.ts';
-import { compareLines, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges } from '../../src/core/proposal.ts';
+import { proposalLines } from '../../src/session/view/lines.ts';
+import { compareLines, placesElsewhere, readWritten, type Region, shiftRegion, widerRange, withChanges } from '../../src/core/edits/proposal.ts';
 
 const ORIGINAL = ['top', '', 'a', 'b', 'c', '', 'end', ''].join('\n');
 const PLACE = { start: 2, count: 3 };

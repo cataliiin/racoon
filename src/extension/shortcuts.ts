@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { effectiveKeys, type Keybinding, keyLabel, parseLooseJson } from '../core/keybindings.ts';
+import { effectiveKeys, type Keybinding, keyLabel, parseLooseJson } from '../core/util/keybindings.ts';
 import { type Hints, type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 
 const mac = process.platform === 'darwin';

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Highlighter, mediaOf, panelState } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { mediaOf } from '../../src/session/view/media.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { Project } from './project.ts';
 
 test('sound and video have one card, with both versions to play', async (t) => {

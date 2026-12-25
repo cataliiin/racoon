@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { effectiveKeys, type Keybinding, keyLabel, parseLooseJson } from '../../src/core/keybindings.ts';
+import { effectiveKeys, type Keybinding, keyLabel, parseLooseJson } from '../../src/core/util/keybindings.ts';
 import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 
 const defaults = [

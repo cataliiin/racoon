@@ -1,6 +1,6 @@
 import { access, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { pathKey } from '../core/pathKey.ts';
+import { pathKey } from '../core/util/pathKey.ts';
 import { git, GitError, gitText } from './git.ts';
 
 export interface Repository {

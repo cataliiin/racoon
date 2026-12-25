@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pathKey } from '../../src/core/pathKey.ts';
+import { pathKey } from '../../src/core/util/pathKey.ts';
 
 test('one file has one key, however its path is written', () => {
   // The same name, with its accents as separate characters.

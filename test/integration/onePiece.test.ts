@@ -4,7 +4,10 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { allBlocks } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
-import { amountOf, fileChangeOf, fileNextTo, Highlighter, panelState } from '../../src/session/viewModel.ts';
+import { fileNextTo } from '../../src/session/view/files.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { amountOf, fileChangeOf } from '../../src/session/view/words.ts';
 import { fn, Project } from './project.ts';
 
 const NAMES = ['one', 'two', 'three', 'four', 'five'];

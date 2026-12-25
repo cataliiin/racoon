@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Highlighter, panelState, mediaOf } from '../../src/session/viewModel.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { mediaOf } from '../../src/session/view/media.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import { Project } from './project.ts';
 
 const bytes = (...rest: number[]) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, ...rest]);

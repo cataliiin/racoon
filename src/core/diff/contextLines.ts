@@ -1,0 +1,43 @@
+import type { Block, DiffLine } from '../types.ts';
+
+/** Context lines that Git puts around a change. Blocks are recognized with these, whatever is shown. */
+export const CONTEXT_LINES = 3;
+
+/**
+ * Lines to show around the changes of a block. Only for display: the block stays the same.
+ * The extra lines come from the old version, which cannot change while it is being read,
+ * and stop where another block starts.
+ */
+export function contextAround(
+  block: Block,
+  blocks: readonly Block[],
+  oldLines: readonly string[],
+  count: number,
+): { above: DiffLine[]; lines: readonly DiffLine[]; below: DiffLine[] } {
+  const { lines } = block;
+  const first = lines.findIndex((line) => line.kind !== 'context');
+  // A block of a new file has no unchanged lines around it, only other blocks.
+  if (first === -1 || block.inNewFile) return { above: [], lines, below: [] };
+  const last = lines.findLastIndex((line) => line.kind !== 'context');
+  const shown = lines.slice(Math.max(0, first - count), last + 1 + count);
+
+  // Line numbers in the old version, counted from 1. Git names the line before when there are none.
+  const start = block.oldCount === 0 ? block.oldStart + 1 : block.oldStart;
+  const end = start + block.oldCount;
+  const others = blocks.filter((other) => other !== block && other.kind === 'code');
+  const floor = Math.max(1, ...others.map((other) => other.oldStart + other.oldCount).filter((line) => line <= start));
+  const ceiling = Math.min(oldLines.length + 1, ...others.map((other) => other.oldStart).filter((line) => line >= end));
+  const newStart = block.newCount === 0 ? block.newStart + 1 : block.newStart;
+  const shiftAbove = newStart - start;
+  const shiftBelow = newStart + block.newCount - end;
+  const take = (from: number, to: number, shift: number): DiffLine[] =>
+    Array.from({ length: Math.max(0, to - from) }, (_, index) => {
+      const oldNo = from + index;
+      return { kind: 'context', text: oldLines[oldNo - 1]!.replace(/\r$/, ''), oldNo, newNo: oldNo + shift };
+    });
+  return {
+    above: take(Math.max(floor, start - (count - first)), start, shiftAbove),
+    lines: shown,
+    below: take(end, Math.min(ceiling, end + count - (lines.length - 1 - last)), shiftBelow),
+  };
+}

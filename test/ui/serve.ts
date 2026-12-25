@@ -7,12 +7,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { effectiveKeys, keyLabel } from '../../src/core/keybindings.ts';
+import { effectiveKeys, keyLabel } from '../../src/core/util/keybindings.ts';
 import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
-import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, mediaOf } from '../../src/session/viewModel.ts';
+import { colorsOf, linesAround } from '../../src/session/view/around.ts';
+import { fileNextTo } from '../../src/session/view/files.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { mediaOf } from '../../src/session/view/media.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
 import type { CodeView } from '../../src/shared/codeView.ts';
 import type { ToExtension, ToPanel } from '../../src/shared/protocol.ts';
 

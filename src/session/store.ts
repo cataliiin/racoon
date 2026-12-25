@@ -1,8 +1,8 @@
 import { readFile, rename } from 'node:fs/promises';
-import type { Approvals, FileApprovals } from '../core/approvals.ts';
-import type { MessageForm } from '../core/message.ts';
-import type { OutsideChange } from '../core/proposal.ts';
-import type { Swap } from '../core/revert.ts';
+import type { Approvals, FileApprovals } from '../core/review/approvals.ts';
+import type { MessageForm } from '../core/review/message.ts';
+import type { OutsideChange } from '../core/edits/proposal.ts';
+import type { Swap } from '../core/edits/revert.ts';
 import type { Anchor, Block, Thread } from '../core/types.ts';
 import { replaceFile } from './replaceFile.ts';
 

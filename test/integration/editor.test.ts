@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { placeBlocks, removedRuns } from '../../src/core/placeBlocks.ts';
+import { placeBlocks, removedRuns } from '../../src/core/edits/placeBlocks.ts';
 import { block, fn, Project } from './project.ts';
 
 async function changed(t: TestContext) {

@@ -1,4 +1,4 @@
-import type { OutsideChange } from './proposal.ts';
+import type { OutsideChange } from './edits/proposal.ts';
 
 export type LineKind = 'context' | 'added' | 'removed';
 
