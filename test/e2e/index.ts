@@ -158,10 +158,16 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until(() => api.panel.ready, 'the panel is loaded');
     await new Promise((resolve) => setTimeout(resolve, 300));
     try {
-      for (const view of ['sideBySide', 'new', 'old', 'changes']) {
+      for (const view of ['sideBySide', 'new']) {
         await vscode.commands.executeCommand('racoon.nextView');
         await until(() => chosen() === view, `the panel shows ${view}`);
       }
+      // The old code is only a look back.
+      await vscode.commands.executeCommand('racoon.nextView');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(chosen(), 'new');
+      await vscode.commands.executeCommand('racoon.nextView');
+      await until(() => chosen() === 'changes', 'the panel shows changes');
     } finally {
       await vscode.workspace.getConfiguration('racoon').update('codeView', undefined, vscode.ConfigurationTarget.Global);
     }
@@ -174,19 +180,19 @@ const tests: Record<string, () => Promise<string | void>> = {
     try {
       await until(() => api.session()!.findFile('notes.md') !== undefined, 'the file is noticed');
       await api.panel.open('notes.md');
-      await settings().update('codeView', 'old', vscode.ConfigurationTarget.Global);
+      await settings().update('codeView', 'sideBySide', vscode.ConfigurationTarget.Global);
       await new Promise((resolve) => setTimeout(resolve, 500));
       assert.equal(settings().get('previewMarkdown'), true, 'on from the start');
       await vscode.commands.executeCommand('racoon.togglePreview');
       await until(() => settings().get('previewMarkdown') === false, 'the preview is off');
-      assert.equal(settings().get('codeView'), 'old');
+      assert.equal(settings().get('codeView'), 'sideBySide');
       await vscode.commands.executeCommand('racoon.togglePreview');
       await until(() => settings().get('previewMarkdown') === true, 'the preview is on');
       // A new file has only one version to show.
       await api.panel.open('order.ts');
       await new Promise((resolve) => setTimeout(resolve, 500));
       await vscode.commands.executeCommand('racoon.nextView');
-      await until(() => settings().get('codeView') === 'changes', 'the view changes on its own');
+      await until(() => settings().get('codeView') === 'new', 'the view changes on its own');
       assert.equal(settings().get('previewMarkdown'), true);
     } finally {
       rmSync(notes);

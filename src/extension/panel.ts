@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { ReviewSession } from '../session/session.ts';
 import { colorsOf, Highlighter, fileNextTo, linesAround, panelState, mediaOf } from '../session/viewModel.ts';
-import { type CodeView, isCodeView } from '../shared/codeView.ts';
+import { isReviewView, type ReviewView } from '../shared/codeView.ts';
 import type { PanelState, ToExtension, ToPanel } from '../shared/protocol.ts';
 import type { KeyAction } from '../shared/shortcuts.ts';
 import { createPage } from './page.ts';
@@ -26,9 +26,9 @@ interface PanelActions {
   pickScope(): Promise<void>;
 }
 
-function preferredView(): CodeView {
+function preferredView(): ReviewView {
   const view: unknown = vscode.workspace.getConfiguration('racoon').get('codeView');
-  return isCodeView(view) ? view : 'changes';
+  return isReviewView(view) ? view : 'changes';
 }
 
 function prefersPreview(): boolean {
@@ -54,6 +54,8 @@ export class ReviewPanel {
   /** The file that could not be shown last time. */
   #failed: string | null | undefined;
   #view = preferredView();
+  /** The file whose old code is shown, until another one is opened. */
+  #oldOf: string | null = null;
   #preview = prefersPreview();
   /** Choices made in the page that are still on their way to the settings. */
   #savingView = 0;
@@ -100,12 +102,14 @@ export class ReviewPanel {
   /** Opens the file with the comment about all of it ready to be written. */
   async commentOnFile(path: string): Promise<void> {
     this.#commentFile = true;
+    this.#oldOf = null;
     await this.open(path);
   }
 
   /** Opens the block with its code ready to be written. */
   async writeCode(path: string, blockId: string): Promise<void> {
     this.#write = blockId;
+    this.#oldOf = null;
     await this.open(path, blockId);
   }
 
@@ -126,7 +130,7 @@ export class ReviewPanel {
   }
 
   /** The page shows its choice already; this remembers it. */
-  async #remember(name: 'codeView' | 'previewMarkdown', value: CodeView | boolean): Promise<void> {
+  async #remember(name: 'codeView' | 'previewMarkdown', value: ReviewView | boolean): Promise<void> {
     const settings = vscode.workspace.getConfiguration('racoon');
     const inWorkspace = settings.inspect(name)?.workspaceValue !== undefined;
     this.#savingView++;
@@ -160,6 +164,8 @@ export class ReviewPanel {
     // A newer update has started in the meantime.
     if (version !== this.#version || !this.#panel) return;
     this.#path = state.file?.path ?? this.#path;
+    if (this.#oldOf !== this.#path) this.#oldOf = null;
+    if (this.#oldOf !== null) state = { ...state, view: 'old' };
     this.#panel.title = state.file ? `Racoon: ${state.file.path.split('/').at(-1)}` : 'Racoon';
     this.#post({ type: 'state', state });
     if (this.#focus) this.#post({ type: 'focus', blockId: this.#focus });
@@ -193,6 +199,7 @@ export class ReviewPanel {
     });
     panel.onDidDispose(() => {
       this.#active = null;
+      this.#oldOf = null;
       this.#panel = null;
       this.#ready = false;
       this.#setFocused(false);
@@ -215,6 +222,8 @@ export class ReviewPanel {
         this.#active = message.blockId;
         return this.#actions.reading(message.blockId);
       case 'view':
+        this.#oldOf = message.view === 'old' ? this.#path : null;
+        if (message.view === 'old' || message.view === this.#view) return;
         this.#view = message.view;
         return this.#remember('codeView', message.view);
       case 'preview':

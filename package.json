@@ -1295,20 +1295,17 @@
           "enum": [
             "changes",
             "sideBySide",
-            "new",
-            "old"
+            "new"
           ],
           "enumItemLabels": [
             "Changes",
             "Side by Side",
-            "New",
-            "Old"
+            "New"
           ],
           "enumDescriptions": [
             "Deleted and added lines, one below the other.",
             "The old code on the left, the new code on the right.",
-            "Only the code as it is after the change.",
-            "Only the code as it was before the change."
+            "Only the code as it is after the change."
           ],
           "default": "changes",
           "description": "How the Racoon panel shows the code of a block. The buttons at the top of the panel change it too."

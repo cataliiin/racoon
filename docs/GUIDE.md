@@ -87,7 +87,9 @@ The selector at the top changes how the code is shown, for all blocks. `Alt+L` g
 | **New** | Only the code as it is now | Reading it as finished code |
 | **Old** | Only the code as it was | Remembering how it worked |
 
-In **New** and **Old**, changed lines have a colored bar, and a note such as "2 lines deleted here" marks what the view leaves out. Racoon remembers your choice.
+In **New** and **Old**, changed lines have a colored bar, and a note such as "2 lines deleted here" marks what the view leaves out. Racoon remembers your choice, except for **Old**.
+
+**Old is only for reading.** Everything you decide is about the code of now, which you do not see there. So the buttons are gone, your comments can be read but not changed, and a shortcut such as `Alt+A` does nothing except light up the note at the top. **Back to current code** returns to the view you came from, and the next file opens in it too.
 
 While a file still has something to review, its Ok blocks are folded; click one to open it. A file where everything is Ok opens unfolded.
 
@@ -190,7 +192,7 @@ To let the agent adapt your version, say so in a comment on the same block.
 
 ### Starting from the old code
 
-In the panel, choose above the editor what to **Start from**: **Old code** or **New code**. It is the new code at first, or the old one if you are in the **Old** view.
+In the panel, choose above the editor what to **Start from**: **Old code** or **New code**. It is the new code at first.
 
 For code that was only added, the old code is the lines around it, as they were without it. The choice is missing where nothing was there before, as in a new file.
 

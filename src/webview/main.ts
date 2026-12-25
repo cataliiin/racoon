@@ -2,7 +2,7 @@ import type { OutsideChange } from '../core/proposal.ts';
 import type {
   BlockView, CodeVersion, FileView, LineView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../shared/protocol.ts';
-import { CODE_VIEWS, type CodeView } from '../shared/codeView.ts';
+import { CODE_VIEWS, type CodeView, type ReviewView } from '../shared/codeView.ts';
 import { blockCode, plainCode, proposedCode } from './code.ts';
 import { CodeEditor } from './codeEditor.ts';
 import { bringIntoView, bringToTop, button, focusKey, h, swap, textarea } from './dom.ts';
@@ -205,7 +205,9 @@ function fileCard(file: FileView): HTMLElement | null {
   const draft = fileDraft(file);
   const card = h('article', { class: `block ${entry ? 'draft' : 'sent'}`, attributes: { 'aria-label': 'Comment on the whole file' } });
   card.append(h('div', { class: 'head' }, h('span', { class: 'title' }, 'Whole file')), ...sent.map((thread) => history(thread)));
-  if (entry) {
+  if (entry && inOld()) {
+    if (draft) card.append(shownDraft(draft));
+  } else if (entry) {
     const comment = textarea('comment-file', 'Comment on the whole file, for the agent', entry.comment, (value) => {
       entry.comment = value;
       post({ type: 'fileDraft', path: entry.path, threadId: entry.threadId, comment: value });
@@ -246,10 +248,10 @@ function history(thread: ThreadView, block?: BlockView): HTMLElement {
       asked(thread),
       h('span', { class: 'quiet' }, news),
       h('span', { class: 'space' }),
-      !thread.changed && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
+      !thread.changed && !inOld() && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link', title: 'Turns it back into a draft, with the current code',
       }),
-      !answered && button('Done', () => post({ type: 'discard', threadId: thread.id }), {
+      !answered && !inOld() && button('Done', () => post({ type: 'discard', threadId: thread.id }), {
         key: `dismiss:${thread.id}`, class: 'link', title: 'Closes the request without marking the block Ok',
       }),
     ),
@@ -258,6 +260,14 @@ function history(thread: ThreadView, block?: BlockView): HTMLElement {
     thread.code !== null && h('details', { key: `proposed:${thread.id}` }, h('summary', {}, 'The code you proposed'), proposedCode(thread.code)),
     answered && !block.news?.lines && thread.oldCode && h('details', { key: `then:${thread.id}` }, h('summary', {}, 'The code back then'), plainCode(thread.oldCode)),
   );
+}
+
+/** A draft where it can only be read. */
+function shownDraft({ id, comment, code }: ThreadView): HTMLElement {
+  return h('section', { class: 'history', attributes: { 'aria-label': 'Draft' } },
+    h('strong', {}, 'Your draft'),
+    comment && h('p', { class: 'comment' }, comment),
+    code !== null && h('details', { key: `drafted:${id}` }, h('summary', {}, 'Your code'), proposedCode(code)));
 }
 
 /** Ok closes these too, so they are at hand when the code is read again. */
@@ -428,18 +438,11 @@ function idOf(entry: Entry): string {
   return [...entries].find(([, other]) => other === entry)?.[0] ?? '';
 }
 
-/** Whether to write over the old code: only when that is the one in sight. */
-function startsOld(block: BlockView): boolean {
-  return block.oldCode !== null && state?.view === 'old';
-}
-
-function proposeTitle(block: BlockView): string {
-  return `Write your version here${startsOld(block) ? ', starting from the old code' : ''}, for the agent or straight to the file`;
-}
+const PROPOSE = 'Write your version here, for the agent or straight to the file';
 
 /**
  * Opens the code of the block for writing, right here.
- * @param start what to begin with, instead of the draft or the code in sight
+ * @param start what to begin with, instead of the draft or the code in the file
  */
 function openCode(block: BlockView, start?: CodeVersion): void {
   if (block.status === 'ok' || !block.canPropose || !state?.file) return;
@@ -459,7 +462,7 @@ function openCode(block: BlockView, start?: CodeVersion): void {
     label: `Your version of ${block.title}`,
     original: block.code,
     old: block.oldCode,
-    start: start ?? (startsOld(block) && draft?.text == null ? { ...before, code: block.oldCode! } : before),
+    start: start ?? before,
     saved: before,
     firstLine: block.firstLine,
     words: () => (state?.file?.blocks ?? []).flatMap(({ lines }) => lines.flatMap(({ spans }) => spans.map(([text]) => text))).join(' '),
@@ -563,7 +566,7 @@ const wholes = new Set<string>();
 
 /** Says why a block is back, and offers the rest of its change. */
 function newsRow({ id, news }: BlockView): HTMLElement | false {
-  if (!news) return false;
+  if (!news || inOld()) return false;
   const whole = wholes.has(id);
   return h('div', { class: 'news row', attributes: { role: 'status' } },
     h('strong', {}, news.text),
@@ -579,7 +582,7 @@ function newsRow({ id, news }: BlockView): HTMLElement | false {
 
 /** The code to read: what is new since the last decision, or else all of the change. */
 function codeOf(block: BlockView, view: CodeView): HTMLElement | false {
-  const lines = wholes.has(block.id) ? null : block.news?.lines;
+  const lines = wholes.has(block.id) || view === 'old' ? null : block.news?.lines;
   // New lines can only be told apart where the old ones are shown too.
   if (lines) return blockCode({ ...block, lines }, view === 'sideBySide' ? view : 'changes', true);
   if (block.preview && state?.preview) return blockPreview(block, view);
@@ -634,7 +637,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   card.addEventListener('focusin', () => setActive(block.id));
   card.addEventListener('mousedown', () => setActive(block.id));
   const { reverted } = block;
-  const undo = reverted && h('div', { class: 'row actions' },
+  const undo = reverted && !inOld() && h('div', { class: 'row actions' },
     button(reverted.undo, () => undoBlock(block), {
       key: `withdraw:${block.id}`, shortcut: hints.undo, title: 'Puts the change back into the file, to be reviewed again',
     }));
@@ -657,6 +660,10 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       h('details', { key: `edited:${block.id}` }, h('summary', {}, 'The code before your edit'),
         block.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(block.edited.before))));
   }
+  if (inOld()) {
+    if (draft) card.append(shownDraft(draft));
+    return card;
+  }
   if (draft?.changed) card.append(changedWarning(draft));
   if (entry) card.append(composer(block, entry));
   if (undo) {
@@ -676,7 +683,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: hints.comment }),
       block.status !== 'ok' && block.canPropose && !draft?.code && !entry?.editor &&
         button('Propose code', () => openCode(block), {
-          key: `propose:${block.id}`, shortcut: hints.propose, title: proposeTitle(block),
+          key: `propose:${block.id}`, shortcut: hints.propose, title: PROPOSE,
         }),
       block.status !== 'ok' && block.revert !== null &&
         button(block.revert, () => post({ type: 'revert', blockId: block.id }), {
@@ -712,11 +719,11 @@ function pieceStatus(parts: readonly BlockView[]): Status {
 function partButtons(part: BlockView): HTMLElement[] {
   const { id } = part;
   const entry = entries.get(id);
-  if (part.status === 'ok') return [];
+  if (part.status === 'ok' || inOld()) return [];
   return [
     !entry && button('Comment', () => openComment(part), { key: `write:${id}`, shortcut: hints.comment }),
     part.canPropose && !draftOf(part)?.code && !entry?.editor && button('Propose code', () => openCode(part), {
-      key: `propose:${id}`, shortcut: hints.propose, title: proposeTitle(part),
+      key: `propose:${id}`, shortcut: hints.propose, title: PROPOSE,
     }),
     part.edited && part.edited.before !== null &&
       button('Undo my edit', () => post({ type: 'withdraw', blockId: id }), { key: `unedit:${id}` }),
@@ -772,9 +779,11 @@ function partNotes(part: BlockView): HTMLElement | null {
     part.edited && part.edited.before !== null && h('section', { class: 'history' },
       h('details', { key: `edited:${part.id}` }, h('summary', {}, 'The code before your edit'),
         part.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(part.edited.before))),
-    draft?.changed && changedWarning(draft),
-    entry && composer(part, entry),
-    cancelled.has(part.id) && droppedVersion(part),
+    ...(inOld() ? [draft && shownDraft(draft)] : [
+      draft?.changed && changedWarning(draft),
+      entry && composer(part, entry),
+      cancelled.has(part.id) && droppedVersion(part),
+    ]),
   ].filter(Boolean);
   if (notes.length === 0) return null;
   const element = h('div', { class: `notes ${part.status}`, attributes: { 'aria-label': `About ${part.title}` } }, ...notes);
@@ -866,7 +875,7 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
       if (shown.includes(parts[index + 1]!)) card.append(run = h('div', { class: 'run scroll', key: `run:${parts[index + 1]!.id}` }));
     }
   }
-  if (shown.length > 0) card.append(pieceActions(parts));
+  if (shown.length > 0 && !inOld()) card.append(pieceActions(parts));
   return card;
 }
 
@@ -893,6 +902,35 @@ function hasPreview(file: FileView): boolean {
   return file.blocks.some((block) => block.preview);
 }
 
+/** Whether only the old code is in sight. What is decided is about the code of now, so there it can only be read. */
+function inOld(): boolean {
+  return state?.view === 'old' && state.file !== null && hasViews(state.file);
+}
+
+/** The view to go back to from the old code. */
+let reviewView: ReviewView = 'changes';
+let refused: ReturnType<typeof setTimeout> | undefined;
+
+/** Lights up the reason why a shortcut did nothing. */
+function refuse(): void {
+  clearTimeout(refused);
+  refused = setTimeout(() => {
+    refused = undefined;
+    if (inOld()) render();
+  }, 5000);
+  render();
+}
+
+function oldNote(): HTMLElement {
+  return h('div', { class: `row old-note${refused ? ' refused' : ''}`, attributes: { role: 'status' } },
+    h('span', {}, 'This is the old code, only for reading. You can only comment on the current code.'),
+    button('Back to current code', () => {
+      const view = reviewView;
+      show(view, state!.preview);
+      focusKey(`view:${view}`);
+    }, { key: 'leave-old', class: 'link' }));
+}
+
 function followingView(view: CodeView): CodeView {
   return CODE_VIEWS[(CODE_VIEWS.indexOf(view) + 1) % CODE_VIEWS.length]!;
 }
@@ -903,6 +941,9 @@ function show(view: CodeView, preview: boolean): void {
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
   const seen = [...app.querySelectorAll<HTMLElement>('[data-block]')].find((card) => card.getBoundingClientRect().bottom > top + 40);
   const place = seen?.getBoundingClientRect().top ?? 0;
+  if (view === 'old' && state.view !== 'old') reviewView = state.view;
+  clearTimeout(refused);
+  refused = undefined;
   if (view !== state.view) post({ type: 'view', view });
   if (preview !== state.preview) post({ type: 'preview', on: preview });
   state = { ...state, view, preview };
@@ -975,10 +1016,11 @@ function header(current: PanelState, file: FileView | null): HTMLElement {
       file && hasPreview(file) && previewSwitch(current),
       file && hasViews(file) && viewSelector(current),
       file && (file.canComment || fileDraft(file)) && button('Comment on file', openFileComment, {
-        key: 'write-file', shortcut: hints.commentFile, class: 'tool',
+        key: 'write-file', shortcut: hints.commentFile, class: 'tool', disabled: inOld(),
       }),
       button(current.scope, () => post({ type: 'scope' }), { key: 'scope', class: 'tool menu', title: 'Change where the review starts from' }),
     ),
+    inOld() && oldNote(),
     current.total > 0 && h(
       'div',
       { class: 'progress', attributes: {
@@ -1000,7 +1042,7 @@ function footer(current: PanelState): HTMLElement {
       hints.previous && h('kbd', {}, hints.previous), hints.next && h('kbd', {}, hints.next),
       (hints.previous || hints.next) && partsOf(current.file).length > 1 ? ' previous and next section' : ' previous and next block'),
     button('Undo', () => press('undo'), {
-      key: 'undo', class: 'link', shortcut: hints.undo, title: 'Takes back the last decision, or the one about the current block',
+      key: 'undo', class: 'link', shortcut: hints.undo, title: 'Takes back the last decision, or the one about the current block', disabled: inOld(),
     }),
     h('span', { class: 'space' }),
     button(
@@ -1278,6 +1320,9 @@ function activeBlock(): BlockView | undefined {
   return state?.file?.blocks.find((candidate) => candidate.id === activeId);
 }
 
+/** What can also be done while the old code is in sight. */
+const READING: ReadonlySet<KeyAction> = new Set(['previous', 'next', 'previousFile', 'nextFile', 'view', 'preview', 'recap']);
+
 /** Runs a shortcut. VS Code has matched the keys, the same ones as in the editor. */
 function press(action: KeyAction): void {
   if (isHeld() && action !== 'previous' && action !== 'next') return;
@@ -1291,6 +1336,7 @@ function press(action: KeyAction): void {
     if (action === 'deleteDraft' && comment.state === 'draft') return post({ type: 'discard', threadId: comment.id });
     if (action === 'comment' && comment.state === 'draft') return void focusKey(`loose:${comment.id}`);
   }
+  if (inOld() && !READING.has(action)) return refuse();
   switch (action) {
     case 'previous': return step(-1);
     case 'next': return step(1);

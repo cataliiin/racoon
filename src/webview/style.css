@@ -100,6 +100,8 @@ button.tool { border-color: var(--line); border-radius: 6px; color: inherit; bac
 footer { bottom: 0; padding: 8px var(--edge); border-top: 1px solid var(--line); }
 .count { font-variant-numeric: tabular-nums; }
 .keys { margin-left: 8px; }
+header .old-note { min-height: 0; padding: 6px var(--edge); border-top: 1px solid var(--line); background: var(--vscode-editorWidget-background); }
+header .old-note.refused { background: color-mix(in srgb, var(--warn) 24%, var(--vscode-editor-background)); }
 .progress { height: 2px; margin-bottom: -1px; background: var(--line); }
 .bar { height: 100%; background: var(--good); transition: width 0.2s; }
 

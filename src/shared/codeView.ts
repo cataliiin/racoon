@@ -5,8 +5,13 @@ export const CODE_VIEWS = ['changes', 'sideBySide', 'new', 'old'] as const;
 
 export type CodeView = (typeof CODE_VIEWS)[number];
 
-export function isCodeView(value: unknown): value is CodeView {
-  return CODE_VIEWS.some((view) => view === value);
+/** The views to review in. The old code alone is only a look back: decisions are about the code of now, so it is not remembered. */
+export const REVIEW_VIEWS = ['changes', 'sideBySide', 'new'] as const satisfies readonly CodeView[];
+
+export type ReviewView = (typeof REVIEW_VIEWS)[number];
+
+export function isReviewView(value: unknown): value is ReviewView {
+  return REVIEW_VIEWS.some((view) => view === value);
 }
 
 type Side = 'new' | 'old';

@@ -130,7 +130,7 @@ You are finished when everything is in the **Ok** section. Commit as usual: Raco
 
 You can review in two places, with the same drafts and shortcuts:
 
-- **In the Racoon panel,** all changed blocks of a file are one below the other. Best for reading quickly. The selector at the top, or `Alt+L`, shows the code as **Changes**, **Side by side**, **New** or **Old**. Images, Markdown, notebooks and [other kinds of files](docs/GUIDE.md#kinds-of-files) are shown as what they are.
+- **In the Racoon panel,** all changed blocks of a file are one below the other. Best for reading quickly. The selector at the top, or `Alt+L`, shows the code as **Changes**, **Side by side**, **New** or **Old**; the last one is only for reading. Images, Markdown, notebooks and [other kinds of files](docs/GUIDE.md#kinds-of-files) are shown as what they are.
 - **In the editor,** you see the whole file, with the actions above each block. Best when you need the surrounding code or IntelliSense.
 
 Switch between them with **Review in the Editor** and **Review in the Racoon Panel** on the **Changes** row.
@@ -194,7 +194,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
-| `racoon.codeView` | How the panel shows code: `changes`, `sideBySide`, `new` or `old` | `changes` |
+| `racoon.codeView` | How the panel shows code: `changes`, `sideBySide` or `new` | `changes` |
 | `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel | `true` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
