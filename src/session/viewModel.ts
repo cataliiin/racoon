@@ -613,19 +613,24 @@ function partViews(parts: readonly MessagePart[], threads: readonly Thread[]): P
 
 function partView(part: MessagePart): PartView {
   if (part.kind !== 'code') return part;
-  const { title, code, path, role } = part;
-  const diff = role === 'outside';
-  const colors = diff ? null : highlightLines(path, code.replaceAll('\r', ''));
+  const { title, code, path, role, diff } = part;
+  const lines = code.replaceAll('\r', '').split('\n');
+  const view = (kind: LineView['kind'], spans: readonly Span[]): LineView => ({ kind, oldNo: null, newNo: null, spans });
+  if (!diff) {
+    const colors = highlightLines(path, lines.join('\n'));
+    return { kind: 'code', title, role, lines: lines.map((text, index) => view('context', spansOf(text, colors?.[index], undefined))) };
+  }
+  // The sign stays in front of each line, as in the text, but it is not a part of the code.
+  const kinds = lines.map((text) => (text.startsWith('+') ? 'added' : text.startsWith('-') ? 'removed' : text.startsWith('@@') ? 'gap' : 'context'));
+  const texts = lines.map((text, index) => (kinds[index] === 'gap' ? '' : text.slice(1)));
+  const colors = highlightLines(path, texts.join('\n'));
+  const marks = markChangedWords(texts.map((text, index) => ({ text, kind: kinds[index] === 'gap' ? 'context' : kinds[index]! }) as DiffLine));
   return {
     kind: 'code',
     title,
     role,
-    lines: code.replaceAll('\r', '').split('\n').map((text, index): LineView => ({
-      kind: !diff ? 'context' : text.startsWith('+') ? 'added' : text.startsWith('-') ? 'removed' : 'gap',
-      oldNo: null,
-      newNo: null,
-      spans: spansOf(text, colors?.[index], undefined),
-    })),
+    lines: lines.map((text, index) => (kinds[index] === 'gap' ? view('gap', [[text, '', false]])
+      : view(kinds[index]!, [[text.slice(0, 1), '', false], ...spansOf(texts[index]!, colors?.[index], marks.get(index))]))),
   };
 }
 

@@ -58,9 +58,9 @@ function options(current: RecapState): HTMLElement {
   const option = (name: 'code' | 'verified' | 'reply', label: string, detail: string) =>
     toggle(`form:${name}`, label, detail, current[name], (on) => post({ type: 'form', option: name, on }));
   return card('Include in the message', false, h('div', { class: 'options' },
-    option('code', 'The current code', 'Quotes each block. Otherwise only the file and the lines.'),
+    option('code', 'The code', 'Quotes each change. Otherwise only the file and the lines.'),
     option('verified', 'What not to change', 'Lists what is Ok and the changes you took out.'),
-    option('reply', 'A request for brief replies', 'Asks for a short answer to each comment.')));
+    option('reply', 'A request for brief replies', 'Asks what was changed for each comment, or why not.')));
 }
 
 // --- What was already sent ---
@@ -167,21 +167,18 @@ function entry(item: RecapItem, number: number | null, parts: readonly PartView[
   // In the same order as in the text, with nothing left out.
   const before: HTMLElement[] = [];
   const after: HTMLElement[] = [];
-  let commented = false;
   // When only the code around the block has to change, that is where it is edited from.
   const hasOwn = parts.some((part) => (part.kind === 'code' && part.role === 'proposed') || (part.kind === 'text' && part.proposal));
   parts.forEach((part, index) => {
     const key = `code:${item.id}:${index}`;
-    if (part.kind === 'comment') commented = true;
-    else if (part.kind === 'earlier') {
+    if (part.kind === 'earlier') {
       before.push(h('div', {}, h('p', { class: 'caption' }, 'You asked before'), ...part.items.map((text) => h('p', { class: 'said' }, text))));
     }
     else if (part.kind === 'text') {
       const text = h('p', { class: 'said' }, part.text);
-      if (part.proposal) after.push(ownCode(item, text));
-      else (commented ? after : before).push(text);
+      after.push(part.proposal ? ownCode(item, text) : text);
     } else if (part.kind === 'code' && (part.role === 'proposed' || (part.role === 'outside' && !hasOwn))) after.push(ownCode(item, snippet(part, key)));
-    else if (part.kind === 'code') (part.role === 'outside' ? after : before).push(snippet(part, key));
+    else if (part.kind === 'code') after.push(snippet(part, key));
   });
   section.append(...before, commentBox(item), ...after);
   return section;
@@ -195,7 +192,7 @@ function sections(current: RecapState, parts: readonly PartView[]): HTMLElement[
     const head = parts[start]!;
     const body = parts.slice(start + 1, end);
     start = end;
-    if (head.kind === 'closing') all.push(h('p', { class: 'entry quiet' }, head.text));
+    if (head.kind === 'intro' || head.kind === 'closing') all.push(h('p', { class: 'entry quiet' }, head.text));
     if (head.kind !== 'heading') continue;
     const item = current.items.find(({ id }) => id === head.threadId);
     if (item) all.push(entry(item, item.held ? null : head.number, body));
@@ -204,6 +201,7 @@ function sections(current: RecapState, parts: readonly PartView[]): HTMLElement[
       if (part.kind !== 'list') continue;
       all.push(h('section', { class: 'entry' },
         h('h3', {}, head.title),
+        ...body.map((other) => other.kind === 'text' && h('p', { class: 'quiet' }, other.text)),
         h('ul', {}, ...part.items.map(({ path, detail }) => h('li', {}, h('code', { class: 'path' }, path), detail)))));
     }
   }

@@ -243,10 +243,17 @@ Racoon never overwrites code that changed in the meantime. If it cannot undo saf
 **Adjust the message**
 
 - **General instructions** apply to everything, for example "Run the tests when you are done." Turn on **Reuse in the next messages** to keep them.
-- **Include in the message** chooses whether to quote the current code, list what not to change, and ask for brief replies. When every change in a folder is Ok, the list names the folder instead of each file.
+- **Include in the message** chooses whether to quote the code, list what not to change, and ask for brief replies. When every change in a folder is Ok, the list names the folder instead of each file.
 - **Send later** moves a comment to the **Saved for later** tab.
 - **Edit a copy** opens the text in an editor for changes by hand.
 - **Delete all…** removes every unsent draft, including those saved for later. It asks first and can be undone.
+
+**What the agent gets**
+
+- Each comment comes before the code it is about. Changed code is written as a diff, so the agent sees what was there before.
+- When your proposed code keeps most of the block, only the difference is sent. Otherwise your version is sent whole.
+- Code of more than 30 lines is shortened, because the agent can read the file. Deleted lines are always there.
+- What you marked Ok should stay as it is. If the agent has to change it anyway, it is asked to tell you.
 
 **Copy it**
 

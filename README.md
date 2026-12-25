@@ -110,28 +110,33 @@ Press `Alt+M` to open **Review and Send**. Read the message, change what you lik
 
 ![Review and Send: the message, with what goes into it on the right](docs/images/review-and-send.png)
 
-The message is plain Markdown: your comments with their code, then what the agent should leave alone.
+The message is plain Markdown: your comments with the code they are about, then what the agent should leave alone.
 
 ````markdown
-## 1. `src/validate.ts` · validateOrder() · lines 3-5
+These are my review comments on the current changes. Handle each one by its number. If a comment only asks a question, answer it without changing code. Line numbers are from before you start editing.
 
-**Current code:**
-```ts
-export function validateOrder(order: Order): boolean {
-  return order.items.every((item) => item.quantity > 0);
-}
-```
+## 1. `src/validate.ts` · validateOrder() · lines 3-5
 
 **Comment:** Also reject an order without items.
 
-## Do not modify, already verified
+**Change under review:**
+```diff
+ export function validateOrder(order: Order): boolean {
+-  return order.items.length > 0;
++  return order.items.every((item) => item.quantity > 0);
+ }
+```
+
+## Already verified
+
+Leave these as they are. If something I ask for cannot be done without changing one, change only what is needed and tell me.
 
 - `src/api/routes.ts` (all changes)
 - `src/order.ts`: calcTotal()
 
 ---
 
-Reply briefly to each comment, by its number.
+For each number, say briefly what you changed, or why you did not.
 ````
 
 ### 4. Review the next round

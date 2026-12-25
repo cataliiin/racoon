@@ -129,7 +129,7 @@ The two versions must cover the same lines. In an existing file, the old line ra
 
 ### The message
 
-The message is built from parts (`MessagePart`). Both the copied Markdown and the preview come from the same parts, so the screen always shows what is sent. Code fences are longer than any run of backticks inside the code.
+The message is built from parts (`MessagePart`). Both the copied Markdown and the preview come from the same parts, so the screen always shows what is sent. Code the agent can read in the file may be cut short; deleted lines, and code that is no longer in the review, never are. Code fences are longer than any run of backticks inside the code.
 
 If writing to the clipboard fails, nothing is marked as sent.
 

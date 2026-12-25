@@ -31,7 +31,7 @@ for (const eol of ['\n', '\r\n']) {
     // The message quotes the code, not the file.
     session.saveDraft(code!.id, { comment: 'Why 2?' });
     assert.match(session.preview(), /`a\.ipynb` · Cell 1 /);
-    assert.ok(session.preview().includes(`\`\`\`\n${first.replace('return 1', 'return 2')}\n\`\`\``));
+    assert.ok(session.preview().includes('```diff\n def total():\n-    return 1\n+    return 2\n \n print(total())\n```'));
 
     session.approve(text!.id);
     project.write('a.ipynb', project.read('a.ipynb').replace('return 2', 'return 3'));

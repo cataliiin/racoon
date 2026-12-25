@@ -1,5 +1,6 @@
 import { cellSource, isCell } from './notebook.ts';
-import type { Anchor, Block, FileChange, Snapshot, Thread } from './types.ts';
+import { compareLines } from './proposal.ts';
+import type { Anchor, Block, DiffLine, FileChange, Snapshot, Thread } from './types.ts';
 import { NOT_IN_REVIEW, type Whereabouts } from './whereabouts.ts';
 
 export interface OutgoingComment {
@@ -20,7 +21,7 @@ export interface OutgoingComment {
 export interface MessageForm {
   /** Said once, about everything. */
   readonly note: string;
-  /** Quote the current code of each block, not only its place. */
+  /** Quote what changed in each block, not only its place. */
   readonly code: boolean;
   /** List the verified blocks as not to be modified. */
   readonly verified: boolean;
@@ -36,11 +37,13 @@ export function lineRange(start: number, count: number): string {
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;
 }
 
-/** `outside` is written as a diff; the others are plain code. */
-type CodeRole = 'current' | 'deleted' | 'proposed' | 'outside';
+/** `change`: what the user is reviewing, old code and new. */
+type CodeRole = 'change' | 'current' | 'deleted' | 'proposed' | 'outside';
 
 /** The message piece by piece: the text and the page that shows it come from the same place. */
 export type MessagePart =
+  /** How to read the comments; only for the agent. */
+  | { readonly kind: 'intro'; readonly text: string }
   /** The number is for the agent's answer; `threadId` tells which draft this starts. */
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
   /** `proposal`: stands for the proposed code, when that is to delete everything. */
@@ -48,7 +51,8 @@ export type MessagePart =
   | { readonly kind: 'comment'; readonly text: string }
   /** Earlier requests about the same code; whether they were met is for the comment to say. */
   | { readonly kind: 'earlier'; readonly items: readonly string[] }
-  | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly role: CodeRole }
+  /** `diff`: each line of the code starts with a sign. */
+  | { readonly kind: 'code'; readonly title: string; readonly code: string; readonly path: string; readonly role: CodeRole; readonly diff: boolean }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] }
   | { readonly kind: 'closing'; readonly text: string };
 
@@ -65,17 +69,67 @@ function markdown(part: MessagePart): string {
       const title = [part.path && `\`${part.path}\``, part.title].filter(Boolean).join(' · ');
       return `## ${part.number === null ? '' : `${part.number}. `}${title}`;
     }
+    case 'intro':
     case 'text': return part.text;
     case 'comment': return `**Comment:** ${part.text}`;
     case 'earlier': return part.items.length === 1 ? `**I asked before:** ${part.items[0]}`
       : `**I asked before:**\n${part.items.map((text) => `- ${text.replaceAll('\n', '\n  ')}`).join('\n')}`;
     case 'code': {
-      const language = part.role === 'outside' ? 'diff' : (/\.ipynb$/i.test(part.path) ? '' : /\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
+      const language = part.diff ? 'diff' : (/\.ipynb$/i.test(part.path) ? '' : /\.(\w+)$/.exec(part.path)?.[1]?.toLowerCase() ?? '');
       return `**${part.title}:**\n${fenced(part.code, language)}`;
     }
     case 'list': return part.items.map(({ path, detail }) => `- \`${path}\`${detail}`).join('\n');
     case 'closing': return `---\n\n${part.text}`;
   }
+}
+
+const INTRO = 'These are my review comments on the current changes. Handle each one by its number. ' +
+  'If a comment only asks a question, answer it without changing code. Line numbers are from before you start editing.';
+
+/** Longer code is not quoted whole: the agent has the file. */
+const LONG = 30;
+/** Lines quoted from the start of long code. */
+const START = 10;
+/** Lines kept at each end of a long run that is left out of a diff. */
+const EDGE = 4;
+
+const SIGN: Record<DiffLine['kind'], string> = { context: ' ', added: '+', removed: '-' };
+
+/** @param inFile the lines the agent can read for itself; all others are always written */
+function diffText(lines: readonly DiffLine[], inFile: (line: DiffLine) => boolean): string {
+  const result: string[] = [];
+  const write = (some: readonly DiffLine[]) => result.push(...some.map(({ kind, text }) => SIGN[kind] + text));
+  for (let start = 0; start < lines.length;) {
+    let end = start + 1;
+    while (end < lines.length && inFile(lines[end]!) === inFile(lines[start]!)) end++;
+    const run = lines.slice(start, end);
+    const left = run.length - 2 * EDGE;
+    if (lines.length > LONG && inFile(run[0]!) && left > 1) {
+      write(run.slice(0, EDGE));
+      result.push(`@@ ${left} lines left out, see the file @@`);
+      write(run.slice(-EDGE));
+    } else write(run);
+    start = end;
+  }
+  return result.join('\n');
+}
+
+/** Old code and new, or null when the block has only one of them. */
+function changeOf(block: Block): readonly DiffLine[] | null {
+  if (block.inNewFile || block.kind !== 'code') return null;
+  if (!isCell(block)) return block.lines;
+  const side = (other: DiffLine['kind']) => cellSource(block.lines.filter(({ kind }) => kind !== other).map(({ text }) => text));
+  const [before, after] = block.change === 'modified' ? [side('added'), side('removed')] : [null, null];
+  const lines = before && after && compareLines(before, after);
+  // What changed may be the output, or the settings.
+  return lines && lines.some(({ kind }) => kind !== 'context') ? lines : null;
+}
+
+/** The user's version as a diff, when most of the code stays: shorter, and it shows what is different. */
+function proposedDiff(current: readonly string[], proposed: string): readonly DiffLine[] | null {
+  const lines = compareLines(current.map((line) => line.replace(/\r$/, '')), proposed.replaceAll('\r', '').split('\n'));
+  const same = lines.filter(({ kind }) => kind === 'context').length;
+  return same >= lines.length - same ? lines : null;
 }
 
 /** Cells are quoted the way they are typed, not the way the file saves them. */
@@ -87,6 +141,7 @@ function readable(anchor: Anchor, thread: Thread): Anchor {
 function entry({ thread, block, own, anchor: exact, where, earlier = [] }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
   const anchor = readable(exact, thread);
   const { path } = anchor;
+  // First what is asked, then the code it is about.
   const comment: MessagePart[] = [
     ...(earlier.length > 0 ? [{ kind: 'earlier', items: earlier } as const] : []),
     ...(thread.comment.trim() === '' ? [] : [{ kind: 'comment', text: thread.comment.trim() } as const]),
@@ -94,30 +149,39 @@ function entry({ thread, block, own, anchor: exact, where, earlier = [] }: Outgo
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 
-  const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · '))];
-  const code = (role: CodeRole, title: string, text: string) => parts.push({ kind: 'code', title, code: text, path, role });
+  const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · ')), ...comment];
+  const code = (role: CodeRole, title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, role, diff });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
   else if (!block) parts.push({ kind: 'text', text: `${(where ?? NOT_IN_REVIEW).told} Below is what I commented on.` });
   if (block?.note) parts.push({ kind: 'text', text: `Change: ${block.note}` });
 
-  // Without a block, or to say what to delete, the code is the only way to tell what is meant.
-  const needed = (!block && !own) || thread.code === '';
-  if (anchor.code.length > 0 && (quoted || needed)) {
-    code('current', block || own ? 'Current code' : 'Code I commented on', anchor.code.join('\n'));
-  }
-  if (anchor.removed.length > 0 && block?.change === 'removed') code('deleted', 'Deleted code', anchor.removed.join('\n'));
-  parts.push(...comment);
-  if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.', proposal: true });
   // Sometimes only the code around the block has to change.
   const around = thread.outside?.length && thread.code === thread.origin.code.join('\n').replaceAll('\r', '');
-  if (thread.code && !around) {
-    code('proposed', 'Proposed code', thread.code);
+  const proposed = block && thread.code && !around ? proposedDiff(anchor.code, thread.code) : null;
+  // Without a block, or to say what to delete, the code is the only way to tell what is meant.
+  const needed = (!block && !own) || thread.code === '';
+  const change = block && !own && thread.code !== '' ? changeOf(block) : null;
+  const isDeleted = block?.change === 'removed';
+  // Deleted lines are not in the file, so they are always quoted.
+  if (change && !proposed && (quoted || isDeleted)) {
+    code('change', 'Change under review', diffText(change, ({ kind }) => kind !== 'removed'), true);
+  } else if (!change && !proposed) {
+    const { length } = anchor.code;
+    if (length > 0 && (quoted || needed)) {
+      const title = !block && !own ? 'Code I commented on' : block?.inNewFile && !own ? 'New code' : 'Current code';
+      const isCut = length > LONG && !needed;
+      code('current', isCut ? `${title}, first ${START} of ${length} lines` : title, anchor.code.slice(0, isCut ? START : length).join('\n'));
+    }
+    if (anchor.removed.length > 0 && isDeleted) code('deleted', 'Deleted code', anchor.removed.join('\n'));
   }
+  if (thread.code === '') parts.push({ kind: 'text', text: 'Proposed code: delete the code above.', proposal: true });
+  if (proposed) code('proposed', 'Proposed code, compared with the current code', diffText(proposed, ({ kind }) => kind === 'context'), true);
+  else if (thread.code && !around) code('proposed', 'Proposed code', thread.code);
   if (thread.outside?.length) {
     const changes = thread.outside.map(({ line, removed, added }) =>
       [`@@ line ${line} @@`, ...removed.map((text) => `-${text}`), ...added.map((text) => `+${text}`)].join('\n'),
     );
-    code('outside', around ? 'Proposed changes elsewhere in the same file' : 'It also needs these changes in the same file', changes.join('\n'));
+    code('outside', around ? 'Proposed changes elsewhere in the same file' : 'It also needs these changes in the same file', changes.join('\n'), true);
   }
   return parts;
 }
@@ -141,8 +205,6 @@ function verifiedFolder(path: string, verified: readonly string[], open: readonl
 function verifiedList(
   snapshot: Snapshot,
   approved: ReadonlySet<string>,
-  /** Files with a comment of their own, which may ask for changes anywhere in them. */
-  discussed: ReadonlySet<string>,
   /** Files that are not verified although the snapshot does not tell: those with a comment, and those left out of the review. */
   open: readonly string[],
 ): { path: string; detail: string }[] {
@@ -151,7 +213,6 @@ function verifiedList(
   const rest = [...open, ...snapshot.files.filter((file) => !isDone(file)).map(({ path }) => path)];
   const said = new Set<string>();
   return snapshot.files.flatMap((file) => {
-    const except = discussed.has(file.path) ? ' (unless my comment on the whole file requires it)' : '';
     const done = file.blocks.filter((block) => approved.has(block.id));
     if (done.length === 0) return [];
     const folder = done.length === file.blocks.length && verified.includes(file.path) ? verifiedFolder(file.path, verified, rest) : null;
@@ -160,11 +221,11 @@ function verifiedList(
       said.add(folder);
       return [{ path: folder, detail: ` (all changes, ${verified.filter((path) => path.startsWith(folder)).length} files)` }];
     }
-    if (done.length === file.blocks.length) return [{ path: file.path, detail: ` (all changes)${except}` }];
+    if (done.length === file.blocks.length) return [{ path: file.path, detail: ' (all changes)' }];
     const names = done.map(
       (block) => block.label ?? block.note ?? lineRange(block.newStart, block.newCount),
     );
-    return [{ path: file.path, detail: `: ${[...new Set(names)].join(', ')}${except}` }];
+    return [{ path: file.path, detail: `: ${[...new Set(names)].join(', ')}` }];
   });
 }
 
@@ -179,6 +240,7 @@ export function messageParts(
 ): MessagePart[] {
   const parts: MessagePart[] = [];
   const heading = (title: string) => parts.push({ kind: 'heading', number: null, path: null, title, threadId: null });
+  if (comments.length > 0) parts.push({ kind: 'intro', text: INTRO });
   if (form.note.trim() !== '') {
     heading('For all changes');
     parts.push({ kind: 'text', text: form.note.trim() });
@@ -188,11 +250,11 @@ export function messageParts(
     snapshot,
     // A block with a comment has its own instructions.
     new Set([...approved].filter((id) => !comments.some(({ block }) => block?.id === id))),
-    new Set(comments.filter(({ anchor }) => anchor.kind === 'file').map(({ anchor }) => anchor.path)),
     [...ignored, ...comments.map(({ anchor }) => anchor.path)],
   );
   if (verified.length > 0) {
-    heading('Do not modify, already verified');
+    heading('Already verified');
+    parts.push({ kind: 'text', text: 'Leave these as they are. If something I ask for cannot be done without changing one, change only what is needed and tell me.' });
     parts.push({ kind: 'list', items: verified });
   }
   if (form.verified && removed.length > 0) {
@@ -206,7 +268,7 @@ export function messageParts(
     });
   }
   if (form.reply) {
-    parts.push({ kind: 'closing', text: comments.length > 0 ? 'Reply briefly to each comment, by its number.' : 'Reply briefly.' });
+    parts.push({ kind: 'closing', text: comments.length > 0 ? 'For each number, say briefly what you changed, or why you did not.' : 'Reply briefly.' });
   }
   return parts;
 }

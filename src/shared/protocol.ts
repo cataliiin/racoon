@@ -279,9 +279,9 @@ export interface RecapItem {
 export type PartView =
   | { readonly kind: 'heading'; readonly number: number | null; readonly path: string | null; readonly title: string; readonly threadId: string | null }
   | { readonly kind: 'text'; readonly text: string; readonly proposal?: true }
-  | { readonly kind: 'comment' | 'closing'; readonly text: string }
+  | { readonly kind: 'intro' | 'comment' | 'closing'; readonly text: string }
   | { readonly kind: 'earlier'; readonly items: readonly string[] }
-  | { readonly kind: 'code'; readonly title: string; readonly role: 'current' | 'deleted' | 'proposed' | 'outside'; readonly lines: readonly LineView[] }
+  | { readonly kind: 'code'; readonly title: string; readonly role: 'change' | 'current' | 'deleted' | 'proposed' | 'outside'; readonly lines: readonly LineView[] }
   | { readonly kind: 'list'; readonly items: readonly { readonly path: string; readonly detail: string }[] };
 
 export interface RecapState {

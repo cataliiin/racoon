@@ -10,6 +10,7 @@
 
 **Changed**
 
+- The message is clearer and usually shorter. It shows changes as diffs, puts your comment first, shortens long code and asks the agent to answer questions without changing code.
 - Shortcuts act only on a block you can see. Click a block or press `Alt+K` to choose one.
 - `Alt+U` always takes back your last decision, and the status bar says which one.
 - The **Old** view is only for reading, and `racoon.codeView` no longer accepts it.

@@ -27,10 +27,10 @@ async function afterSending(t: TestContext) {
 
 test('one full round: comment, send, agent edits, review again', async (t) => {
   const { project, session, clipboard } = await afterSending(t);
-  assert.match(clipboard, /^## 1\. `a\.ts` · two\(\) · lines \d+-\d+\n\n\*\*Current code:\*\*\n```ts\n/);
-  assert.match(clipboard, /Comment:\*\* separă validarea/);
-  assert.match(clipboard, /## Do not modify, already verified\n\n- `a\.ts`: one\(\)/);
-  assert.match(clipboard, /Reply briefly to each comment, by its number\.\n$/);
+  assert.match(clipboard, /^These are my review comments[^\n]*\n\n## 1\. `a\.ts` · two\(\) · lines \d+-\d+\n\n\*\*Comment:\*\* separă validarea\n\n\*\*Change under review:\*\*\n```diff\n/);
+  assert.match(clipboard, /\n-  step3\("two"\);\n\+  x\("two"\);\n/, 'the agent sees what was there before');
+  assert.match(clipboard, /## Already verified\n\nLeave these as they are\.[^\n]*\n\n- `a\.ts`: one\(\)/);
+  assert.match(clipboard, /For each number, say briefly what you changed, or why you did not\.\n$/);
   assert.deepEqual(statuses(session), ['one():ok', 'two():sent', 'three():needs_review']);
 
   project.edit('a.ts', 'x("two")', 'validate("two")');
@@ -113,7 +113,7 @@ test('dismiss hides the comment only; resend attaches the current code', async (
   await session.refresh();
   const [thread] = session.threadsOf(block(session, 'two()'));
   session.resend(thread!.id);
-  assert.match(session.preview(), /validate\("two"\)[\s\S]*separă validarea/);
+  assert.match(session.preview(), /separă validarea[\s\S]*validate\("two"\)/);
   await send(session);
   session.discard(thread!.id);
   assert.deepEqual(statuses(session), ['one():ok', 'two():needs_review', 'three():needs_review']);

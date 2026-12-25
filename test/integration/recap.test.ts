@@ -44,11 +44,11 @@ test('the form of the message can be chosen', async (t) => {
   session.saveComment(block(session, 'one()').id, 'first');
   session.saveDraft(block(session, 'two()').id, { comment: '', code: '' });
   session.setForm({ note: 'Run the tests.' });
-  assert.match(session.preview(), /^## For all changes\n\nRun the tests\.\n\n## 1\. `a\.ts` · one\(\)/);
+  assert.match(session.preview(), /^These are my review comments[^\n]*\n\n## For all changes\n\nRun the tests\.\n\n## 1\. `a\.ts` · one\(\)/);
 
   session.setForm({ code: false, verified: false, reply: false });
   const text = session.preview();
-  assert.doesNotMatch(text, /x\("one"\)|Do not modify|Reply briefly/);
+  assert.doesNotMatch(text, /x\("one"\)|Already verified|say briefly/);
   assert.match(text, /x\("two"\)[\s\S]*delete the code above/, 'what has to be deleted is always quoted');
 });
 
@@ -100,17 +100,21 @@ test('any draft can be edited from the recap, whatever it is about', async (t) =
   assert.deepEqual(session.drafts.map((draft) => draft.comment).sort(), ['a block, edited', 'a file, edited']);
 });
 
-test('the page shows the current and the proposed code, as the text does', async (t) => {
+test('the page shows the proposed code as the text does', async (t) => {
   const { session } = await start(t);
   const target = block(session, 'one()');
   const code = currentCode(target);
   const proposed = [...code.slice(0, 2), '  mine();', ...code.slice(3)];
+  // Most of the code stays, so only one diff is needed.
+  const diff = [...code.slice(0, 2).map((line) => ` ${line}`), `-${code[2]}`, '+  mine();', ...code.slice(3).map((line) => ` ${line}`)].join('\n');
   session.saveDraft(target.id, { comment: '', code: proposed.join('\n') });
   const shown = () => recapState(session).parts.flatMap((part) => (part.kind === 'code'
     ? [[part.role, part.lines.map(({ spans }) => spans.map(([text]) => text).join('')).join('\n'), part.lines.filter(({ kind }) => kind !== 'context').length]] : []));
-  assert.deepEqual(shown(), [['current', code.join('\n'), 1], ['proposed', proposed.join('\n'), 1]]);
+  assert.deepEqual(shown(), [['proposed', diff, 2]]);
   await session.setForm({ code: false });
-  assert.deepEqual(shown(), [['proposed', proposed.join('\n'), 1]]);
+  assert.deepEqual(shown(), [['proposed', diff, 2]]);
+  session.saveDraft(target.id, { comment: '', code: 'mine();' });
+  assert.deepEqual(shown(), [['proposed', 'mine();', 1]], 'another version altogether is sent whole');
   session.saveDraft(target.id, { comment: '', code: '' });
   assert.deepEqual(shown(), [['current', code.join('\n'), 0]], 'what to delete is always said');
 });
@@ -140,5 +144,5 @@ test('what is saved for later is shown whole, and only there', async (t) => {
   const about = (list: typeof parts) => list.flatMap((part) => (part.kind === 'heading' && part.threadId ? [part.threadId] : []));
   assert.deepEqual(about(parts), [items.find((item) => !item.held)!.id]);
   assert.deepEqual(about(later), [items.find((item) => item.held)!.id]);
-  assert.deepEqual(later.map((part) => (part.kind === 'code' ? part.role : part.kind)), ['heading', 'current', 'comment', 'proposed']);
+  assert.deepEqual(later.map((part) => (part.kind === 'code' ? part.role : part.kind)), ['heading', 'comment', 'change', 'proposed']);
 });

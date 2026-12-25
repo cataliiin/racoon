@@ -5,7 +5,7 @@ import { composeMessage, messageParts } from '../../src/core/message.ts';
 import { parseDiff } from '../../src/core/parseDiff.ts';
 import { enclosingLabel, splitNewFile } from '../../src/core/symbols.ts';
 import { similarity } from '../../src/core/tracking.ts';
-import type { Anchor, DiffLine, FileChange } from '../../src/core/types.ts';
+import { type Anchor, anchorOf, type Block, type DiffLine, type FileChange } from '../../src/core/types.ts';
 import { markChangedWords } from '../../src/core/wordDiff.ts';
 
 function label(path: string, code: string): string | null {
@@ -84,6 +84,32 @@ test('proposed code cannot break out of its fence', () => {
   );
   assert.match(message, /\n`````md\n````\nx\n`````\n/);
   assert.match(message, /\*\*Proposed code:\*\*\n/);
+});
+
+test('long code is cut short in the message, but never what the file no longer has', () => {
+  const many = (count: number, kind: DiffLine['kind'], name: string): DiffLine[] =>
+    Array.from({ length: count }, (_, i) => ({ kind, text: `${name}${i};` }));
+  const said = (lines: DiffLine[], inNewFile: boolean, code?: string) => {
+    const block: Block = {
+      id: 'b', path: 'a.ts', kind: 'code', change: inNewFile ? 'added' : 'modified', label: 'f()', lines, inNewFile, fingerprint: '',
+      oldBlob: '', newBlob: '', oldStart: 1, oldCount: 1, newStart: 1, newCount: lines.filter(({ kind }) => kind !== 'removed').length,
+    };
+    const anchor = anchorOf(block);
+    const thread = { id: '1', state: 'draft' as const, comment: 'c', ...(code !== undefined && { code }), origin: anchor, track: anchor };
+    return composeMessage([{ thread, block, own: false, anchor }], { base: '', files: [] }, new Set());
+  };
+  const fresh = said(many(64, 'added', 'n'), true);
+  assert.match(fresh, /New code, first 10 of 64 lines:\*\*\n```ts\nn0;\n[^`]*n9;\n```/);
+  assert.doesNotMatch(said(many(30, 'added', 'n'), true), /first 10/);
+
+  const changed = said([...many(3, 'context', 'c'), ...many(40, 'removed', 'old'), ...many(40, 'added', 'n')], false);
+  assert.match(changed, /\n-old0;\n[^`]*\n-old20;\n[^`]*\n-old39;\n\+n0;/);
+  assert.match(changed, /\n\+n3;\n@@ 32 lines left out, see the file @@\n\+n36;/);
+
+  const code = many(64, 'added', 'n').map(({ text }) => text);
+  const proposed = said(many(64, 'added', 'n'), true, code.with(30, 'mine;').join('\n'));
+  assert.match(proposed, /```diff\n n0;[^`]*lines left out[^`]*\n-n30;\n\+mine;\n[^`]*lines left out[^`]*\n n63;\n```/);
+  assert.match(said(many(64, 'added', 'n'), true, ''), /\nn63;\n```\n\nProposed code: delete the code above/);
 });
 
 test('a folder where everything is Ok is named once', () => {

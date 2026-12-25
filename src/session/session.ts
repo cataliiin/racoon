@@ -955,7 +955,8 @@ export class ReviewSession {
   /** The drafts kept for another message, written as they would be in it. */
   laterParts(): MessagePart[] {
     const held = this.drafts.filter((thread) => thread.held);
-    return messageParts(this.#outgoing(held), this.snapshot, new Set(), { note: '', code: true, verified: false, reply: false });
+    return messageParts(this.#outgoing(held), this.snapshot, new Set(), { note: '', code: true, verified: false, reply: false })
+      .filter(({ kind }) => kind !== 'intro');
   }
 
   /** What `preview` says, before it becomes text. */

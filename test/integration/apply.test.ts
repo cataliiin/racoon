@@ -130,8 +130,8 @@ test('the comment stays after writing, about the new block', async (t) => {
   let message = '';
   await session.send(async (text) => void (message = text));
   assert.match(message, /I changed this code myself; it is already in the file/);
-  assert.match(message, /Current code:\*\*\n```ts\n[\s\S]*mine\("one"\)[\s\S]*Comment:\*\* update the callers/);
-  assert.doesNotMatch(message, /already verified/, 'the block is not listed twice');
+  assert.match(message, /Comment:\*\* update the callers[\s\S]*Current code:\*\*\n```ts\n[\s\S]*mine\("one"\)/);
+  assert.doesNotMatch(message, /Already verified/, 'the block is not listed twice');
   assert.deepEqual(statuses(session), ['one():ok'], 'the user has read their own code');
 
   // Nothing had to change here, so there is nothing to ask about.
