@@ -46,11 +46,14 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false,
-      "description": "Racoon runs Git in the project, so it needs a trusted workspace."
+      "supported": "limited",
+      "description": "Racoon runs Git in the project, so it starts only after you trust the folder."
     },
     "virtualWorkspaces": false
   },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -90,6 +93,16 @@
     "viewsWelcome": [
       {
         "view": "racoon.changes",
+        "when": "racoon.state == untrusted",
+        "contents": "This folder is in Restricted Mode, so Racoon is waiting. It runs Git here, and needs you to trust the folder first.\n[Trust This Folder…](command:workbench.trust.manage)"
+      },
+      {
+        "view": "racoon.changes",
+        "when": "racoon.state == unsafe",
+        "contents": "Git refuses to work in this folder, because it belongs to another user of the computer. This is common after reinstalling Windows or moving a disk.\nIf the project is yours, run Git's command in a terminal to allow this folder, then look again.\n[Copy Command](command:racoon.copyAllowCommand)\n[Look Again](command:racoon.refresh)"
+      },
+      {
+        "view": "racoon.changes",
         "when": "racoon.state == none",
         "contents": "Racoon reviews the changes in a Git project. Open a folder that has a Git repository.\n[Open Folder](command:vscode.openFolder)\n[Look Again](command:racoon.refresh)"
       },
@@ -126,6 +139,11 @@
         "title": "Review From…",
         "category": "Racoon",
         "icon": "$(git-compare)"
+      },
+      {
+        "command": "racoon.copyAllowCommand",
+        "title": "Copy the Command That Allows This Folder in Git",
+        "category": "Racoon"
       },
       {
         "command": "racoon.refresh",
@@ -896,6 +914,10 @@
         {
           "command": "racoon.list.goToCode",
           "when": "false"
+        },
+        {
+          "command": "racoon.copyAllowCommand",
+          "when": "racoon.state == unsafe"
         }
       ],
       "editor/title": [

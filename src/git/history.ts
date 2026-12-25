@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { access, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathKey } from '../core/pathKey.ts';
 import { git, GitError, gitText } from './git.ts';
@@ -33,6 +33,23 @@ async function rootAsOpened(folder: string, realRoot: string): Promise<string> {
   // A link to a folder deep inside the repository has other folders above it.
   const [one, other] = await Promise.all([root, realRoot].map((place) => realpath(place).catch(() => null)));
   return one !== null && one === other ? root : realRoot;
+}
+
+/** Tells without running Git, which on a Mac without it would open an installer. */
+export async function hasGitFolder(folder: string): Promise<boolean> {
+  let place = await realpath(folder).catch(() => folder);
+  for (;;) {
+    if (await access(path.join(place, '.git')).then(() => true, () => false)) return true;
+    const above = path.dirname(place);
+    if (above === place) return false;
+    place = above;
+  }
+}
+
+/** The command Git suggests when it refuses a folder of another user; null for any other error. */
+export function safeDirectoryCommand(error: unknown): string | null {
+  if (!(error instanceof GitError) || !error.message.includes('dubious ownership')) return null;
+  return /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(error.message)?.[1] ?? null;
 }
 
 /** Null when the folder is not inside a Git working tree. */

@@ -34,10 +34,12 @@ const tests: Record<string, () => Promise<string | void>> = {
   'the list shows every change, new files included': async () => {
     const extension = vscode.extensions.getExtension<RacoonApi>('cataliiin.racoon');
     assert.ok(extension, 'extension not found');
-    await vscode.commands.executeCommand('racoon.changes.focus');
-    await until(() => extension.isActive, 'the extension is active');
+    await until(() => extension.isActive, 'the extension starts on its own');
     api = extension.exports;
     await api.started;
+    assert.equal(api.changesView.visible, false);
+    assert.equal(api.changesView.badge?.value, 3, 'the icon has its number before the list is opened');
+    await vscode.commands.executeCommand('racoon.changes.focus');
     await until(() => api.changesView.visible, 'the list is visible');
     assert.deepEqual(statuses(), [
       'calcTotal():needs_review', 'saveOrder():needs_review', 'validate():needs_review',

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { findRepository } from '../git/history.ts';
+import { findRepository, hasGitFolder, safeDirectoryCommand } from '../git/history.ts';
 import { isNotebook } from '../core/notebook.ts';
 import { isOnePiece } from '../core/onePiece.ts';
 import { pathKey } from '../core/pathKey.ts';
@@ -847,7 +847,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     ].filter(Boolean);
     view.message = lines.join('\n');
     for (const [key, value] of Object.entries({
-      state: current ? 'ready' : 'none',
+      state: current ? 'ready' : !vscode.workspace.isTrusted ? 'untrusted' : allowCommand ? 'unsafe' : 'none',
       hasDrafts: drafts > 0,
       hasOk: okShown > 0,
       filtered,
@@ -865,6 +865,20 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     void categoriesPage.update();
     // A block that has just become OK is now in the other list.
     follow();
+    void greet(total - done, done > 0 || drafts > 0 || (session?.requests.total ?? 0) > 0);
+  }
+
+  /** Once, on the first changes after installing: until then nothing tells the user where to start. */
+  async function greet(left: number, used: boolean): Promise<void> {
+    if ((left === 0 && !used) || context.globalState.get('greeted')) return;
+    await context.globalState.update('greeted', true);
+    if (used) return;
+    const answer = await vscode.window.showInformationMessage(
+      left === 1 ? 'Racoon found 1 change to review.' : `Racoon found ${left} changes to review.`, 'Start',
+    );
+    if (!answer) return;
+    await vscode.commands.executeCommand(`${CHANGES_VIEW_ID}.focus`);
+    await actions.review();
   }
 
   async function step(by: 1 | -1, from: unknown): Promise<void> {
@@ -943,11 +957,27 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     return starting;
   }
 
+  let failure: string | null = null;
+  /** What the user can run when Git refuses the folder. Racoon leaves the settings of Git alone. */
+  let allowCommand: string | null = null;
+
+  /** Racoon starts with every window, so a failure waits until the user looks at the list. */
+  function tellFailure(): void {
+    if (failure === null || !view.visible) return;
+    void vscode.window.showErrorMessage(`Racoon could not start: ${failure}`);
+    failure = null;
+  }
+
   async function openReview(): Promise<void> {
+    // Git runs what the settings of a repository say, so not before the user trusts it.
+    if (!vscode.workspace.isTrusted) return render();
+    failure = null;
+    allowCommand = null;
     void vscode.commands.executeCommand('setContext', 'racoon.state', 'loading');
     try {
       for (const folder of vscode.workspace.workspaceFolders ?? []) {
         if (folder.uri.scheme !== 'file' || !context.storageUri) continue;
+        if (!await hasGitFolder(folder.uri.fsPath)) continue;
         const repository = await findRepository(folder.uri.fsPath);
         if (!repository) continue;
         const name = createHash('sha256').update(repository.realRoot).digest('hex').slice(0, 16);
@@ -975,8 +1005,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       }
       render();
     } catch (error) {
+      allowCommand = safeDirectoryCommand(error);
       render();
-      void vscode.window.showErrorMessage(`Racoon could not start: ${error instanceof Error ? error.message : String(error)}`);
+      // The list explains this one.
+      if (allowCommand) return;
+      failure = error instanceof Error ? error.message : String(error);
+      tellFailure();
     }
   }
 
@@ -1001,7 +1035,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     view.onDidChangeVisibility(({ visible }) => {
       revealed = '';
       if (visible) follow();
+      tellFailure();
     }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => void start()),
     panel,
     recap,
     categoriesPage,
@@ -1174,6 +1210,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     command('racoon.shortcuts', () => vscode.commands.executeCommand('workbench.action.openGlobalKeybindings', `@ext:${context.extension.id}`)),
     shared('recap', actions.recap),
     command('racoon.pickScope', actions.pickScope),
+    command('racoon.copyAllowCommand', async () => {
+      if (!allowCommand) return;
+      await vscode.env.clipboard.writeText(allowCommand);
+      void vscode.window.setStatusBarMessage('$(check) Copied. Run it in a terminal, then choose Look Again.', 6000);
+    }),
     command('racoon.refresh', () => (current ? current.refresh() : start())),
   );
 

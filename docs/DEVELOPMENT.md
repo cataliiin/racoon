@@ -156,6 +156,7 @@ Please keep these when you change something.
 
 **Privacy and safety**
 
+- Racoon starts with every window, so starting is quiet and cheap: no Git in a folder without a `.git`, none before the folder is trusted, and errors wait until the list is opened.
 - No server, no API key, and no project code sent anywhere.
 - Data stays local, is written only by the extension, and does not show in `git status`.
 - Project code is rendered as text, never as HTML, under a strict Content Security Policy. Invisible characters are marked.

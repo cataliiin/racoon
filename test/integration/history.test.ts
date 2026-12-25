@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findRepository, recentCommits, unpushedBase } from '../../src/git/history.ts';
+import { findRepository, hasGitFolder, recentCommits, safeDirectoryCommand, unpushedBase } from '../../src/git/history.ts';
 import { readSnapshot } from '../../src/git/snapshot.ts';
 import { fileNextTo, Highlighter, panelState } from '../../src/session/viewModel.ts';
 import { fn, Project } from './project.ts';
@@ -24,6 +24,18 @@ test('commits come with their author and size, newest first', async (t) => {
   assert.equal(commits[2]!.parent, null);
   assert.ok(commits[0]!.author.length > 0);
   assert.equal((await recentCommits(root, 1)).length, 1);
+});
+
+test('a folder of another user comes with the command that allows it', async (t) => {
+  const project = new Project(t);
+  // Git's own way of testing this.
+  process.env['GIT_TEST_ASSUME_DIFFERENT_OWNER'] = '1';
+  t.after(() => delete process.env['GIT_TEST_ASSUME_DIFFERENT_OWNER']);
+  const error: unknown = await findRepository(project.root).catch((reason: unknown) => reason);
+  const command = safeDirectoryCommand(error)!;
+  assert.match(command, /^git config --global --add safe\.directory \S/);
+  assert.ok(command.includes(path.basename(project.root)), command);
+  assert.equal(safeDirectoryCommand(new Error('dubious ownership')), null);
 });
 
 test('unpushed commits start where the upstream branch is', async (t) => {
@@ -99,8 +111,11 @@ test('a project opened through a symbolic link keeps the paths it was opened wit
   for (const folder of [whole, path.join(whole, 'src', 'deep')]) {
     const repository = await findRepository(folder);
     assert.deepEqual([repository!.root, repository!.realRoot], [whole, plain!.realRoot]);
+    assert.equal(await hasGitFolder(folder), true);
   }
+  assert.equal(await hasGitFolder(path.dirname(project.root)), false);
   // Above a link to a folder deep inside there is nothing of the project.
+  assert.equal(await hasGitFolder(link('deeper', 'src/deep')), true);
   assert.equal((await findRepository(link('deep', 'src/deep')))!.root, plain!.realRoot);
 
   project.write('src/a.ts', 'two\n');

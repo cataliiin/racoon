@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Racoon starts with VS Code: its icon shows how much there is to review before you open it, and the first time a message takes you to the first change.
+- In a folder that is not trusted, the icon stays in place and the list says what to do. Before, Racoon was missing without a word.
+- When Git refuses a folder that belongs to another user, the list explains it and copies the command that allows it.
+- The license is now GPL v3.
+
 ## 0.1.0
 
 First public version, as a preview.
