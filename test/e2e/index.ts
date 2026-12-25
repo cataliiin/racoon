@@ -335,7 +335,9 @@ const tests: Record<string, () => Promise<string | void>> = {
     const session = api.session()!;
     const fresh = path.join(root, 'fresh.ts');
     const code = (name: string) => `export function ${name}() {\n  step();\n  step();\n}\n`;
-    writeFileSync(fresh, `${code('first')}\n${code('second')}`);
+    // Only a parser knows that `fake` is a text, so this also tells that the parsers are in the package.
+    const content = `${code('first')}\n${code('second').replace('step()', 'step(`\nfunction fake() {\n}\n`)')}`;
+    writeFileSync(fresh, content);
     try {
       await until(() => session.findFile('fresh.ts')?.blocks.length === 2, 'the file is noticed');
       const states = () => session.findFile('fresh.ts')!.blocks.map((block) => session.status(block)).join();
@@ -353,7 +355,7 @@ const tests: Record<string, () => Promise<string | void>> = {
       await vscode.commands.executeCommand('racoon.block.revert', blockId('first()'));
       assert.equal(existsSync(fresh), false, 'the file goes away as a whole');
       await vscode.commands.executeCommand('racoon.undoRevert', session.reverted('fresh.ts')[0]!.id);
-      assert.equal(readFileSync(fresh, 'utf8'), `${code('first')}\n${code('second')}`);
+      assert.equal(readFileSync(fresh, 'utf8'), content);
     } finally {
       rmSync(fresh, { force: true });
     }

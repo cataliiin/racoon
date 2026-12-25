@@ -5,8 +5,11 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Block } from '../../src/core/types.ts';
 import { findRepository } from '../../src/git/history.ts';
+import { useParsers } from '../../src/parsers/parsers.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { Store } from '../../src/session/store.ts';
+
+useParsers(path.resolve(import.meta.dirname, '../../node_modules/@vscode/tree-sitter-wasm/wasm'));
 
 /** A throwaway Git repository with a review session on top. */
 export class Project {

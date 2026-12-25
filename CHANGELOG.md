@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2
+
+**New**
+
+- A change inside a function of up to 40 lines is one block with the whole function, so you read it in its context and only once. In longer functions, and everywhere else, a block is still the changed lines with a few around them. This works in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+
+**Changed**
+
+- Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks and sections that start or end somewhere else now have to be marked Ok again, once.
+- A block names every function it changes, not only the first of those next to each other.
+
 ## 0.1.1
 
 **New**

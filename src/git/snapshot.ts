@@ -3,10 +3,12 @@ import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { arrangeFiles, buildFile, isRewritten, type FileOnDisk } from '../core/diff/blocks.ts';
+import { changesFunction } from '../core/diff/functionBlocks.ts';
 import { inTurns } from '../core/util/limit.ts';
 import { isNotebook } from '../core/formats/notebook.ts';
 import { parseDiff, type RawFile } from '../core/diff/parseDiff.ts';
-import type { Snapshot } from '../core/types.ts';
+import type { FileChange, Snapshot } from '../core/types.ts';
+import { loadParsers } from '../parsers/parsers.ts';
 import { git, GitError, gitText } from './git.ts';
 import type { Repository } from './history.ts';
 
@@ -26,6 +28,8 @@ const DIFF = [
 const MAX_TEXT = 5_000_000;
 /** Files read at the same time: a system lets a program open only so many. */
 const AT_ONCE = 24;
+/** Files kept in memory at the same time, in both versions. */
+const GROUP = 200;
 /** Files that other programs keep for themselves; with more than these, something else is wrong. */
 const MAX_UNREADABLE = 20;
 
@@ -46,15 +50,42 @@ async function readDisk(root: string, file: RawFile): Promise<FileOnDisk> {
 }
 
 /** Cells and functions may start before the lines that Git shows, so there the old version is needed whole. */
-async function readOldVersion(root: string, file: RawFile, text: string | null): Promise<string | null> {
-  const { oldPath, oldBlob, added, deleted, binary, hunks } = file;
-  if (!(isNotebook(oldPath) || isRewritten(file, text)) || added || deleted || binary || hunks.length === 0) return null;
+function needsOldVersion(file: RawFile, text: string | null): boolean {
+  const { oldPath, added, deleted, binary, hunks } = file;
+  if (added || deleted || binary || hunks.length === 0) return false;
+  return isNotebook(oldPath) || isRewritten(file, text) || changesFunction(file, text);
+}
+
+/** Old versions by their hash, one character per byte, without those that are missing or too large. */
+async function readOldVersions(root: string, blobs: readonly string[]): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  if (blobs.length === 0) return texts;
   try {
-    const size = Number(await gitText(root, ['cat-file', '-s', oldBlob]));
-    return size > MAX_TEXT ? null : (await git(root, ['cat-file', 'blob', oldBlob])).toString('latin1');
+    // All in one go: starting Git once for each file would take longer than everything else.
+    const ask = (mode: string, names: readonly string[]) => git(root, ['cat-file', mode], { input: `${names.join('\n')}\n` });
+    const sizes = (await ask('--batch-check', [...new Set(blobs)])).toString('latin1');
+    const small = [...sizes.matchAll(/^(\w+) blob (\d+)$/gm)].filter(([, , size]) => Number(size) <= MAX_TEXT).map(([, name]) => name!);
+    if (small.length === 0) return texts;
+    const output = await ask('--batch', small);
+    for (let at = 0; at < output.length;) {
+      const end = output.indexOf('\n', at);
+      const [name, , size] = output.toString('latin1', at, end).split(' ');
+      const next = end + 1 + Number(size);
+      if (end === -1 || !(next < output.length)) break;
+      texts.set(name!, output.toString('latin1', end + 1, next));
+      at = next + 1;
+    }
   } catch {
-    return null;
+    // Without them the changes are shown as Git finds them.
   }
+  return texts;
+}
+
+async function buildFiles(root: string, changed: readonly RawFile[]): Promise<FileChange[]> {
+  const disks = await inTurns(changed, AT_ONCE, (file) => readDisk(root, file));
+  const wanted = changed.filter((file, index) => needsOldVersion(file, disks[index]!.text)).map(({ oldBlob }) => oldBlob);
+  const old = await readOldVersions(root, wanted);
+  return changed.map((file, index) => buildFile(file, disks[index]!, old.get(file.oldBlob) ?? null));
 }
 
 /** Puts untracked files in the index, without their content. */
@@ -125,11 +156,10 @@ export async function readSnapshot(repository: Repository, base: string): Promis
       .filter((name) => name !== '' && !name.endsWith('/'));
     if (untracked.length > 0) await register(root, untracked, env);
 
-    const files = await inTurns(await compare(root, base, new Set(untracked), env), AT_ONCE, async (file) => {
-      const disk = await readDisk(root, file);
-      const old = await readOldVersion(root, file, disk.text);
-      return buildFile(file, disk, old);
-    });
+    const changed = await compare(root, base, new Set(untracked), env);
+    await loadParsers(changed.filter(({ binary }) => !binary).map(({ newPath }) => newPath));
+    const files: FileChange[] = [];
+    for (let at = 0; at < changed.length; at += GROUP) files.push(...await buildFiles(root, changed.slice(at, at + GROUP)));
     return { base, files: arrangeFiles(files) };
   } finally {
     await rm(temp, { recursive: true, force: true }).catch(() => {});

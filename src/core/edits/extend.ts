@@ -1,5 +1,3 @@
-import { splitNewFile } from '../diff/symbols.ts';
-
 /** A function or a section of a file, with lines counted from 1. */
 export interface FilePart {
   readonly from: number;
@@ -22,18 +20,6 @@ export interface Choice {
 const FEW = 10;
 /** More than this of one function would fill the screen. */
 const MANY = 40;
-
-export function fileParts(path: string, lines: readonly string[]): FilePart[] {
-  const segments = splitNewFile(path, lines);
-  // A file that has no parts is only the file.
-  if (segments.length < 2) return [];
-  return segments.map(({ start, end, label }) => {
-    let last = end;
-    while (last > start + 1 && lines[last - 1]!.trim() === '') last--;
-    const place = last === start + 1 ? `Line ${last}` : `Lines ${start + 1}-${last}`;
-    return { from: start + 1, to: last, end, label: label ?? place };
-  });
-}
 
 /** What can be brought in next to the lines shown, the nearest first. */
 export function extendChoices(

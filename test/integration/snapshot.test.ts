@@ -121,9 +121,10 @@ test('a type change and a file untracked again appear once each', async (t) => {
 test('a block covering several functions names them all', async (t) => {
   const project = new Project(t);
   const small = (name: string, body: string) => `function ${name}() {\n  ${body}();\n}\n\n`;
-  project.write('a.ts', small('one', 'x') + small('two', 'x'));
+  // There is no parser for the first one.
+  for (const name of ['a.dart', 'b.ts']) project.write(name, small('one', 'x') + small('two', 'x'));
   project.commit('start');
-  project.write('a.ts', small('one', 'y') + small('two', 'y'));
+  for (const name of ['a.dart', 'b.ts']) project.write(name, small('one', 'y') + small('two', 'y'));
   const session = await project.open();
-  assert.deepEqual(blocks(session).map((b) => b.label), ['one(), two()']);
+  assert.deepEqual(blocks(session).map((b) => `${b.path} ${b.label}`), ['a.dart one(), two()', 'b.ts one()', 'b.ts two()']);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enclosingLabel, splitNewFile } from '../../src/core/diff/symbols.ts';
+import { enclosingLabel, splitByText } from '../../src/core/diff/symbols.ts';
 
 function label(path: string, code: string): string | null {
   const lines = code.split('\n');
@@ -14,7 +14,7 @@ test('names the enclosing declaration in several languages', () => {
   assert.equal(label('a.ts', 'function long(\n  a: string,\n  b: string,\n) {\n  run();<<'), 'long()');
   assert.equal(label('a.ts', 'export async function load<T>() {<<'), 'load()');
   assert.equal(label('a.py', 'class A:\n    def run(self):\n        for x in y:\n            go()<<'), 'A.run()');
-  assert.equal(label('a.go', 'func (r *Repo) Save(id int) error {\n\treturn nil<<'), 'Save()');
+  assert.equal(label('a.go', 'func (r *Repo) Save(id int) error {\n\treturn nil<<'), 'Repo.Save()');
   assert.equal(label('a.rs', 'impl Order {\n    pub fn total(&self) -> u32 {\n        1<<'), 'Order.total()');
   assert.equal(label('a.cs', 'class A\n{\n    public void Run()\n    {\n        Go();<<'), 'A.Run()');
   assert.equal(label('a.ts', 'function done() {\n  x();\n}\n\nstart();<<'), null);
@@ -26,7 +26,7 @@ test('splitting a new file keeps every line exactly once', () => {
   const method = (name: string) => `  ${name}() {\n${'    work();\n'.repeat(20)}  }\n\n`;
   const code = `// header\nimport x from 'x';\nconst a = 1;\n\n/** Docs. */\nexport function one() {\n  return 1;\n}\nconst b = 2;\n@deco\nexport class Big {\n  field = 1;\n\n${method('first')}${method('second')}${method('third')}}\n`;
   const lines = code.split('\n');
-  const segments = splitNewFile('a.ts', lines);
+  const segments = splitByText('a.ts', lines);
   assert.deepEqual(segments.flatMap(({ start, end }) => lines.slice(start, end)), lines);
   assert.deepEqual(segments.map((s) => s.label), [
     null, 'one()', null, 'Big', 'Big.first()', 'Big.second()', 'Big.third()',
@@ -39,7 +39,7 @@ const LONG = Array.from({ length: 40 }, () => '    go();').join('\n');
 /** The names of the sections, after checking that they cover the file without a gap. */
 function sections(path: string, code: string): (string | null)[] {
   const lines = code.split('\n');
-  const segments = splitNewFile(path, lines);
+  const segments = splitByText(path, lines);
   assert.deepEqual(segments.flatMap(({ start, end }) => lines.slice(start, end)), lines);
   assert.ok(segments.every(({ start, end }) => end > start));
   return segments.map(({ label }) => label);

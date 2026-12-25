@@ -16,17 +16,18 @@ export function contextAround(
 ): { above: DiffLine[]; lines: readonly DiffLine[]; below: DiffLine[] } {
   const { lines } = block;
   const first = lines.findIndex((line) => line.kind !== 'context');
-  // A block of a new file has no unchanged lines around it, only other blocks.
-  if (first === -1 || block.inNewFile) return { above: [], lines, below: [] };
+  // A block of a new file has no unchanged lines around it, only other blocks. A function is shown whole.
+  if (first === -1 || block.inNewFile || block.isFunction) return { above: [], lines, below: [] };
   const last = lines.findLastIndex((line) => line.kind !== 'context');
   const shown = lines.slice(Math.max(0, first - count), last + 1 + count);
 
   // Line numbers in the old version, counted from 1. Git names the line before when there are none.
-  const start = block.oldCount === 0 ? block.oldStart + 1 : block.oldStart;
+  const startOf = ({ oldStart, oldCount }: Block) => (oldCount === 0 ? oldStart + 1 : oldStart);
+  const start = startOf(block);
   const end = start + block.oldCount;
   const others = blocks.filter((other) => other !== block && other.kind === 'code');
-  const floor = Math.max(1, ...others.map((other) => other.oldStart + other.oldCount).filter((line) => line <= start));
-  const ceiling = Math.min(oldLines.length + 1, ...others.map((other) => other.oldStart).filter((line) => line >= end));
+  const floor = Math.max(1, ...others.map((other) => startOf(other) + other.oldCount).filter((line) => line <= start));
+  const ceiling = Math.min(oldLines.length + 1, ...others.map(startOf).filter((line) => line >= end));
   const newStart = block.newCount === 0 ? block.newStart + 1 : block.newStart;
   const shiftAbove = newStart - start;
   const shiftBelow = newStart + block.newCount - end;

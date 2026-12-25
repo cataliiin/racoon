@@ -55,6 +55,14 @@ function only<T>(values: readonly T[]): T | null {
   return values.length === 1 ? values[0]! : null;
 }
 
+/** Like `overlapsOldRange`, without blocks that are only next to each other. */
+function sharesOldRange(anchor: Anchor, block: Block): boolean {
+  // New code is between two old lines: here the numbers are those of the places between lines.
+  const [from, to] = anchor.oldCount === 0 ? [anchor.oldStart, anchor.oldStart] : [anchor.oldStart - 1, anchor.oldStart - 1 + anchor.oldCount];
+  const [start, end] = block.oldCount === 0 ? [block.oldStart, block.oldStart] : [block.oldStart - 1, block.oldStart - 1 + block.oldCount];
+  return (from < end && start < to) || (from === start && to === end);
+}
+
 function overlapsOldRange(anchor: Anchor, block: Block): boolean {
   // Pure insertions have an empty old range; it still has a position.
   const anchorEnd = anchor.oldStart + Math.max(anchor.oldCount, 1);
@@ -85,7 +93,8 @@ function findInFile(anchor: Anchor, file: FileChange): Block | null {
 
   if (!anchor.inNewFile && file.oldBlob === anchor.oldBlob) {
     const overlapping = blocks.filter((block) => overlapsOldRange(anchor, block));
-    return only(overlapping) ?? clearWinner(anchor, overlapping, 0.6);
+    // A new function and the one above it touch the same old line, but have nothing else in common.
+    return only(overlapping.filter((block) => sharesOldRange(anchor, block))) ?? clearWinner(anchor, overlapping, 0.6);
   }
   const sameName = blocks.filter((block) => anchor.label && block.label === anchor.label);
   return only(sameName) ?? clearWinner(anchor, blocks, 0.6);

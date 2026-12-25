@@ -1,5 +1,6 @@
-import { copyFile, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { LANGUAGES } from '../src/core/diff/syntax.ts';
 
 const common = {
   bundle: true,
@@ -32,6 +33,10 @@ const pages = await build({
   logLevel: 'info',
 });
 await copyFile('src/webview/style.css', 'dist/webview.css');
+await mkdir('dist/parsers');
+for (const parser of ['tree-sitter', ...Object.keys(LANGUAGES).map((language) => `tree-sitter-${language}`)]) {
+  await copyFile(`node_modules/@vscode/tree-sitter-wasm/wasm/${parser}.wasm`, `dist/parsers/${parser}.wasm`);
+}
 await writeFile('dist/licenses.txt', await licensesOf([extension.metafile, pages.metafile]));
 
 /** The bundled libraries ask for their license to come along. */
@@ -44,6 +49,8 @@ async function licensesOf(metafiles) {
     if (!file) throw new Error(`${name} has no license file. Its license has to be in the package.`);
     return `${name} ${version} (${license})\n\n${(await readFile(`${folder}/${file}`, 'utf8')).trim()}\n`;
   }));
+  // The parsers are built from other projects, which their package does not list.
+  texts.push((await readFile('src/parsers/licenses.txt', 'utf8')).replaceAll('\r', ''));
   return `Racoon includes these libraries:\n\n${texts.join(`\n${'-'.repeat(72)}\n\n`)}`;
 }
 

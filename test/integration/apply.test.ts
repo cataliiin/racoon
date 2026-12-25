@@ -169,7 +169,7 @@ test('changes elsewhere in the file go with the proposal', async (t) => {
   const target = block(session, 'two()');
   const outside = [
     { line: 1, removed: ["import a from 'a';"], added: ["import a from 'a';", "import b from 'b';"] },
-    { line: 25, removed: [], added: ['// later'] },
+    { line: 27, removed: [], added: ['// later'] },
   ];
   const before = project.read('a.ts');
   const code = currentCode(target).join('\n').replace('x(', 'b(');
@@ -181,7 +181,7 @@ test('changes elsewhere in the file go with the proposal', async (t) => {
 
   assert.equal(await session.apply(session.drafts[0]!.id), 'applied');
   const lines = before.replace('x("two")', 'b("two")').split('\n');
-  lines.splice(24, 0, '// later');
+  lines.splice(26, 0, '// later');
   lines.splice(1, 0, "import b from 'b';");
   assert.equal(project.read('a.ts'), lines.join('\n'));
   assert.equal(session.blockOf(session.drafts[0]!)?.label, 'two()');

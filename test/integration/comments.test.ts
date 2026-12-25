@@ -153,22 +153,23 @@ test('a deleted draft can be brought back, unless another one took its place', a
 });
 
 test('tracking: a comment does not move to another block with the same change', async (t) => {
-  const body = Array.from({ length: 8 }, (_, i) => `  const v${i} = ${i};\n`).join('');
+  // Too long to be read whole, so the two blocks are only the lines around the change.
+  const body = Array.from({ length: 50 }, (_, i) => `  const v${i} = ${i};\n`).join('');
   const old = `function a() {\n${body}}\n\nfunction b() {\n${body}}\n`;
   const project = new Project(t);
   project.write('twins.ts', old);
   project.commit('start');
-  project.write('twins.ts', old.replaceAll('v3 = 3', 'v3 = 33'));
+  project.write('twins.ts', old.replaceAll('v9 = 9', 'v9 = 99'));
   const session = await project.open();
   const [first, second] = blocks(session);
   assert.equal(first!.fingerprint, second!.fingerprint);
   session.saveDraft(first!.id, say('here'));
 
-  project.write('twins.ts', project.read('twins.ts').replace('v3 = 33', 'v3 = 34'));
+  project.write('twins.ts', project.read('twins.ts').replace('v9 = 99', 'v9 = 98'));
   await session.refresh();
   assert.deepEqual(blocks(session).map((item) => session.threadsOf(item).length), [1, 0]);
 
-  project.write('twins.ts', project.read('twins.ts').replace('v3 = 34', 'v3 = 3'));
+  project.write('twins.ts', project.read('twins.ts').replace('v9 = 98', 'v9 = 9'));
   await session.refresh();
   assert.deepEqual(blocks(session).map((item) => session.threadsOf(item).length), [0]);
   assert.equal(session.looseThreads('twins.ts').length, 1);

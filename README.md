@@ -22,6 +22,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 - **Four views:** **Changes**, **Side by side**, **New** or **Old**. Switch with `Alt+L`. [More](docs/GUIDE.md#the-panel)
 - **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
 - **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
+- **Whole functions:** a change in a function of up to 40 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
 - **New files in one piece:** read from top to bottom, with a section for each function to comment on. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
 
 **See only what matters now**
@@ -73,7 +74,7 @@ The list has up to three sections:
 | **Ok** | What you finished |
 | **Ignored** | Files you chose not to review |
 
-Click a block to open it. A block is a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
+Click a block to open it. A block is a whole function when the change is inside a short one, and otherwise a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
 
 ### 2. Decide on each block
 
@@ -228,7 +229,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.openInEditor` | Opens files from the panel over it (`fullWidth`) or next to it (`beside`) | `fullWidth` |
 | `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
-| `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see | `3` |
+| `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see; short functions are always shown whole | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide` or `new` | `changes` |
 | `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel | `true` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |

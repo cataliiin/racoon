@@ -25,7 +25,16 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 
 ## Blocks and Ok
 
-A block is a group of neighbouring changed lines, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block.
+**When a change is inside a function of up to 40 lines, the block is the whole function**, with the comment above it. The changed lines are marked, and several changes in the same function are read, marked Ok and reverted together. In a class, that is each method; in tests, each `it` or `test`.
+
+**Everywhere else a block is a group of neighbouring changed lines**, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. This is how you see:
+
+- Longer functions, and code outside functions.
+- Functions of one or two lines.
+- Deleted functions, and changes over several functions that cannot be told apart.
+- Languages other than JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+
+A function that grows over 40 lines, or gets back under them, changes its block and has to be read again. In Python and Ruby, so do the functions of a file saved with a syntax error.
 
 Renames, binary files and permission changes concern the file as a whole: the file is a single row in the list, with a single card and a single comment.
 
@@ -35,7 +44,7 @@ Renames, binary files and permission changes concern the file as a whole: the fi
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
-Inside it, each function is a **section**. A class of more than 60 lines has a section for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single section. Racoon finds the names by reading the text, in most popular languages; where it does not recognize one, the section is only longer or has no name.
+Inside it, each function is a **section**. A class of more than 60 lines has a section for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single section. Racoon recognizes functions in most popular languages; where it does not, the section is only longer or has no name.
 
 Click a section to select it: a row with its name, **Comment** and **Propose code** opens above it, and follows you when you scroll through a long one. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next section, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each section. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
 

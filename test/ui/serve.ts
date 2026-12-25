@@ -10,6 +10,7 @@ import path from 'node:path';
 import { effectiveKeys, keyLabel } from '../../src/core/util/keybindings.ts';
 import { SHORTCUTS } from '../../src/shared/shortcuts.ts';
 import { findRepository } from '../../src/git/history.ts';
+import { useParsers } from '../../src/parsers/parsers.ts';
 import { ReviewSession } from '../../src/session/session.ts';
 import { emptyState, Store } from '../../src/session/store.ts';
 import { colorsOf, linesAround } from '../../src/session/view/around.ts';
@@ -24,6 +25,7 @@ const PORT = 4173;
 const temp = mkdtempSync(path.join(tmpdir(), 'racoon-ui-'));
 const root = path.join(temp, 'magazin');
 const dist = path.resolve(import.meta.dirname, '../../dist');
+useParsers(path.join(dist, 'parsers'));
 process.on('exit', () => rmSync(temp, { recursive: true, force: true }));
 process.on('SIGINT', () => process.exit());
 

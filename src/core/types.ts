@@ -34,6 +34,8 @@ export interface Block {
   readonly newBlob: string;
   /** The block is a part of a file that does not exist in the base. */
   readonly inNewFile: boolean;
+  /** A whole function, with the lines that did not change, and nothing around it. */
+  readonly isFunction?: true;
   /** The lines around depend on it, so it cannot be put back alone. */
   readonly isBound?: true;
 }

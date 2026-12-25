@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { before, test } from 'node:test';
+import { hunkNamer, splitFile } from '../../src/core/diff/sections.ts';
+import { LANGUAGES, outlineOf } from '../../src/core/diff/syntax.ts';
+import type { DiffLine } from '../../src/core/types.ts';
+import { loadParsers, useParsers } from '../../src/parsers/parsers.ts';
+
+before(async () => {
+  useParsers(path.resolve(import.meta.dirname, '../../node_modules/@vscode/tree-sitter-wasm/wasm'));
+  await loadParsers(['a.js', 'a.ts', 'a.tsx', 'a.py', 'a.go', 'a.java', 'a.cs', 'a.rs', 'a.php', 'a.rb', 'a.txt']);
+});
+
+/** The names of the sections, after checking that a parser read the file and that they cover it without a gap. */
+function sections(file: string, code: string): (string | null)[] {
+  const lines = code.split('\n');
+  assert.ok(outlineOf(file, lines), `${file} was not read by a parser`);
+  const segments = splitFile(file, lines);
+  assert.deepEqual(segments.flatMap(({ start, end }) => lines.slice(start, end)), lines);
+  assert.ok(segments.every(({ start, end }) => end > start));
+  return segments.map(({ label }) => label);
+}
+
+/** The name for a change to the line marked with `<<`. With `-<<` the line is one that was removed. */
+function named(file: string, code: string): string | null {
+  const all = code.split('\n');
+  const at = all.findIndex((line) => line.includes('<<'));
+  const isRemoved = all[at]!.includes('-<<');
+  const lines = all.map((line) => line.replace(/-?<</, ''));
+  const now = isRemoved ? lines.toSpliced(at, 1) : lines;
+  const from = Math.max(0, at - 3);
+  const hunk = lines.slice(from, at + 4).map((text, index): DiffLine => {
+    const row = from + index;
+    if (row === at) return isRemoved ? { kind: 'removed', text, oldNo: row + 1 } : { kind: 'added', text, newNo: row + 1 };
+    return { kind: 'context', text, oldNo: row + 1, newNo: row + 1 - Number(isRemoved && row > at) };
+  });
+  return hunkNamer(file, now)(hunk);
+}
+
+const LONG = Array.from({ length: 30 }, () => '    go();').join('\n');
+
+test('every parser loads', () => {
+  assert.equal(Object.keys(LANGUAGES).length, 10);
+  for (const [file, code] of Object.entries({
+    'a.js': 'x();', 'a.jsx': 'x(<b/>);', 'a.mts': 'x<T>();', 'a.tsx': 'x(<b/>);', 'a.py': 'x()', 'a.go': 'package a', 'a.java': 'class A {}',
+    'a.cs': 'class A {}', 'a.rs': 'fn a() {}', 'a.php': '<?php a();', 'a.rb': 'a',
+  })) assert.ok(outlineOf(file, [code]), file);
+  assert.equal(outlineOf('a.txt', ['x']), null);
+});
+
+test('what the text alone gets wrong', () => {
+  const text = 'const page = `\nfunction fake() {\n}\n`;\n';
+  assert.deepEqual(sections('a.ts', `function one() {\n  return \`\nfunction fake() {}\n\`;\n}\n${text}\nexport async function two<\n  T,\n>(a: T) {\n}\n`), ['one()', null, 'two()']);
+  assert.deepEqual(
+    sections('a.ts', `class Cart {\n  #a = 1;\n\n  #load() {\n${LONG}\n  }\n\n  save(\n    done: () => void,\n  ): void {\n${LONG}\n  }\n}\n`),
+    ['Cart', 'Cart.#load()', 'Cart.save()'],
+  );
+  assert.deepEqual(sections('a.py', 'def one():\n    x = """\ndef fake():\n"""\n    return x\n\n@cache\ndef two(\n    a,\n):\n    pass\n'), ['one()', 'two()']);
+  assert.deepEqual(sections('a.go', 'package a\n\nfunc One() string {\n\treturn `\nfunc fake() {\n`\n}\n\n// Docs.\nfunc (r *Repo) Two() {\n}\n'), [null, 'One()', 'Repo.Two()']);
+});
+
+test('other languages', () => {
+  assert.deepEqual(sections('a.java', `package a;\n\nclass Shop {\n  Shop() {\n${LONG}\n  }\n\n  @Override\n  public <R> R map(\n      int a) {\n${LONG}\n  }\n}\n`), [null, 'Shop.Shop()', 'Shop.map()']);
+  assert.deepEqual(sections('a.cs', 'using System;\n\nnamespace Shop\n{\n    class A\n    {\n    }\n\n    class B\n    {\n    }\n}\n'), [null, 'A', 'B']);
+  assert.deepEqual(sections('a.rs', "use a::b;\n\nimpl<T> Store<T> for Order\nwhere\n    T: Clone,\n{\n    fn save(&self) {\n    }\n}\n\n#[test]\nfn works() {\n}\n"), [null, 'Order', 'works()']);
+  assert.deepEqual(sections('a.php', '<?php\nnamespace App;\n\nclass Order\n{\n}\n\nfunction total(array $a): int\n{\n    return 1;\n}\n'), [null, 'Order', 'total()']);
+  assert.deepEqual(sections('a.rb', "require 'x'\n\nmodule Shop\n  def self.find(id)\n  end\nend\n\ndef paid?\nend\n"), [null, 'Shop', 'paid?()']);
+});
+
+test('tests, components and code in one line', () => {
+  assert.deepEqual(
+    sections('a.test.ts', `import a from 'a';\n\ndescribe('cart', () => {\n  beforeEach(reset);\n\n  it('adds', () => {\n${LONG}\n  });\n\n  it.each([1])('takes %s', (n) => {\n${LONG}\n  });\n});\n`),
+    [null, "describe('cart')", "it('adds')", "it('takes %s')"],
+  );
+  assert.deepEqual(
+    sections('a.tsx', 'export const Card = React.memo(({ a }) => {\n  return <b/>;\n});\n\nconst LIMIT = compute(() => {\n});\n\nexport const Field = forwardRef<A, B>((props, ref) => null);\n'),
+    ['Card()', null, 'Field()'],
+  );
+  assert.deepEqual(
+    sections('a.js', `module.exports = class Cart extends Base {\n  one () {\n${LONG}\n  }\n\n  [TWO] () {\n${LONG}\n  }\n}\n\nexports.load = function () {\n}\n`),
+    ['Cart.one()', 'Cart.[TWO]()', 'load()'],
+  );
+  assert.deepEqual(sections('a.js', 'function a() {} function b() {}\nfunction c() {}\n'), ['a()', 'c()']);
+});
+
+test('a change is named by the innermost declaration', () => {
+  const cart = (inside: string) => `class Cart {\n  total() {\n    const x = 1;\n${inside}\n    return x;\n  }\n\n  save() {}\n}\n`;
+  assert.equal(named('a.ts', cart('    go();<<')), 'Cart.total()');
+  assert.equal(named('a.ts', cart('    go();-<<')), 'Cart.total()');
+  assert.equal(named('a.ts', 'const a = 1;\n\nfunction one() {\n}\n\n/** Docs. */<<\nfunction two() {\n}\n'), 'two()');
+  assert.equal(named('a.ts', 'function one() {\n}\n\nconst a = 1;<<\n\nfunction two() {\n}\n'), null);
+  assert.equal(named('a.ts', 'function one() {\n}\n\nfunction gone() {}-<<\n\nfunction two() {\n}\n'), 'gone()');
+  assert.equal(named('a.rs', 'impl Order {\n    fn total(&self) -> u32 {\n        1<<\n    }\n}\n'), 'Order.total()');
+});
+
+test('a comment after some code does not make that code a comment', () => {
+  assert.deepEqual(sections('a.ts', "import a from 'a';\nconst LIMIT = 5; // the most\nfunction one() {\n}\nconst B = 2; /* b */\n// Docs.\nfunction two() {\n}\n"), [null, 'one()', null, 'two()']);
+  assert.deepEqual(sections('a.py', 'a = 1  # note\ndef one():\n    pass\n'), [null, 'one()']);
+  assert.deepEqual(sections('a.ts', `class A {\n  @Input() name: string;\n  one() {\n${LONG}\n  }\n  @Output()\n  two() {\n${LONG}\n  }\n}\n`), ['A', 'A.one()', 'A.two()']);
+  assert.deepEqual(sections('a.ts', 'export function f(a: string): void;\nexport function f(a: number): void;\nexport function f(a: any) {\n}\n'), ['f()']);
+});
+
+test('Go types, enums and top-level code have names', () => {
+  assert.equal(named('a.go', 'package a\n\ntype Cart struct {\n\tx int<<\n}\n'), 'Cart');
+  assert.equal(named('a.go', 'package a\n\ntype (\n\tA int\n\tB struct {\n\t\tx int<<\n\t}\n)\n'), 'B');
+  assert.equal(named('a.java', 'enum Color {\n  RED;\n  static Color parse(String a) {\n    return RED;<<\n  }\n}\n'), 'Color.parse()');
+  assert.deepEqual(sections('a.cs', 'using System;\n\nRun();\n\nvoid Run()\n{\n}\n'), [null, 'Run()']);
+});
+
+test('a change names everything it touches, once', () => {
+  const file = (code: string) => code.split('\n');
+  const added = (lines: readonly string[], from: number, to: number) => lines.map((text, index): DiffLine =>
+    (index + 1 >= from && index + 1 <= to ? { kind: 'added', text, newNo: index + 1 } : { kind: 'context', text, newNo: index + 1, oldNo: 1 }));
+  const label = (code: string, from: number, to: number) => hunkNamer('a.ts', file(code))(added(file(code), from, to));
+  const two = 'function a() {\n  x();\n}\n\nfunction b() {\n  y();\n}\n\nfunction c() {\n}\n';
+  assert.equal(label(two, 5, 11), 'b(), c()');
+  assert.equal(label(two, 3, 6), 'b()', 'the brace belongs to the function above');
+  assert.equal(label('class A {\n  a() {\n  }\n\n  b() {\n  }\n}\n', 1, 7), 'A', 'new as a whole');
+  assert.equal(label(Array.from({ length: 5 }, (_, index) => `function f${index}() {\n}`).join('\n'), 1, 10), 'f0(), f1() and 3 more');
+});
+
+test('helpers inside a function do not take its name', () => {
+  const inside = (code: string) => `function run() {\n${code}\n}\n`;
+  assert.equal(named('a.ts', inside('  const pick = () => 1;<<')), 'run()');
+  assert.equal(named('a.ts', inside('  function pick() {\n    a();<<\n    b();\n  }')), 'run()');
+  const long = `${LONG}\n${LONG}\n`;
+  assert.equal(named('a.ts', inside(`${long}  const pick = () => 1;<<`)), 'run()');
+  assert.equal(named('a.ts', inside(`${long}  on({\n    click: () => {\n      a();<<\n      b();\n    },\n  });`)), 'run()');
+  assert.equal(named('a.ts', inside(`${long}  function pick() {\n    a();<<\n    b();\n  }`)), 'pick()');
+  assert.equal(named('a.ts', 'export default {\n  load: () => {\n    a();<<\n  },\n};\n'), 'load()');
+});
+
+test('a mistake spoils only the code around it', () => {
+  const code = 'const page = `\nfunction fake() {\n}\n`;\n\nfunction one() {\n  a(;\n}\n\nfunction two() {\n}\n';
+  assert.deepEqual(sections('a.ts', code), [null, 'one()', 'two()']);
+  const python = 'def one():\n    a(\n\ndef two():\n    pass\n'.split('\n');
+  assert.equal(outlineOf('a.py', python), null, 'the indentation tells more');
+  assert.deepEqual(splitFile('a.py', python).map(({ label }) => label), ['one()', 'two()']);
+});
+
+test('code written by a program is not parsed', () => {
+  assert.equal(outlineOf('a.js', ['a();'.repeat(1000)]), null);
+  assert.equal(outlineOf('a.js', Array.from({ length: 100_000 }, () => 'const a = 1;')), null);
+});

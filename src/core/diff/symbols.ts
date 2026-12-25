@@ -1,12 +1,15 @@
+import type { Kind } from './syntax.ts';
+
 /**
- * Finds declaration names by reading the text. It is a display aid: a wrong or
- * missing name never affects what counts as reviewed.
+ * Finds declaration names by reading the text, where there is no parser or the parser
+ * cannot make sense of the file. It is a display aid: a wrong or missing name never
+ * affects what counts as reviewed.
  */
 
 interface Declaration {
   name: string;
   /** `suite` and `section` are known by a text, not by a name: a group of tests, a single test, a part of a Vue file. */
-  kind: 'function' | 'class' | 'namespace' | 'type' | 'suite' | 'section';
+  kind: Kind;
 }
 
 const CODE =
@@ -32,8 +35,8 @@ const MODIFIER = /\b(?:public|private|protected|internal|static|override|virtual
 const NOT_A_METHOD =
   /^(?:if|for|foreach|while|switch|catch|return|await|throw|new|else|do|try|with|yield|case|typeof|delete|using|lock|synchronized|when|match|elif|unless|assert|print|function|super|go|defer|import)\b/;
 // Comments, and what is written on a line of its own above a declaration.
-const TRIVIA = /^(?:template\s*<.*>$|\[[\w.]+(?:\(.*\))?\]$|\/\/|\/\*|\*|@|#(?!\s*(?:include|define|if|endif|pragma|else|ifdef|ifndef|import|region)\b))/;
-const CLOSER = /^(?:[)\]}]|\{$|<\/|end\b[\s;,)]*$)/;
+export const TRIVIA = /^(?:template\s*<.*>$|\[[\w.]+(?:\(.*\))?\]$|\/\/|\/\*|\*|@|#(?![\w$]+\s*[(<]|\s*(?:include|define|if|endif|pragma|else|ifdef|ifndef|import|region)\b))/;
+export const CLOSER = /^(?:[)\]}]|\{$|<\/|end\b[\s;,)]*$)/;
 const CONTINUATION = /^(?:else|catch|finally|except|elif|elsif|rescue|ensure)\b/;
 
 const CONTAINERS = new Set([
@@ -68,7 +71,11 @@ function declaration(line: string, next = ''): Declaration | null {
     return { name: typeLike[2]!, kind: CONTAINERS.has(typeLike[1]!) ? 'class' : 'type' };
   }
   const named = FUNCTION.exec(text) ?? RUBY_DEF.exec(text);
-  if (named) return { name: named[1]!, kind: 'function' };
+  if (named) {
+    // In Go a method says before its name which type it is for.
+    const receiver = /^func\s*\(\s*(?:\w+\s+)?\*?\s*(\w+)/.exec(text)?.[1];
+    return { name: receiver ? `${receiver}.${named[1]!}` : named[1]!, kind: 'function' };
+  }
   const arrow = ARROW.exec(text);
   if (arrow && (/=>|\bfunction\b/.test(text) || text.endsWith('('))) {
     return { name: arrow[1]!, kind: 'function' };
@@ -84,6 +91,11 @@ function declaration(line: string, next = ''): Declaration | null {
   return null;
 }
 
+/** The function or class that a line starts, if it does. */
+export function declaredIn(line: string): Declaration | null {
+  return declaration(line);
+}
+
 function indentOf(line: string): number {
   let width = 0;
   for (const char of line) {
@@ -94,7 +106,7 @@ function indentOf(line: string): number {
   return width;
 }
 
-function display(declared: Declaration, container: string | null): string {
+export function display(declared: Declaration, container: string | null): string {
   const name = declared.kind === 'function' ? `${declared.name}()` : declared.name;
   return container ? `${container}.${name}` : name;
 }
@@ -147,7 +159,7 @@ export interface Segment {
 }
 
 /** Containers up to this many lines are read as a single block. */
-const LONG_CONTAINER = 60;
+export const LONG_CONTAINER = 60;
 
 /** How the parts of a container are called: by its name when they have none, and before their own name. */
 interface Container { rest: string | null; prefix: string | null }
@@ -252,7 +264,7 @@ function splitMarkdown(lines: readonly string[]): Segment[] {
 }
 
 /** Splits a file into declarations, or into chapters. Every line belongs to exactly one segment. */
-export function splitNewFile(path: string, lines: readonly string[]): Segment[] {
+export function splitByText(path: string, lines: readonly string[]): Segment[] {
   const whole = [{ start: 0, end: lines.length, label: null }];
   if (lines.every((line) => line.trim() === '')) return whole;
   if (MARKDOWN.test(path)) return splitMarkdown(lines);

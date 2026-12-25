@@ -41,7 +41,7 @@ In the package, the links and images of the README point to the `main` branch on
 2. Run the checks below, then `npm run package`.
 3. Upload the `.vsix` file on the [publisher page](https://marketplace.visualstudio.com/manage/publishers/cataliiin).
 
-The name of the publisher is part of where VS Code keeps the saved reviews, so changing it would leave them behind. The build puts the licenses of the bundled libraries in `dist/licenses.txt` and stops if one is missing.
+The name of the publisher is part of where VS Code keeps the saved reviews, so changing it would leave them behind. The build puts the licenses of the bundled libraries in `dist/licenses.txt` and stops if one is missing. Those of the parsers are in `src/parsers/licenses.txt`, because their package does not list them.
 
 Before committing, run `npm run typecheck`, `npm test` and `npm run test:e2e`.
 
@@ -59,6 +59,7 @@ src/
   session/      joins core, Git and the saved data; no vscode
     rules/      categories and ignore rules
     view/       what the lists and pages show, made from a session
+  parsers/      loads the parsers that recognize functions
   extension/    commands and startup; the only layer that imports vscode
     list/       the sidebar and its pickers
     editor/     blocks, comments and proposed code in editors
@@ -80,7 +81,9 @@ test/
 
 | To change | Start with |
 | --- | --- |
-| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/symbols.ts` |
+| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/sections.ts` |
+| When a block is a whole function | `src/core/diff/functionBlocks.ts` |
+| How functions are recognized | `src/core/diff/syntax.ts`, and `src/core/diff/symbols.ts` where there is no parser |
 | When Ok still holds | `src/core/review/approvals.ts` |
 | How a comment finds its block again | `src/core/review/tracking.ts` |
 | What became of code that left the review | `src/core/review/whereabouts.ts` |
@@ -105,11 +108,23 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 ### Blocks
 
-A block is a Git hunk with three context lines. Changes with up to six unchanged lines between them share a hunk; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
+A block is a whole short function, or a Git hunk with three context lines. In hunks, changes with up to six unchanged lines between them are together; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
-**New files** are split at function level (`src/core/diff/symbols.ts`), Markdown at its headings, and every line belongs to exactly one block. There is no parser for each language: a declaration is a line at the base indentation that looks like one, and it lasts until the next. Names are only a display aid: a wrong one never affects what counts as reviewed.
+**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 40 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped like Git does it. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
+
+- no piece holds only a part of an old function; Git often takes the end of a new function for the end of the one above, and `slide` moves such changes first;
+- each part closes the brackets it opens;
+- functions that cannot be told apart fit in 40 lines together.
+
+If not, it stays the hunk it was. A file without a parser has only hunks.
+
+**New files** are split at function level (`src/core/diff/sections.ts`), Markdown at its headings, and every line belongs to exactly one block.
+
+**Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/diff/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/diff/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. Names are only a display aid: a wrong one never affects what counts as reviewed.
+
+To add a language, add its parser and query to `LANGUAGES` in `src/core/diff/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/sections.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
 
 To the user such a file is one piece (`src/core/diff/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change.
 

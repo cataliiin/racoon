@@ -4,7 +4,9 @@ import {
 } from '../formats/notebook.ts';
 import { alignAll } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
-import { enclosingLabel, type Segment, splitNewFile } from './symbols.ts';
+import { functionPieces, type Piece } from './functionBlocks.ts';
+import { hunkNamer, listNames, splitFile } from './sections.ts';
+import type { Segment } from './symbols.ts';
 import { similarity } from '../review/tracking.ts';
 import type { Block, ChangeKind, DiffLine, FileChange, FileStatus } from '../types.ts';
 
@@ -47,39 +49,38 @@ interface Context {
   newBlob: string;
 }
 
-/** Names every declaration changed in a hunk; nearby ones can share it. */
-function hunkLabel(path: string, lines: readonly DiffLine[], above: readonly string[]): string | null {
-  const labels = new Set<string>();
-  lines.forEach((line, index) => {
-    if (line.kind === 'context' || (index > 0 && lines[index - 1]!.kind !== 'context')) return;
-    const before = lines.slice(0, index).filter((other) => other.kind !== 'removed');
-    // What follows helps when only a comment above a declaration was changed.
-    const changed = lines.slice(index).map((other) => other.text);
-    const label = enclosingLabel(path, [...above, ...before.map((other) => other.text)], changed);
-    if (label) labels.add(label);
-  });
-  return labels.size > 0 ? [...labels].join(', ') : null;
-}
-
-function hunkBlock(hunk: RawHunk, context: Context, fileLines: readonly string[] | null): Block {
+function hunkBlock(hunk: RawHunk, context: Context, nameOf: (lines: readonly DiffLine[]) => string | null): Block {
   const { path, oldBlob, newBlob } = context;
   const lines = numbered(hunk);
   const fingerprint = fingerprintOf(hunk.lines);
   return {
     id: hash(path, oldBlob, hunk.oldStart, fingerprint),
     path, kind: 'code', change: changeOf(hunk.lines),
-    label: hunkLabel(path, lines, fileLines?.slice(0, Math.max(0, hunk.newStart - 1)) ?? []),
+    label: nameOf(lines),
     oldStart: hunk.oldStart, oldCount: hunk.oldCount,
     newStart: hunk.newStart, newCount: hunk.newCount,
     lines, fingerprint, oldBlob, newBlob, inNewFile: false,
   };
 }
 
+function pieceBlocks(pieces: readonly Piece[], context: Context, nameOf: (lines: readonly DiffLine[]) => string | null): Block[] {
+  const seen = new Map<string, number>();
+  return pieces.map((piece) => {
+    const block = { ...hunkBlock(piece, context, nameOf), ...(piece.isFunction && { isFunction: true as const }) };
+    // The same new function twice in one place: an Ok for one must not count for the other.
+    const occurrence = seen.get(block.id) ?? 0;
+    seen.set(block.id, occurrence + 1);
+    if (occurrence === 0) return block;
+    const fingerprint = hash(block.fingerprint, occurrence);
+    return { ...block, fingerprint, id: hash(context.path, context.oldBlob, block.oldStart, fingerprint) };
+  });
+}
+
 function newFileBlocks(hunk: RawHunk, context: Context): Block[] {
   const { path, oldBlob, newBlob } = context;
   const lines = numbered(hunk);
   const seen = new Map<string, number>();
-  const segments = splitNewFile(path, lines.map((line) => line.text));
+  const segments = splitFile(path, lines.map((line) => line.text));
   return segments.map(({ start, end, label }) => {
     const fingerprint = fingerprintOf(hunk.lines.slice(start, end));
     const occurrence = seen.get(fingerprint) ?? 0;
@@ -308,7 +309,7 @@ function rewrittenBlocks(raw: RawFile, context: Context, oldText: string | null)
   const blocks: Block[] = [];
   const seen = new Map<string, number>();
   let [oldLine, newLine] = [0, 0];
-  for (const [from, to] of pairSections(splitNewFile(path, before), splitNewFile(path, after), before, after)) {
+  for (const [from, to] of pairSections(splitFile(path, before), splitFile(path, after), before, after)) {
     const [oldCount, newCount] = [from.reduce((sum, { start, end }) => sum + end - start, 0), to ? to.end - to.start : 0];
     const lines = partLines(versions.old.slice(oldLine, oldLine + oldCount), versions.now.slice(newLine, newLine + newCount));
     const place = {
@@ -325,30 +326,30 @@ function rewrittenBlocks(raw: RawFile, context: Context, oldText: string | null)
     seen.set(twin, occurrence + 1);
     const fingerprint = occurrence === 0 ? print : hash(print, occurrence);
     const names = to ? [to.label] : from.map(({ label }) => label);
-    const label = names.length > 3 ? `${names.slice(0, 2).map((name) => name ?? 'other code').join(', ')} and ${names.length - 2} more`
-      : names.filter((name) => name !== null).join(', ') || null;
     blocks.push({
       id: hash(path, oldBlob, place.oldStart, fingerprint),
-      path, kind: 'code', change: changeOf(lines), label, ...place,
+      path, kind: 'code', change: changeOf(lines), label: listNames(names), ...place,
       lines: numbered({ ...place, lines }), fingerprint, oldBlob, newBlob, inNewFile: false,
     });
   }
   return blocks.length > 1 || raw.hunks.length > 1 ? blocks : null;
 }
 
-/** `oldText`: the old version, one character per byte; needed only for notebooks and rewritten files. */
+/** `oldText`: the old version, one character per byte; needed only for notebooks, rewritten files and whole functions. */
 export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null = null): FileChange {
   const path = raw.deleted ? raw.oldPath : raw.newPath;
   const context = { path, oldBlob: raw.oldBlob, newBlob: raw.newBlob };
-  const fileLines = disk.text?.split('\n') ?? null;
   const note = metaNote(raw, disk.isLarge ?? false);
   const blocks: Block[] = note ? [metaBlock(raw, context, note)] : [];
   const cells = isNotebook(path) ? notebookBlocks(raw, context, oldText) : null;
   const sections = isRewritten(raw, disk.text) ? rewrittenBlocks(raw, context, oldText) : null;
   if (cells ?? sections) blocks.push(...(cells ?? sections)!);
-  else for (const hunk of raw.hunks) {
-    if (raw.added) blocks.push(...newFileBlocks(hunk, context));
-    else blocks.push(hunkBlock(hunk, context, raw.deleted ? null : fileLines));
+  else if (raw.added) blocks.push(...raw.hunks.flatMap((hunk) => newFileBlocks(hunk, context)));
+  else if (raw.hunks.length > 0) {
+    const nameOf = hunkNamer(path, raw.deleted ? null : disk.text?.split('\n') ?? null);
+    const pieces = oldText === null || raw.deleted || isNotebook(path) ? null : functionPieces(path, raw, oldText);
+    if (pieces) blocks.push(...pieceBlocks(pieces, context, nameOf));
+    else blocks.push(...raw.hunks.map((hunk) => hunkBlock(hunk, context, nameOf)));
   }
   const status: FileStatus = raw.added ? 'added' : raw.deleted ? 'deleted' : 'modified';
   return {

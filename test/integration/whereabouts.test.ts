@@ -35,7 +35,7 @@ test('code that was committed is still found, even on other lines', async (t) =>
   await session.refresh();
   const line = lineOf(project, 'agentWork');
   assert.deepEqual(shown(session), [`still in the file, line ${line}`]);
-  assert.match(session.preview(), new RegExp(`two\\(\\) · lines ${line - 3}-${line + 3}[^]*still in the file, at line ${line}\\. Below`));
+  assert.match(session.preview(), new RegExp(`two\\(\\) · lines ${line - 4}-${line + 6}[^]*still in the file, at line ${line}\\. Below`));
 
   // Only the lines around it are others now.
   project.edit('a.ts', 'step2("two")', 'other("two")');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extendChoices, fileParts } from '../../src/core/edits/extend.ts';
+import { fileParts } from '../../src/core/diff/sections.ts';
+import { extendChoices } from '../../src/core/edits/extend.ts';
 
 const fn = (name: string, body: number) =>
   [`export function ${name}() {`, ...Array.from({ length: body }, (_, index) => `  step${index}();`), '}', ''];

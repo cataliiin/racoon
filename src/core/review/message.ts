@@ -95,6 +95,27 @@ const EDGE = 4;
 
 const SIGN: Record<DiffLine['kind'], string> = { context: ' ', added: '+', removed: '-' };
 
+/** Of a long function, only what is around its changes. */
+function shortened(lines: readonly DiffLine[]): { lines: readonly DiffLine[]; left: number }[] {
+  const isNear = (index: number) => lines.slice(Math.max(0, index - EDGE), index + EDGE + 1).some(({ kind }) => kind !== 'context');
+  const parts: { lines: DiffLine[]; left: number }[] = [{ lines: [], left: 0 }];
+  lines.forEach((line, index) => {
+    if (lines.length > LONG && !isNear(index)) {
+      if (parts.at(-1)!.lines.length > 0) parts.push({ lines: [], left: 0 });
+      parts.at(-1)!.left++;
+    } else parts.at(-1)!.lines.push(line);
+  });
+  return parts;
+}
+
+/** The change in a whole function: what changed is always written, as are the lines next to it. */
+function functionText(lines: readonly DiffLine[]): string {
+  return shortened(lines).flatMap(({ lines: some, left }) => [
+    ...(left > 0 ? [`@@ ${left} ${left === 1 ? 'line' : 'lines'} left out, see the file @@`] : []),
+    ...some.map(({ kind, text }) => SIGN[kind] + text),
+  ]).join('\n');
+}
+
 /** @param inFile the lines the agent can read for itself; all others are always written */
 function diffText(lines: readonly DiffLine[], inFile: (line: DiffLine) => boolean): string {
   const result: string[] = [];
@@ -164,7 +185,7 @@ function entry({ thread, block, own, anchor: exact, where, earlier = [] }: Outgo
   const isDeleted = block?.change === 'removed';
   // Deleted lines are not in the file, so they are always quoted.
   if (change && !proposed && (quoted || isDeleted)) {
-    code('change', 'Change under review', diffText(change, ({ kind }) => kind !== 'removed'), true);
+    code('change', 'Change under review', block?.isFunction ? functionText(change) : diffText(change, ({ kind }) => kind !== 'removed'), true);
   } else if (!change && !proposed) {
     const { length } = anchor.code;
     if (length > 0 && (quoted || needed)) {

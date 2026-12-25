@@ -5,6 +5,7 @@ import { isOnePiece } from '../core/diff/onePiece.ts';
 import { isNotebook } from '../core/formats/notebook.ts';
 import { allBlocks, type Block, type Thread, wholeBlock } from '../core/types.ts';
 import { findRepository, hasGitFolder, safeDirectoryCommand } from '../git/history.ts';
+import { useParsers } from '../parsers/parsers.ts';
 import { Categories, type Category, CATEGORY_FILE, OTHER } from '../session/rules/categories.ts';
 import { type Ignorable, IgnoreRules } from '../session/rules/ignoreRules.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
@@ -59,6 +60,7 @@ interface Decision {
 }
 
 export function activate(context: vscode.ExtensionContext): RacoonApi {
+  useParsers(context.asAbsolutePath('dist/parsers'));
   const layout = context.workspaceState.get<Layout>('layout', 'tree');
   const provider = new ChangesProvider(layout);
   const view = vscode.window.createTreeView(CHANGES_VIEW_ID, { treeDataProvider: provider.list('open'), canSelectMany: true });

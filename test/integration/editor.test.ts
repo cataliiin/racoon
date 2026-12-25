@@ -37,11 +37,11 @@ test('blocks follow unsaved edits, and edited ones are left out', async (t) => {
 
 test('equal blocks are not mistaken for each other', async (t) => {
   const project = new Project(t);
-  const body = Array.from({ length: 9 }, (_, i) => `  step${i}();`).join('\n');
+  const body = Array.from({ length: 50 }, (_, i) => `  step${i}();`).join('\n');
   const code = `function one() {\n${body}\n}\n\nfunction two() {\n${body}\n}\n`;
   project.write('a.ts', code);
   project.commit('start');
-  project.write('a.ts', code.replaceAll('step4()', 'x()'));
+  project.write('a.ts', code.replaceAll('step9()', 'x()'));
   const session = await project.open();
   const { blocks } = session.findFile('a.ts')!;
   assert.equal(blocks[0]!.fingerprint, blocks[1]!.fingerprint);
