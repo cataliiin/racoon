@@ -616,3 +616,88 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
   .sides { grid-template-columns: minmax(0, 1fr); }
   .side textarea, .caught { height: 300px; }
 }
+
+/* The raccoon: it moves only when something happens, and slowly in its sleep. */
+.rc { display: block; flex: none; width: 88px; overflow: visible; }
+.rc [class] { transform-box: fill-box; }
+.rc-eyes { fill: #8ccf7e; transform-origin: 50% 50%; }
+.rc-calm .rc-eyes { animation: rc-blink 6s infinite; }
+@keyframes rc-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(0.1); } }
+.rc-tail { transform-origin: 0% 100%; }
+.rc-search .rc-tail { animation: rc-wag 1.2s ease-in-out infinite; }
+.rc-found .rc-tail { animation: rc-wag 0.75s ease-in-out 3; }
+@keyframes rc-wag { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(9deg); } }
+.rc-dig { transform-origin: 50% 80%; animation: rc-dig 2.4s ease-in-out infinite; }
+@keyframes rc-dig {
+  0%, 100% { transform: none; }
+  14% { transform: translateY(30px) rotate(-7deg); }
+  24% { transform: translateY(24px) rotate(7deg); }
+  34% { transform: translateY(31px) rotate(-6deg); }
+  46% { transform: translateY(-4px) rotate(5deg); }
+  56%, 70% { transform: rotate(-5deg); }
+  84% { transform: rotate(5deg); }
+}
+.rc-bin { transform-origin: 50% 100%; animation: rc-bin 2.4s ease-in-out infinite; }
+@keyframes rc-bin { 0%, 8%, 44%, 100% { transform: none; } 14%, 28% { transform: rotate(-2.5deg); } 21%, 35% { transform: rotate(2.5deg); } }
+.rc-line { opacity: 0; animation: 2.4s cubic-bezier(0.2, 0.7, 0.5, 1) infinite; }
+.rc-left { animation-name: rc-left; }
+.rc-right { animation-name: rc-right; }
+.rc-line.rc-later { animation-delay: 0.3s; }
+@keyframes rc-left {
+  0%, 8% { opacity: 0; transform: translateY(14px); }
+  12% { opacity: 1; }
+  28% { transform: translate(-34px, -62px) rotate(-60deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5); }
+  54% { opacity: 1; }
+  62%, 100% { opacity: 0; transform: translate(-58px, 58px) rotate(-190deg); }
+}
+@keyframes rc-right {
+  0%, 10% { opacity: 0; transform: translateY(14px); }
+  14% { opacity: 1; }
+  30% { transform: translate(36px, -66px) rotate(70deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5); }
+  56% { opacity: 1; }
+  64%, 100% { opacity: 0; transform: translate(60px, 40px) rotate(200deg); }
+}
+.rc-hop { transform-origin: 50% 100%; animation: rc-hop 1.5s ease-in-out; }
+@keyframes rc-hop { 0%, 36% { transform: scale(1.05, 0.94); } 18% { transform: translateY(-13px) scale(0.97, 1.04); } 48%, 100% { transform: none; } }
+.rc-prize { transform-origin: 50% 100%; animation: rc-prize 1.5s ease-in-out; }
+@keyframes rc-prize { 0%, 36%, 100% { transform: none; } 18% { transform: translateY(-6px) rotate(-4deg); } 56% { transform: rotate(5deg); } 74% { transform: rotate(-4deg); } }
+.rc-spark { opacity: 0; transform-origin: 50% 50%; animation: rc-spark 1.5s ease-out; }
+.rc-spark.rc-later { animation-delay: 0.2s; }
+@keyframes rc-spark { 0%, 8% { opacity: 0; transform: scale(0.2); } 28% { opacity: 1; transform: scale(1.1); } 60%, 100% { opacity: 0; transform: scale(0.6); } }
+.rc-dive { transform-origin: 50% 100%; animation: rc-dive 0.75s forwards; }
+@keyframes rc-dive { 15% { transform: translateY(-9px); animation-timing-function: ease-in; } 50%, 100% { transform: translateY(52px) scale(0.7); } }
+.rc-let-go { animation: rc-let-go 0.75s forwards; }
+@keyframes rc-let-go { 28% { opacity: 1; } 40%, 100% { opacity: 0; } }
+.rc-tuck { transform-origin: 0% 100%; animation: rc-tuck 0.75s forwards; }
+@keyframes rc-tuck { 25% { transform: none; } 50%, 100% { transform: translate(-30px, 6px) scale(0.1); } }
+.rc-lid { transform-origin: 50% 50%; animation: rc-lid 0.75s ease-out forwards; }
+@keyframes rc-lid { 0%, 30% { transform: translate(-60px, 47px) rotate(-68deg); } 45% { transform: translate(-20px, -30px) rotate(-25deg); } 58% { transform: none; } 65% { transform: translateY(-4px); } 72%, 100% { transform: none; } }
+.rc-gone { animation: rc-gone 0.75s forwards; }
+@keyframes rc-gone { 82% { opacity: 1; } 100% { opacity: 0; } }
+.rc-breathe { transform-origin: 50% 100%; animation: rc-breathe 4.5s ease-in-out infinite; }
+@keyframes rc-breathe { 50% { transform: scale(1.02, 1.07); } }
+.rc-nod { animation: rc-nod 4.5s ease-in-out infinite; }
+@keyframes rc-nod { 50% { transform: translateY(-2.5px); } }
+.rc-tip { transform-origin: 100% 50%; animation: rc-tip 9s ease-in-out infinite; }
+@keyframes rc-tip { 0%, 80%, 100% { transform: none; } 86% { transform: rotate(8deg); } 91% { transform: rotate(-2deg); } 95% { transform: rotate(5deg); } }
+.rc-z { opacity: 0; animation: rc-z 4.5s linear infinite; }
+.rc-z.rc-later { animation-delay: 2.25s; }
+@keyframes rc-z { 0% { opacity: 0; transform: scale(0.6); } 20% { opacity: 1; } 75% { opacity: 0.9; } 100% { opacity: 0; transform: translate(16px, -34px) scale(1.25); } }
+.vscode-reduce-motion .rc * { animation: none; }
+.vscode-reduce-motion .rc-z:not(.rc-later) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .rc * { animation: none; }
+  .rc-z:not(.rc-later) { opacity: 1; }
+}
+.message .rc { width: min(220px, 60vw); }
+.message:has(.rc) { padding-top: 6vh; }
+.finished .rc { width: 66px; margin: -20px 0 -4px; }
+
+/* In the place of the list, while there is nothing in it. */
+body:has(.den) { background: transparent; }
+.den { display: grid; justify-items: center; gap: 12px; padding: 24px 20px; text-align: center; text-wrap: balance; }
+.den .rc { width: min(180px, 70vw); }
+.den-text { font-weight: 600; }
+.den-more { display: grid; justify-items: center; gap: 14px; }
+.den-more[hidden] { display: none; }
+@media (max-height: 260px) { .den { gap: 6px; padding-block: 8px; } .den .rc { width: min(110px, 60vw); } }

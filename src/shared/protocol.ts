@@ -171,6 +171,8 @@ export interface PanelState {
   readonly view: CodeView;
   /** Files that can be formatted are, in every view. */
   readonly preview: boolean;
+  /** Nothing is left to do, and the raccoon may be shown. */
+  readonly napping: boolean;
   readonly file: FileView | null;
 }
 
@@ -220,6 +222,26 @@ export type ToExtension =
       readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply' | 'goToCode';
       readonly threadId: string;
     };
+
+export type RaccoonMood = 'search' | 'found' | 'leave' | 'calm' | 'sleep';
+
+/** What is said while the raccoon sleeps in the place of the empty list. */
+export interface RaccoonRest {
+  readonly text: string;
+  readonly detail: string;
+  /** The button that chooses where the review starts, if it is of use. */
+  readonly action: string | null;
+}
+
+export type ToRaccoon =
+  | { readonly type: 'step'; readonly text: string }
+  /** `news` is told first, for a while. */
+  | { readonly type: 'rest'; readonly rest: RaccoonRest; readonly news: string | null }
+  /** The list has something again: tells what, and makes room for it. */
+  | { readonly type: 'leave'; readonly text: string };
+
+/** `left`: the place is free for the list. */
+export interface FromRaccoon { readonly type: 'ready' | 'left' | 'pickScope' }
 
 /** A category in the page where they are edited. */
 export interface CategoryView {

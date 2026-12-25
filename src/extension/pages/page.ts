@@ -1,21 +1,26 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 
+type Script = 'webview' | 'recap' | 'categories' | 'raccoon';
+
 /** A tab that runs one of our scripts and nothing else. */
 export function createPage(
   extensionUri: vscode.Uri,
   viewType: string,
   title: string,
-  script: 'webview' | 'recap' | 'categories',
+  script: Script,
 ): vscode.WebviewPanel {
-  const dist = vscode.Uri.joinPath(extensionUri, 'dist');
   const panel = vscode.window.createWebviewPanel(viewType, title, vscode.ViewColumn.Active, {
-    enableScripts: true,
-    localResourceRoots: [dist],
     retainContextWhenHidden: true,
   });
   panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'racoon-tab.svg');
-  const { webview } = panel;
+  fillPage(panel.webview, extensionUri, title, script);
+  return panel;
+}
+
+export function fillPage(webview: vscode.Webview, extensionUri: vscode.Uri, title: string, script: Script): void {
+  const dist = vscode.Uri.joinPath(extensionUri, 'dist');
+  webview.options = { enableScripts: true, localResourceRoots: [dist] };
   const nonce = randomBytes(16).toString('base64');
   const source = webview.asWebviewUri(vscode.Uri.joinPath(dist, `${script}.js`));
   const style = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.css'));
@@ -30,5 +35,4 @@ export function createPage(
 </head>
 <body><div id="app"></div><script nonce="${nonce}" src="${source.toString()}"></script></body>
 </html>`;
-  return panel;
 }

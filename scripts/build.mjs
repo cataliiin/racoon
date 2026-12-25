@@ -24,7 +24,7 @@ const extension = await build({
 const pages = await build({
   bundle: true,
   metafile: true,
-  entryPoints: { webview: 'src/webview/panel/main.ts', recap: 'src/webview/recap.ts', categories: 'src/webview/categories.ts' },
+  entryPoints: { webview: 'src/webview/panel/main.ts', recap: 'src/webview/recap.ts', categories: 'src/webview/categories.ts', raccoon: 'src/webview/raccoon.ts' },
   outdir: 'dist',
   platform: 'browser',
   target: 'chrome128',

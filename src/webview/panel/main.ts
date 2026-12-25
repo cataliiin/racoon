@@ -7,6 +7,7 @@ import { blockCode, plainCode, proposedCode } from '../common/code.ts';
 import { CodeEditor } from './codeEditor.ts';
 import { bringIntoView, bringToTop, button, focusKey, h, swap, textarea } from '../common/dom.ts';
 import type { Hints, KeyAction } from '../../shared/shortcuts.ts';
+import { raccoon } from '../common/raccoon.ts';
 import { isHeld, reportFocus } from '../common/keys.ts';
 import { mediaPreview, receiveMedia } from './media.ts';
 import { cellParts } from './cell.ts';
@@ -1065,8 +1066,8 @@ function footer(current: PanelState): HTMLElement {
   );
 }
 
-function message(title: string, text: string, action?: HTMLElement): HTMLElement {
-  return h('div', { class: 'message' }, h('h2', {}, title), h('p', {}, text), action);
+function message(title: string, text: string, action?: HTMLElement, picture?: Element | false): HTMLElement {
+  return h('div', { class: 'message' }, picture, h('h2', {}, title), h('p', {}, text), action);
 }
 
 function body(current: PanelState): HTMLElement {
@@ -1083,11 +1084,12 @@ function body(current: PanelState): HTMLElement {
       'Nothing to review',
       'When code in the project changes, the blocks show up here on their own.',
       button('Review recent commits', () => post({ type: 'scope' }), { key: 'empty-scope' }),
+      current.napping && raccoon('sleep'),
     ));
     return main;
   }
   if (current.finished) {
-    main.append(h('div', { class: 'finished', attributes: { role: 'status' } }, current.finished));
+    main.append(h('div', { class: 'finished row', attributes: { role: 'status' } }, current.napping && raccoon('sleep'), current.finished));
   } else if (filter && filter.left === 0) {
     main.append(h('div', { class: 'finished row', attributes: { role: 'status' } },
       `✓ Everything in ${filter.label} is Ok.`,

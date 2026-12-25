@@ -72,10 +72,19 @@
     "views": {
       "racoon": [
         {
+          "id": "racoon.raccoon",
+          "name": "Changes",
+          "type": "webview",
+          "contextualTitle": "Racoon",
+          "initialSize": 3,
+          "when": "racoon.napping"
+        },
+        {
           "id": "racoon.changes",
           "name": "Changes",
           "contextualTitle": "Racoon",
-          "initialSize": 3
+          "initialSize": 3,
+          "when": "!racoon.napping"
         },
         {
           "id": "racoon.ok",
@@ -113,12 +122,12 @@
       },
       {
         "view": "racoon.changes",
-        "when": "racoon.state == ready && racoon.empty && !racoon.since",
+        "when": "racoon.state == ready && racoon.empty && !racoon.since && !config.racoon.showRaccoon",
         "contents": "Nothing to review. When code in the project changes, the blocks show up here on their own.\nAlready committed? Choose where the review starts from.\n[Review Recent Commits](command:racoon.pickScope)"
       },
       {
         "view": "racoon.changes",
-        "when": "racoon.state == ready && racoon.empty && racoon.since",
+        "when": "racoon.state == ready && racoon.empty && racoon.since && !config.racoon.showRaccoon",
         "contents": "Nothing has changed since the commit you chose. New changes show up here on their own.\n[Review From…](command:racoon.pickScope)"
       },
       {
@@ -481,57 +490,57 @@
       "view/title": [
         {
           "command": "racoon.recap",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.hasDrafts",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.hasDrafts",
           "group": "navigation@1"
         },
         {
           "command": "racoon.pickScope",
-          "when": "view == racoon.changes && racoon.state == ready",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "navigation@2"
         },
         {
           "command": "racoon.useEditor",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.surface != editor",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.surface != editor",
           "group": "navigation@4"
         },
         {
           "command": "racoon.usePanel",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.surface == editor",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.surface == editor",
           "group": "navigation@4"
         },
         {
           "command": "racoon.viewAsTree",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.layout != tree",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.layout != tree",
           "group": "navigation@5"
         },
         {
           "command": "racoon.viewAsList",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.layout == tree",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.layout == tree",
           "group": "navigation@5"
         },
         {
           "command": "racoon.refresh",
-          "when": "view == racoon.changes",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/",
           "group": "navigation@6"
         },
         {
           "command": "racoon.recap",
-          "when": "view == racoon.changes && racoon.state == ready",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "1_message"
         },
         {
           "command": "racoon.settings",
-          "when": "view == racoon.changes",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/",
           "group": "9_settings@1"
         },
         {
           "command": "racoon.shortcuts",
-          "when": "view == racoon.changes",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/",
           "group": "9_settings@2"
         },
         {
           "command": "racoon.editIgnoreRules",
-          "when": "view == racoon.changes && racoon.state == ready",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "3_ignore@1"
         },
         {
@@ -546,22 +555,22 @@
         },
         {
           "command": "racoon.toggleMarks",
-          "when": "view == racoon.changes && racoon.state == ready",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "4_editors"
         },
         {
           "command": "racoon.filter",
-          "when": "view == racoon.changes && racoon.state == ready && !racoon.empty && !racoon.filtered",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && !racoon.empty && !racoon.filtered",
           "group": "navigation@3"
         },
         {
           "command": "racoon.filter.change",
-          "when": "view == racoon.changes && racoon.state == ready && racoon.filtered",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && racoon.filtered",
           "group": "navigation@3"
         },
         {
           "command": "racoon.editCategories",
-          "when": "view == racoon.changes && racoon.state == ready",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "3_ignore@2"
         }
       ],
@@ -1306,14 +1315,20 @@
           "default": true,
           "description": "Show Markdown files as formatted text and CSV files as tables in the Racoon panel, whichever way the changes are shown. The Preview box at the top of the panel changes it too."
         },
-        "racoon.shortcuts.showHints": {
+        "racoon.showRaccoon": {
           "order": 7,
+          "type": "boolean",
+          "default": true,
+          "description": "Show the raccoon when there is nothing to review: in the place of the list, and in the panel."
+        },
+        "racoon.shortcuts.showHints": {
+          "order": 8,
           "type": "boolean",
           "default": true,
           "description": "Show the shortcuts on buttons and in tooltips."
         },
         "racoon.shortcuts.enabled": {
-          "order": 8,
+          "order": 9,
           "type": "boolean",
           "default": true,
           "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."

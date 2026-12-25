@@ -93,6 +93,11 @@ export class ChangesProvider {
     };
   }
 
+  /** Nothing is left to be listed for review. */
+  get isEmpty(): boolean {
+    return this.#lists.open.roots.length === 0;
+  }
+
   setLayout(layout: Layout): void {
     this.#layout = layout;
     this.show(this.#session);

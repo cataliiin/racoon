@@ -21,6 +21,7 @@ import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type No
 import { pickScope } from './list/scopePicker.ts';
 import { CategoriesPage } from './pages/categoriesPage.ts';
 import { ReviewPanel } from './pages/panel.ts';
+import { RACCOON_VIEW_ID, RaccoonView } from './pages/raccoonView.ts';
 import { RecapPage } from './pages/recapPage.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { keyOf, watch } from './watch.ts';
@@ -31,6 +32,7 @@ export interface RacoonApi {
   readonly ignoredView: vscode.TreeView<Node>;
   readonly panel: ReviewPanel;
   readonly recap: RecapPage;
+  readonly raccoon: RaccoonView;
   readonly categories: CategoriesPage;
   readonly editors: EditorReview;
   readonly edits: CodeEdits;
@@ -846,6 +848,15 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   const categoriesPage = new CategoriesPage(context.extensionUri, categories, () => current, (file) => panel.open(file));
   const recap = new RecapPage(context.extensionUri, () => current, actions, shortcuts);
 
+  const raccoon = new RaccoonView(context.extensionUri, () => current, () => actions.pickScope());
+
+  /** For a refresh the user waits for: the list has its bar, or the raccoon searches in its place. */
+  function search(work: () => Promise<void>): Promise<void> {
+    return raccoon.search(async () => {
+      await vscode.window.withProgress({ location: { viewId: raccoon.here ? RACCOON_VIEW_ID : CHANGES_VIEW_ID } }, work);
+    });
+  }
+
   function render(): void {
     provider.show(current);
     const { done, total } = current?.progress() ?? { done: 0, total: 0 };
@@ -882,6 +893,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     comments.update();
     void panel.update();
     recap.update();
+    raccoon.update(provider.isEmpty && !current?.error && !(current && requestsText(current)), view.description);
     void categoriesPage.update();
     // A block that has just become OK is now in the other list.
     follow();
@@ -973,7 +985,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   /** Two at once would leave two reviews writing the same file. */
   function start(): Promise<void> {
-    starting ??= openReview().finally(() => (starting = null));
+    starting ??= search(openReview).finally(() => (starting = null));
     return starting;
   }
 
@@ -1012,6 +1024,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         const rules = new IgnoreRules(path.join(context.storageUri.fsPath, name, 'racoon-ignore'));
         const session = new ReviewSession(repository, state, store, rules, categories);
         current = session;
+        session.onStep = (step) => raccoon.step(step);
         context.subscriptions.push(
           { dispose: session.onChange(render) },
           vscode.workspace.onDidSaveTextDocument(({ uri }) => {
@@ -1036,12 +1049,14 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   context.subscriptions.push(
     shortcuts,
+    vscode.window.registerWebviewViewProvider(RACCOON_VIEW_ID, raccoon),
     shortcuts.onChange(() => {
       panel.showHints();
       recap.showHints();
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (['racoon.contextLines', 'racoon.navigateOkBlocks'].some((name) => event.affectsConfiguration(name))) void panel.update();
+      if (event.affectsConfiguration('racoon.showRaccoon')) render();
       if (['racoon.codeView', 'racoon.previewMarkdown'].some((name) => event.affectsConfiguration(name))) void panel.followView();
     }),
     view,
@@ -1228,12 +1243,12 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       await vscode.env.clipboard.writeText(allowCommand);
       void vscode.window.setStatusBarMessage('$(check) Copied. Run it in a terminal, then choose Look Again.', 6000);
     }),
-    command('racoon.refresh', () => (current ? current.refresh() : start())),
+    command('racoon.refresh', () => (current ? search(() => current!.refresh()) : start())),
   );
 
   void vscode.commands.executeCommand('setContext', 'racoon.surface', surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
-  return { changesView: view, okView, ignoredView, panel, recap, categories: categoriesPage, editors, edits, started: start(), session: () => current };
+  return { changesView: view, okView, ignoredView, panel, recap, raccoon, categories: categoriesPage, editors, edits, started: start(), session: () => current };
 }
 
 export async function deactivate(): Promise<void> {

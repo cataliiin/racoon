@@ -216,6 +216,19 @@ window.agent = () => post({ type: 'agent' });
 window.acquireVsCodeApi = () => ({ postMessage: (message) => { queue = queue.then(() => post(message)); } });
 `;
 
+const RACCOON_SHIM = `
+const send = (message, after = 0) => setTimeout(() => window.postMessage(message, '*'), after);
+const rest = { text: 'Nothing to review. The raccoon can nap.', detail: 'New changes show up here on their own. Already committed? Choose where the review starts from.', action: 'Review Recent Commits' };
+window.nap = (news = null) => send({ type: 'rest', rest, news });
+window.play = () => {
+  send({ type: 'step', text: 'Rummaging through your diff…' });
+  send({ type: 'step', text: 'Sniffing 24 files…' }, 150);
+  leave(200);
+};
+window.leave = (after = 0) => send({ type: 'leave', text: 'Found 3 fresh blocks. 41 still Ok.' }, after);
+window.acquireVsCodeApi = () => ({ postMessage: ({ type }) => { console.log(type); if (type === 'ready') nap(); if (type === 'left') document.title = 'left'; } });
+`;
+
 createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
   if (request.method === 'POST') {
@@ -223,15 +236,17 @@ createServer(async (request, response) => {
     for await (const chunk of request) text += String(chunk);
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(await receive(JSON.parse(text))));
-  } else if (url.pathname === '/webview.js' || url.pathname === '/webview.css') {
+  } else if (['/webview.js', '/raccoon.js'].includes(url.pathname) || url.pathname === '/webview.css') {
     response.setHeader('Content-Type', url.pathname.endsWith('js') ? 'text/javascript' : 'text/css');
     response.end(readFileSync(path.join(dist, url.pathname)));
   } else {
+    // The raccoon of the side bar is at /raccoon; `play`, `leave` and `nap` in the console move it.
+    const script = url.pathname === '/raccoon' ? 'raccoon' : 'webview';
     const theme = url.searchParams.get('theme') === 'light' ? 'light' : 'dark';
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Racoon</title>
 <style>:root{${THEMES[theme]}--vscode-font-family:'Segoe UI',sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Consolas,monospace;--vscode-editor-font-size:14px}</style>
 <link rel="stylesheet" href="/webview.css"></head>
-<body class="vscode-${theme}"><div id="app"></div><script>${SHIM}</script><script src="/webview.js"></script></body></html>`);
+<body class="vscode-${theme}"><div id="app"></div><script>${script === 'webview' ? SHIM : RACCOON_SHIM}</script><script src="/${script}.js"></script></body></html>`);
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`http://localhost:${PORT}/?theme=dark  (or light)`));

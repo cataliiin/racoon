@@ -5,6 +5,7 @@
 **New**
 
 - A change inside a function of up to 40 lines is one block with the whole function, so you read it in its context and only once. In longer functions, and everywhere else, a block is still the changed lines with a few around them. This works in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+- When nothing is left to review, a raccoon sleeps in the place of the list. When new changes come, it shows what it found and makes room for them. Turn it off with `racoon.showRaccoon`.
 
 **Changed**
 

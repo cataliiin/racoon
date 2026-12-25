@@ -76,6 +76,9 @@ export interface News {
 /** `partly`: the changes made elsewhere in the file with it are still there. */
 type UndoResult = 'restored' | 'partly' | 'changed';
 
+/** Where a refresh is; `count` is of the changed files. */
+export type RefreshStep = { readonly kind: 'compare' | 'approvals' } | { readonly kind: 'files'; readonly count: number };
+
 export class ReviewSession {
   readonly repository: Repository;
   /** What there is to review. */
@@ -127,6 +130,9 @@ export class ReviewSession {
     this.rules = rules;
     this.#categories = categories;
   }
+
+  /** Tells how a refresh is going, to show it. */
+  onStep: ((step: RefreshStep) => void) | null = null;
 
   onChange(listener: () => void): () => void {
     this.#listeners.add(listener);
@@ -187,9 +193,12 @@ export class ReviewSession {
       if (scope.kind === 'since' && base !== emptyTree && !(await objectExists(root, base))) {
         throw new Error('The commit this review starts from no longer exists. Choose another starting point.');
       }
+      this.onStep?.({ kind: 'compare' });
       const snapshot = await readSnapshot(this.repository, base);
+      if (snapshot.files.length > 0) this.onStep?.({ kind: 'files', count: snapshot.files.length });
       const scopeLabel = await this.#describeScope(scope, head);
       const [found] = await Promise.all([this.#look(snapshot), this.#match(snapshot), this.#sort(snapshot)]);
+      if (this.#state.approvals.size > 0) this.onStep?.({ kind: 'approvals' });
       const reverted = await this.#findReverted(base);
       // The scope may have been switched while Git was working. From here on nothing waits, so
       // whatever the user decides is about the old list or the new one, never about half of each.

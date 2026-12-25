@@ -74,6 +74,8 @@ The list has up to three sections:
 | **Ok** | What you finished |
 | **Ignored** | Files you chose not to review |
 
+When nothing is left to review, a raccoon sleeps in the place of the list. It shows you what it found when new changes come, then leaves. A click sends it away sooner.
+
 Click a block to open it. A block is a whole function when the change is inside a short one, and otherwise a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
 
 ### 2. Decide on each block
@@ -232,6 +234,7 @@ Choose **Settings** from the `…` menu of the list.
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see; short functions are always shown whole | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide` or `new` | `changes` |
 | `racoon.previewMarkdown` | Shows Markdown files as formatted text and CSV files as tables in the panel | `true` |
+| `racoon.showRaccoon` | Shows the raccoon when there is nothing to review, in the place of the list and in the panel | `true` |
 | `racoon.shortcuts.showHints` | Shows shortcuts on buttons and in tooltips | `true` |
 | `racoon.shortcuts.enabled` | Turns all Racoon shortcuts on or off | `true` |
 

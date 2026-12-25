@@ -675,6 +675,26 @@ const tests: Record<string, () => Promise<string | void>> = {
     git('add', '-A');
     git('commit', '-qm', 'agent');
     await until(() => statuses().length === 0, 'the commit is noticed');
+    assert.equal(api.raccoon.here, false, 'open comments are still in the list');
+    for (const thread of [...session.looseThreads(), ...session.fileThreads()]) session.discard(thread.id);
+    // With nothing in the list, the raccoon takes its place, and leaves it when there is something again.
+    await until(() => api.raccoon.here && api.raccoon.ready, 'the raccoon is there and its page has started');
+    await until(() => !api.changesView.visible, 'the list made room');
+    await vscode.commands.executeCommand('racoon.refresh');
+    assert.equal(api.raccoon.here, true, 'a refresh that finds nothing does not move it');
+    const settings = vscode.workspace.getConfiguration('racoon');
+    await settings.update('showRaccoon', false, vscode.ConfigurationTarget.Global);
+    await until(() => !api.raccoon.here && api.changesView.visible, 'without the raccoon, the empty list is shown');
+    await settings.update('showRaccoon', undefined, vscode.ConfigurationTarget.Global);
+    await until(() => api.raccoon.here && api.raccoon.ready, 'the raccoon is back');
+    const extra = path.join(root, 'extra.ts');
+    writeFileSync(extra, 'export const extra = 1;\n');
+    await until(() => statuses().length === 1, 'the new file is noticed');
+    assert.equal(api.changesView.badge?.value, 1, 'the number does not wait for the raccoon');
+    assert.equal(api.raccoon.here, true, 'it shows what it found first');
+    await until(() => !api.raccoon.here && api.changesView.visible, 'then the list is back');
+    rmSync(extra);
+    await until(() => statuses().length === 0, 'the file is gone');
     await session.setScope({ kind: 'since', base: git('rev-parse', 'HEAD~1').trim() });
     assert.equal(session.scopeLabel, 'Last commit');
     assert.equal(statuses()[0], 'calcTotal():ok');
