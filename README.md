@@ -1,19 +1,45 @@
 # Racoon
 
-**Review changed code block by block in VS Code, then send your AI agent one precise message.**
+**Review what your AI agent changed, block by block, and send it one precise message.**
 
-Coding agents change a lot at once. Racoon splits those changes into small blocks, remembers which ones you have read, and turns your remarks into a single message to paste into the agent's chat. When the code changes again, only what is different comes back for review.
+![Reviewing two blocks: one is Ok, one gets a comment, and only the new code comes back](docs/images/demo.gif)
 
-You do the reviewing: Racoon has no AI of its own. It works with any agent, and just as well for changes you made yourself.
+Coding agents change a lot at once, and every fix means reading the diff again. Racoon remembers what you have read and brings back only what is new.
 
-![The Racoon panel: one block to review, and one with proposed code](docs/images/panel.png)
+- **Never read the same thing twice.** Ok holds for as long as the block stays exactly the same.
+- **Say exactly what you mean.** Each comment reaches the agent with its file, function, lines and code.
+- **Miss nothing.** Every change is in the list, including new files, renames, binaries and permissions.
+- **Keep your code private.** No server, no API key, no telemetry.
 
-- **Nothing slips through.** Every change is in the list, including new files, renames, binaries and permissions.
-- **You never read the same thing twice.** Ok holds for as long as the block stays exactly the same.
-- **The agent knows exactly what you mean.** Each remark carries its file, function, lines and code.
-- **It stays on your machine.** No server, no API key, no telemetry.
+It works with Claude Code, Codex, Copilot or any other agent you can paste a message to, and just as well for changes you made yourself. Racoon has no AI of its own: you do the reviewing.
 
-**Contents:** [Install](#install) · [How to use it](#how-to-use-it) · [Shortcuts](#shortcuts) · [Settings](#settings) · [Your data](#your-data) · [Troubleshooting](#troubleshooting) · [More documentation](#more-documentation)
+**Contents:** [Features](#features) · [Install](#install) · [How to use it](#how-to-use-it) · [Shortcuts](#shortcuts) · [Settings](#settings) · [Your data](#your-data) · [Troubleshooting](#troubleshooting) · [More documentation](#more-documentation)
+
+## Features
+
+**Read changes the way that suits you**
+
+- **Four views:** **Changes**, **Side by side**, **New** or **Old**. Switch with `Alt+L`. [More](docs/GUIDE.md#the-panel)
+- **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
+- **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
+- **New files in one piece:** read from top to bottom, with a section for each function to comment on. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
+
+**See only what matters now**
+
+- **Filters by category:** show only **Code**, **Docs**, **Data & Config** or **Media**. Edit their rules, or add categories of your own. [More](docs/GUIDE.md#filtering-by-kind-of-file)
+- **Any starting point:** review uncommitted changes, everything not pushed yet, or everything since a commit. [More](docs/GUIDE.md#choosing-what-to-review)
+- **Ignore rules:** leave out files or folders with a right-click, or with patterns as in `.gitignore`. [More](docs/GUIDE.md#ignoring-files)
+- **Ok in bulk:** mark a whole file or folder Ok when you trust it. [More](docs/GUIDE.md#marking-many-blocks-ok)
+
+**Tell the agent exactly what you want**
+
+- **Comments** on a block, on a section or on the whole file. [More](docs/GUIDE.md#commenting)
+- **Your own code:** write the version you want, in the panel or in the editor with IntelliSense. Send it to the agent or save it to the file. [More](docs/GUIDE.md#proposing-code)
+- **Revert and undo:** put the old code back without asking the agent, and take back your decisions one by one. [More](docs/GUIDE.md#putting-the-old-code-back)
+- **A message you control:** add general instructions, keep comments for later and choose what to include. [More](docs/GUIDE.md#sending-the-message)
+- **Requests you can follow:** see which ones led to changes, and ask again about the rest. [More](docs/GUIDE.md#the-next-round)
+
+Everything works from the keyboard, and you can [change the shortcuts](#shortcuts).
 
 ## Install
 
@@ -50,6 +76,8 @@ The list has up to three sections:
 Click a block to open it. A block is a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
 
 ### 2. Decide on each block
+
+![The Racoon panel: one block to review, and one with proposed code](docs/images/panel.png)
 
 | If you want to | Choose | Shortcut |
 | --- | --- | --- |
@@ -132,6 +160,8 @@ You can review in two places, with the same drafts and shortcuts:
 
 - **In the Racoon panel,** all changed blocks of a file are one below the other. Best for reading quickly. The selector at the top, or `Alt+L`, shows the code as **Changes**, **Side by side**, **New** or **Old**; the last one is only for reading. Images, Markdown, notebooks and [other kinds of files](docs/GUIDE.md#kinds-of-files) are shown as what they are.
 - **In the editor,** you see the whole file, with the actions above each block. Best when you need the surrounding code or IntelliSense.
+
+![Reviewing in the editor: one block is Ok, the other gets new code written with IntelliSense and proposed to the agent](docs/images/editor.gif)
 
 Switch between them with **Review in the Editor** and **Review in the Racoon Panel** on the **Changes** row.
 

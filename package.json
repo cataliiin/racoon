@@ -21,8 +21,11 @@
   },
   "keywords": [
     "code review",
+    "ai code review",
+    "review changes",
     "ai",
     "agent",
+    "coding agent",
     "diff",
     "git",
     "claude code",
@@ -33,7 +36,8 @@
     "vscode": "^1.100.0"
   },
   "categories": [
-    "Other"
+    "AI",
+    "SCM Providers"
   ],
   "main": "./dist/extension.js",
   "files": [
