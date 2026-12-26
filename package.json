@@ -342,16 +342,6 @@
         "icon": "$(list-flat)"
       },
       {
-        "command": "racoon.hideBlocksInList",
-        "title": "Show Only Files",
-        "category": "Racoon"
-      },
-      {
-        "command": "racoon.showBlocksInList",
-        "title": "Show Blocks Under Files",
-        "category": "Racoon"
-      },
-      {
         "command": "racoon.block.revert",
         "title": "Revert Change (Put the Old Code Back)",
         "category": "Racoon",
@@ -547,16 +537,6 @@
           "command": "racoon.recap",
           "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "1_message"
-        },
-        {
-          "command": "racoon.hideBlocksInList",
-          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && config.racoon.blocksInList",
-          "group": "2_list"
-        },
-        {
-          "command": "racoon.showBlocksInList",
-          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && !config.racoon.blocksInList",
-          "group": "2_list"
         },
         {
           "command": "racoon.settings",
@@ -862,14 +842,6 @@
         {
           "command": "racoon.viewAsList",
           "when": "racoon.layout == tree"
-        },
-        {
-          "command": "racoon.hideBlocksInList",
-          "when": "racoon.state == ready && config.racoon.blocksInList"
-        },
-        {
-          "command": "racoon.showBlocksInList",
-          "when": "racoon.state == ready && !config.racoon.blocksInList"
         },
         {
           "command": "racoon.hideRaccoon",
@@ -1334,7 +1306,7 @@
           "order": 3,
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show the blocks of each file in the Racoon list. When off, the list has only files: a click opens the first block that is not Ok, and the row says how much is left. **Show Only Files** and **Show Blocks Under Files** in the `…` menu of the list change it too."
+          "description": "Show the blocks of each file in the Racoon list. When off, the list has only files: a click opens the first block that is not Ok, and the row says how much is left."
         },
         "racoon.navigateOkBlocks": {
           "type": "boolean",

@@ -83,7 +83,7 @@ The buttons on the **Changes** row open Review and Send (when you have drafts), 
 
 ### Only files
 
-With many changes, the blocks make the list long. Choose **Show Only Files** from the `…` menu, or turn off `racoon.blocksInList`, to have one row for each file. **Show Blocks Under Files** brings the blocks back.
+With many changes, the blocks make the list long. Turn off `racoon.blocksInList` in the [settings](../README.md#settings) to have one row for each file.
 
 - A click on a file opens its first block that is not Ok, in the panel or in the editor, whichever you use. In the **Ok** section, it opens the first one that is Ok.
 - The row says what the blocks would, for example **3 of 5 blocks left · 1 changed after your comment · 1 draft**. Hold the mouse over it when there is no room for all of it.

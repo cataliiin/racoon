@@ -5,7 +5,7 @@
 **New**
 
 - C and C++ have real parsers too. A change inside a function of up to 64 lines is one block with the whole function, names are right more often, and the lines around a change stop where its function does. Tests written with macros, such as `TEST(Cart, Adds)`, are named by the whole call.
-- The list can show only files, without their blocks: choose **Show Only Files** from the `…` menu, or turn off `racoon.blocksInList`. A click on a file opens its first block that is not Ok, and its row says what is left. The blocks are still listed unless you hide them.
+- The list can show only files, without their blocks: turn off `racoon.blocksInList`. A click on a file opens its first block that is not Ok, and its row says what is left. The setting is on at first, so the blocks are still listed.
 
 **Changed**
 

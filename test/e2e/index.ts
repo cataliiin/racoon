@@ -147,9 +147,9 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.equal(settings().get('blocksInList'), true, 'the blocks are listed until the user hides them');
     assert.equal(rowOf(blockId('saveOrder()')).node.kind, 'block');
 
-    await vscode.commands.executeCommand('racoon.hideBlocksInList');
+    await settings().update('blocksInList', false, vscode.ConfigurationTarget.Global);
     try {
-      assert.equal(settings().get('blocksInList'), false);
+      await until(() => rowOf(blockId('saveOrder()')).node.kind === 'file', 'the blocks are hidden');
       const { node, item } = rowOf(blockId('saveOrder()'));
       assert.deepEqual([node.kind, node.part], ['file', 'open']);
       assert.match(String(item.description), /^1 of 2 blocks left/);
@@ -180,9 +180,9 @@ const tests: Record<string, () => Promise<string | void>> = {
       await session.undoRevert(session.reverted('order.ts')[0]!.id);
       assert.equal(readFileSync(order, 'utf8'), code);
     } finally {
-      await vscode.commands.executeCommand('racoon.showBlocksInList');
+      await settings().update('blocksInList', undefined, vscode.ConfigurationTarget.Global);
     }
-    assert.equal(rowOf(blockId('saveOrder()')).node.kind, 'block', 'the blocks are back');
+    await until(() => rowOf(blockId('saveOrder()')).node.kind === 'block', 'the blocks are back');
     assert.deepEqual(statuses(), before);
     await vscode.window.showTextDocument(vscode.Uri.file(order));
     await vscode.commands.executeCommand('racoon.nextBlock');
