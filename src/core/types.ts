@@ -122,9 +122,13 @@ export function currentCode(block: Block): string[] {
   return block.lines.filter((line) => line.kind !== 'removed').map((line) => line.text);
 }
 
+/** How many lines of a block, at its start and at its end, are only there for context. */
+export function contextOf({ lines }: Pick<Block, 'lines'>): readonly [above: number, below: number] {
+  const first = lines.findIndex((line) => line.kind !== 'context');
+  return first === -1 ? [0, 0] : [first, lines.length - 1 - lines.findLastIndex((line) => line.kind !== 'context')];
+}
+
 export function anchorOf(block: Block): Anchor {
-  const first = block.lines.findIndex((line) => line.kind !== 'context');
-  const last = block.lines.findLastIndex((line) => line.kind !== 'context');
   return {
     path: block.path,
     label: block.label,
@@ -139,7 +143,7 @@ export function anchorOf(block: Block): Anchor {
     inNewFile: block.inNewFile,
     code: currentCode(block),
     removed: block.lines.filter((line) => line.kind === 'removed').map((line) => line.text),
-    ...(first >= 0 && { context: [first, block.lines.length - 1 - last] as const }),
+    ...(block.lines.length > 0 && { context: contextOf(block) }),
   };
 }
 

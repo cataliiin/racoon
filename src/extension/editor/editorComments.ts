@@ -67,7 +67,7 @@ export class EditorComments {
           if (!file) return null;
           this.#answered.add(document.uri.toString());
           this.#rangesAsked?.();
-          const ranges = this.#editors.placed(document).filter(({ block }) => open(block)).map(({ block }) => this.#editors.rangeOf(block)!);
+          const ranges = this.#editors.commentable(document, open);
           return { enableFileComments: file.blocks.length === 0 || file.blocks.some(open), ranges };
         },
       };

@@ -1,6 +1,6 @@
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type MediaKind, mediaType } from '../../core/formats/media.ts';
-import { lineRange } from '../../core/review/message.ts';
+import { changedLines } from '../../core/review/message.ts';
 import { type Block, type FileChange, wholeBlock } from '../../core/types.ts';
 import type { News, ReviewSession } from '../session.ts';
 
@@ -11,9 +11,7 @@ export function placeOf(block: Block): string {
   const length = block.part?.lines;
   // An 80-line function, an 11-line one.
   const whole = length === undefined ? '' : ` of ${/^8|^1[18]$/.test(String(length)) ? 'an' : 'a'} ${length}-line function`;
-  return block.newCount > 0
-    ? `${lineRange(block.newStart, block.newCount)}${whole}`
-    : `${lineRange(block.oldStart, block.oldCount)} of the old version`;
+  return `${changedLines(block)}${whole}`;
 }
 
 const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', font: 'Font', archive: 'Archive', other: 'File' };

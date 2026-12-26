@@ -1,7 +1,7 @@
 import { markChangedWords } from '../../core/diff/wordDiff.ts';
 import { highlightLines } from '../../core/formats/highlight.ts';
 import { isCell } from '../../core/formats/notebook.ts';
-import { lineRange, type MessagePart } from '../../core/review/message.ts';
+import { changedLines, type MessagePart } from '../../core/review/message.ts';
 import { allBlocks, type DiffLine, type Thread } from '../../core/types.ts';
 import type { ReviewSession } from '../session.ts';
 import { proposalLines, spansOf } from './lines.ts';
@@ -69,7 +69,7 @@ export function recapState(session: ReviewSession): RecapState {
     reply: form.reply,
     items: session.outgoing().map(({ thread, block, own, anchor }) => {
       const kind = anchor.kind === 'file' ? 'file' : block ? 'block' : 'loose';
-      const place = lineRange(anchor.newStart, anchor.newCount);
+      const place = changedLines(anchor);
       return {
         id: thread.id,
         kind,

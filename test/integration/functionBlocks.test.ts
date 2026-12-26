@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { changedPart, placeBlocks } from '../../src/core/edits/placeBlocks.ts';
 import { currentCode } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';
 import { Highlighter } from '../../src/session/view/highlighter.ts';
 import { panelState } from '../../src/session/view/panelState.ts';
+import { placeOf } from '../../src/session/view/words.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 const long = (name: string, count: number) =>
@@ -120,7 +122,7 @@ test('the message leaves out what did not change in a function, never the change
   const { session } = await changed(t, old, old.replace('aStep10()', 'x()').replace('aStep30()', 'y()'));
   session.saveComment(blocks(session)[0]!.id, 'why?');
   const message = session.preview();
-  assert.match(message, /## 1\. `a\.ts` · a\(\) · lines 1-40/);
+  assert.match(message, /## 1\. `a\.ts` · a\(\) · lines 12-32/);
   assert.match(message, /\n-  aStep10\(\);\n\+  x\(\);\n/);
   assert.match(message, /\n-  aStep30\(\);\n\+  y\(\);\n/);
   assert.match(message, /@@ \d+ lines left out, see the file @@/);
@@ -224,17 +226,17 @@ test('blocks of one long function tell which part of it they are', async (t) => 
     return (await panelState(session, new Highlighter(), 'a.ts')).file!.blocks.map(({ title, place }) => `${title} ${place}`);
   };
   assert.deepEqual(await places('bigStep0()', 'bigStep30()', 'bigStep60()', 'nextStep50()'), [
-    'big() change 1 of 3 · lines 13-23 of an 80-line function',
-    'big() change 2 of 3 · lines 47-53 of an 80-line function',
-    'big() change 3 of 3 · lines 77-83 of an 80-line function',
-    'next() lines 148-154 of a 90-line function',
+    'big() change 1 of 3 · line 20 of an 80-line function',
+    'big() change 2 of 3 · line 50 of an 80-line function',
+    'big() change 3 of 3 · line 80 of an 80-line function',
+    'next() line 151 of a 90-line function',
   ]);
   // A block about two functions counts for both, but does not say which one it is a part of.
   assert.deepEqual(await places('bigStep30()', 'bigStep77()', 'nextStep0()'), [
-    'big() change 1 of 2 · lines 47-53 of an 80-line function', 'big(), next() lines 94-104',
+    'big() change 1 of 2 · line 50 of an 80-line function', 'big(), next() lines 97-101',
   ]);
   // Whole functions, and what is new or deleted as a whole, are not parts.
-  assert.deepEqual(await places('step3("one")'), ['one() lines 1-11']);
+  assert.deepEqual(await places('step3("one")'), ['one() line 5']);
   const { session } = await changed(t, fn('one'), old);
   assert.ok(blocks(session).every(({ part }) => part === undefined));
 });
@@ -260,4 +262,34 @@ test('more lines around, by the setting, stay in the function too', async (t) =>
   assert.deepEqual(await shown('bigStep5()', 4), ['  bigStep1();', '  bigStep9();']);
   assert.deepEqual(await shown('bigStep0()', 0), ['  bigStep0();', '  x();']);
   assert.deepEqual(await shown('bigStep0()', 1), ['// Docs 0.', '  bigStep1();']);
+});
+
+const seen = async (t: TestContext, old: string, now: string, name = 'a.txt') => {
+  const { session } = await changed(t, old, now, name);
+  const [only] = blocks(session);
+  session.saveComment(only!.id, 'why?');
+  const { start, count } = changedPart(placeBlocks(blocks(session), now.split('\n'))[0]!);
+  const place = placeOf(only!);
+  const heading = session.preview().split('\n').find((line) => line.startsWith('## 1.'))!;
+  assert.ok(heading.endsWith(`· ${place}`), `${heading} | ${place}`);
+  return [place, start + 1, count];
+};
+const rows = (count: number) => Array.from({ length: count }, (_, index) => `row ${index + 1}\n`).join('');
+
+test('the place of a block is that of its changes, in the list, the message and the editor', async (t) => {
+  const old = rows(40);
+  assert.deepEqual(await seen(t, old, old.replace('row 4\n', 'x\n')), ['line 4', 4, 1]);
+  assert.deepEqual(await seen(t, old, old.replace('row 1\n', 'x\n')), ['line 1', 1, 1]);
+  assert.deepEqual(await seen(t, old, old.replace('row 20\n', 'x\n').replace('row 23\n', 'y\n')), ['lines 20-23', 20, 4]);
+  // In a function that is read as a whole too.
+  assert.deepEqual(await seen(t, fn('one'), fn('one').replace('step3("one")', 'x()'), 'a.ts'), ['line 5', 5, 1]);
+});
+
+test('deleted code is after the line before it', async (t) => {
+  const old = rows(40);
+  assert.deepEqual(await seen(t, old, old.replace('row 4\nrow 5\n', '')), ['after line 3', 4, 0]);
+  // With no line before it, only the old version can tell.
+  assert.deepEqual(await seen(t, old, old.replace('row 1\nrow 2\n', '')), ['lines 1-2 of the old version', 1, 0]);
+  // In the editor, the last line of the block stands for what was after it.
+  assert.deepEqual(await seen(t, old, old.replace('row 40\n', '')), ['after line 39', 39, 0]);
 });

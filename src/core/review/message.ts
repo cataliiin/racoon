@@ -1,6 +1,6 @@
 import { cellSource, isCell } from '../formats/notebook.ts';
 import { compareLines } from '../edits/proposal.ts';
-import type { Anchor, Block, DiffLine, FileChange, Snapshot, Thread } from '../types.ts';
+import { type Anchor, type Block, contextOf, type DiffLine, type FileChange, type Snapshot, type Thread } from '../types.ts';
 import { NOT_IN_REVIEW, type Whereabouts } from './whereabouts.ts';
 
 export interface OutgoingComment {
@@ -35,6 +35,19 @@ export function lineRange(start: number, count: number): string {
   if (start < 0) return '';
   if (count <= 0) return `after line ${start}`;
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;
+}
+
+/** Where a block is in the file, from its first changed line to the last: the lines around them do not count. */
+export function changedLines(place: Block | Anchor): string {
+  const [above, below] = 'lines' in place ? contextOf(place) : place.context ?? [0, 0];
+  const range = (start: number, count: number): [start: number, count: number] => {
+    const left = Math.max(0, count - above - below);
+    // With nothing of its own left, it comes after the line before.
+    return [start + above - (left === 0 && count > 0 ? 1 : 0), left];
+  };
+  const [start, count] = range(place.newStart, place.newCount);
+  // Deleted from the very start, maybe with the whole file: there is no line before.
+  return start === 0 && count === 0 ? `${lineRange(...range(place.oldStart, place.oldCount))} of the old version` : lineRange(start, count);
 }
 
 /** `change`: what the user is reviewing, old code and new. */
@@ -170,7 +183,7 @@ function entry({ thread, block, own, anchor: exact, where, earlier = [] }: Outgo
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 
-  const parts = [heading([anchor.label, lineRange(anchor.newStart, anchor.newCount)].filter(Boolean).join(' · ')), ...comment];
+  const parts = [heading([anchor.label, changedLines(anchor)].filter(Boolean).join(' · ')), ...comment];
   const code = (role: CodeRole, title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, role, diff });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
   else if (!block) parts.push({ kind: 'text', text: `${(where ?? NOT_IN_REVIEW).told} Below is what I commented on.` });
@@ -244,7 +257,7 @@ function verifiedList(
     }
     if (done.length === file.blocks.length) return [{ path: file.path, detail: ' (all changes)' }];
     const names = done.map(
-      (block) => block.label ?? block.note ?? lineRange(block.newStart, block.newCount),
+      (block) => block.label ?? block.note ?? changedLines(block),
     );
     return [{ path: file.path, detail: `: ${[...new Set(names)].join(', ')}` }];
   });

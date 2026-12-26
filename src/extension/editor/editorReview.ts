@@ -2,7 +2,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { pathKey } from '../../core/util/pathKey.ts';
-import { firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
+import { changedPart, firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
 import type { ReviewSession } from '../../session/session.ts';
@@ -55,7 +55,7 @@ export class EditorReview {
   readonly #lensesChanged = new vscode.EventEmitter<void>();
   readonly #blockStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
   readonly #addedStyle: vscode.TextEditorDecorationType;
-  readonly #removedStyle: vscode.TextEditorDecorationType;
+  readonly #removedStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
   readonly #disposables: vscode.Disposable[];
   readonly #reading: (block: Block | null, file: FileChange) => void;
   /** Together they are the bar under the editor: previous, position, next, send. */
@@ -102,7 +102,13 @@ export class EditorReview {
       isWholeLine: true,
       backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'),
     });
-    this.#removedStyle = vscode.window.createTextEditorDecorationType({});
+    // The line with this mark did not change, so only the ruler shows the color of the block.
+    const removed = (status: BlockStatus) => vscode.window.createTextEditorDecorationType({
+      overviewRulerColor: new vscode.ThemeColor(STATUS[status].color), overviewRulerLane: vscode.OverviewRulerLane.Center,
+    });
+    this.#removedStyles = {
+      needs_review: removed('needs_review'), draft: removed('draft'), sent: removed('sent'), ok: removed('ok'),
+    };
     const item = (id: string, name: string, priority: number, command: string, text = '') => {
       const created = vscode.window.createStatusBarItem(`racoon.${id}`, vscode.StatusBarAlignment.Left, priority);
       Object.assign(created, {
@@ -146,7 +152,7 @@ export class EditorReview {
       this.#lensesChanged,
       ...Object.values(this.#blockStyles),
       this.#addedStyle,
-      this.#removedStyle,
+      ...Object.values(this.#removedStyles),
       vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
         onDidChangeCodeLenses: this.#lensesChanged.event,
         provideCodeLenses: (document) => this.#lenses(document),
@@ -253,23 +259,32 @@ export class EditorReview {
     return placed;
   }
 
-  /** Where a block is in an open document. */
+  /** Where the changes of a block are in an open document. The lines around them are not counted. */
   rangeOf(block: Block): vscode.Range | null {
     const target = this.uriOf(block.path).toString();
     const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === target);
     if (!document) return this.savedRangeOf(block);
     const found = this.placed(document).find((item) => item.block.id === block.id);
-    return found ? this.#range(found) : null;
+    return found ? this.#changedRange(document, found) : null;
   }
 
-  /** Where a block is in the file on disk. */
+  /** Where the changes of a block are in the file on disk. */
   savedRangeOf(block: Block): vscode.Range {
-    const first = Math.max(firstRow(block), 0);
-    return new vscode.Range(first, 0, first + Math.max(block.newCount - 1, 0), 0);
+    const { start, count } = changedPart({ block, start: Math.max(firstRow(block), 0), count: block.newCount });
+    return new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0);
   }
 
-  #range({ start, count }: PlacedBlock): vscode.Range {
-    return new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0);
+  #changedRange(document: vscode.TextDocument, item: PlacedBlock): vscode.Range {
+    const { start, count } = changedPart(item);
+    // After a deletion at the end of the file there may be no line.
+    const first = Math.min(start, document.lineCount - 1);
+    return new vscode.Range(first, 0, first + Math.max(count - 1, 0), 0);
+  }
+
+  /** All the lines of the blocks that can be commented on, those around the changes too. */
+  commentable(document: vscode.TextDocument, isOpen: (block: Block) => boolean): vscode.Range[] {
+    return this.placed(document).filter(({ block }) => isOpen(block))
+      .map(({ start, count }) => new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0));
   }
 
   #blocksAt(document: vscode.TextDocument, line: number): PlacedBlock[] {
@@ -318,10 +333,8 @@ export class EditorReview {
     this.mark(uri);
     const range = this.rangeOf(block);
     if (!range) return editor;
-    const change = Math.max(block.lines.filter((line) => line.kind !== 'removed').findIndex((line) => line.kind === 'added'), 0);
-    const line = Math.min(range.start.line + change, range.end.line);
     this.reach(block);
-    editor.selection = new vscode.Selection(line, 0, line, 0);
+    editor.selection = new vscode.Selection(range.start, range.start);
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     return editor;
   }
@@ -491,18 +504,24 @@ export class EditorReview {
     const session = this.#session();
     const blocks: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const added: vscode.Range[] = [];
-    const removed: vscode.DecorationOptions[] = [];
+    const removed: Record<BlockStatus, vscode.DecorationOptions[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     for (const item of this.isMarked(editor.document.uri) ? this.placed(editor.document) : []) {
       const { block, start, count } = item;
       if (this.isWriting(block)) continue;
       const status = session!.status(block);
-      blocks[status].push(this.#range(item));
-      if (status === 'ok') continue;
       const current = block.lines.filter((line) => line.kind !== 'removed');
       for (let index = 0, first = 0; index < current.length; index++) {
         if (current[index]!.kind !== 'added') first = index + 1;
-        else if (current[index + 1]?.kind !== 'added') added.push(new vscode.Range(start + first, 0, start + index, 0));
+        else if (current[index + 1]?.kind !== 'added') {
+          const range = new vscode.Range(start + first, 0, start + index, 0);
+          blocks[status].push(range);
+          if (status !== 'ok') added.push(range);
+        }
       }
+      // A deletion has no lines to color, so its mark also tells the status, and stays when it is Ok.
+      const isDeletion = block.change === 'removed';
+      if (status === 'ok' && !isDeletion) continue;
+      const state = isDeletion && status !== 'needs_review' ? ` · ${STATUS[status].text}` : '';
       for (const run of removedRuns(block)) {
         const line = Math.min(start + Math.min(run.offset, Math.max(count - 1, 0)), editor.document.lineCount - 1);
         const hover = new vscode.MarkdownString('Old code');
@@ -511,12 +530,12 @@ export class EditorReview {
         const text = run.lines.length === 1 && only !== '' && only.length <= 100
           ? `− ${only}`
           : `− ${run.lines.length} old ${run.lines.length === 1 ? 'line' : 'lines'}`;
-        removed.push({
+        removed[status].push({
           range: editor.document.lineAt(line).range,
           hoverMessage: hover,
           renderOptions: {
             after: {
-              contentText: text,
+              contentText: `${text}${state}`,
               margin: '0 0 0 3em',
               color: new vscode.ThemeColor('gitDecoration.deletedResourceForeground'),
             },
@@ -524,11 +543,11 @@ export class EditorReview {
         });
       }
     }
-    for (const [status, ranges] of Object.entries(blocks)) {
-      editor.setDecorations(this.#blockStyles[status as BlockStatus], ranges);
+    for (const status of Object.keys(STATUS) as BlockStatus[]) {
+      editor.setDecorations(this.#blockStyles[status], blocks[status]);
+      editor.setDecorations(this.#removedStyles[status], removed[status]);
     }
     editor.setDecorations(this.#addedStyle, added);
-    editor.setDecorations(this.#removedStyle, removed);
   }
 
   /** A new or rewritten file is Ok as a whole, at its start and again at its end; each section can be commented on. */
@@ -602,19 +621,22 @@ export class EditorReview {
       new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block or section', command: 'racoon.nextBlock', arguments: [id] }),
     ];
     if (isOnePiece(file)) return [...lenses, ...this.#pieceLenses(document, file, lens, arrows)];
-    const starts = new Set(this.placed(document).map((item) => item.start));
+    // Next to the change, not to the lines around it.
+    const starts = new Set(this.placed(document).map((item) => this.#changedRange(document, item).start.line));
     for (const item of this.placed(document)) {
       const { block } = item;
       if (this.isWriting(block)) continue;
       const status = session.status(block);
-      const start = new vscode.Range(item.start, 0, item.start, 0);
+      const { start: top } = this.#changedRange(document, item);
+      const start = new vscode.Range(top, top);
       const own = session.ownOf(block);
       const state = [
         this.#position(file, block), own && 'Edited by you', status !== 'needs_review' ? STATUS[status].text : sentence(newsText(session.newsOf(block))),
       ].filter(Boolean).join(' · ');
       lenses.push(...arrows(start, block.id), lens(start, state));
-      const end = item.start + item.count;
-      if (item.count > LONG && end < document.lineCount && !starts.has(end)) {
+      const { count } = changedPart(item);
+      const end = top.line + count;
+      if (count > LONG && end < document.lineCount && !starts.has(end)) {
         // The top is out of sight by the time a long block has been read.
         const below = new vscode.Range(end, 0, end, 0);
         lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'Ok', 'racoon.block.ok', block.id)]));

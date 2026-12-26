@@ -5,7 +5,7 @@ import { highlightLines } from '../../core/formats/highlight.ts';
 import { documentChange, isMarkdown, readMarkdown } from '../../core/formats/markdown.ts';
 import { mediaType } from '../../core/formats/media.ts';
 import { type CellChange, cellChange, isNotebook } from '../../core/formats/notebook.ts';
-import { lineRange } from '../../core/review/message.ts';
+import { changedLines } from '../../core/review/message.ts';
 import { linesSince } from '../../core/review/since.ts';
 import { type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
@@ -45,7 +45,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     earlier: thread.earlier ?? [],
     oldCode: withoutCarriageReturns(readableCode(origin)),
     // Lines of an earlier version would only mislead.
-    place: where ? (origin.label ?? '') : [origin.label, lineRange(origin.newStart, origin.newCount)].filter(Boolean).join(' · '),
+    place: where ? (origin.label ?? '') : [origin.label, changedLines(origin)].filter(Boolean).join(' · '),
     where: where && { text: where.shown, canOpen: where.present },
   };
 }

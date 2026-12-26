@@ -12,6 +12,8 @@
 - Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks and sections that start or end somewhere else now have to be marked Ok again, once.
 - A block names every function it changes, not only the first of those next to each other.
 - The lines around a change stop at the start and end of its function, class or type, so a block no longer shows the end of the function above under the name of another. The comment right above a function comes along whole.
+- The line numbers of a block are those of its changes, without the unchanged lines around them: `line 4`, not `lines 1-7`. The message for the agent has the same numbers, and deleted code says which line it comes after.
+- In the editor, only the changed lines are highlighted, and the actions are right above the first one.
 - Blocks that are only parts of a long function say so: which change it is out of how many, and how long the function is.
 - **Review From…** is easier to read: each commit shows only its own details, the title says what the highlighted row would review, and what you review now is always checked, even when it starts at an old commit or on another branch.
 

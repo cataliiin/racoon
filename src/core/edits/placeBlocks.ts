@@ -1,4 +1,4 @@
-import { type Block, currentCode } from '../types.ts';
+import { type Block, contextOf, currentCode } from '../types.ts';
 
 export interface PlacedBlock {
   readonly block: Block;
@@ -14,6 +14,15 @@ const plain = (line: string) => line.replace(/^\ufeff/, '').replace(/\r$/, '');
 export function areInPlace(blocks: readonly Block[], lines: readonly string[]): boolean {
   return blocks.every((block) => block.kind !== 'code' ||
     currentCode(block).every((line, index) => plain(lines[block.newStart - 1 + index] ?? '') === plain(line)));
+}
+
+/**
+ * The part of a block from its first changed line to the last. A deletion has none: it starts at the
+ * line that follows it, or at the last one of the block, so that the block can be found there.
+ */
+export function changedPart({ block, start, count }: PlacedBlock): Omit<PlacedBlock, 'block'> {
+  const [above, below] = contextOf(block);
+  return { start: start + Math.min(above, Math.max(count - 1, 0)), count: count - above - below };
 }
 
 const MAX_CANDIDATES = 8;

@@ -36,6 +36,8 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 
 **The parts of a long function** say so next to its name, for example **change 1 of 3** and **lines 91-99 of a 156-line function**. Each part is marked Ok on its own.
 
+**The line numbers are those of the change**, from its first line to its last, without the unchanged lines around it. Deleted code is, for example, **after line 3**.
+
 **The lines around stop where the title does.** A block named after a function, class or type never starts or ends with the code next to it. If the start of the function is in sight, so is the comment right above it. What was deleted as a whole has no lines around at all. Code that is in no function keeps its three lines, and so do the languages not listed above.
 
 A function that grows over 64 lines, or gets back under them, changes its block and has to be read again. In Python and Ruby, so do the functions of a file saved with a syntax error.
@@ -113,6 +115,8 @@ While a file still has something to review, its Ok blocks are folded; click one 
 ## The editor
 
 ![A block highlighted in the editor, with its actions above](images/editor.png)
+
+Only the changed lines are highlighted, and the actions are right above the first one. The rest of the block still counts: with the cursor anywhere in it, the shortcuts are about that block. Deleted code leaves a mark at the end of a line; point at it to read the old lines.
 
 The arrows above a block and the status bar move between blocks, and clicking the position in the status bar lists them all. Comparing with the old version and commenting on the whole file are at the top right.
 
