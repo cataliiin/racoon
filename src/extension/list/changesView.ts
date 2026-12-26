@@ -2,9 +2,10 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../../core/util/fileTree.ts';
 import { plural } from '../../core/util/plural.ts';
-import { isOnePiece } from '../../core/diff/onePiece.ts';
+import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
-import type { RevertedBlock, ReviewSession } from '../../session/session.ts';
+import type { RevertedBlock } from '../../session/reverts.ts';
+import type { ReviewSession } from '../../session/session.ts';
 import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
 import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
 

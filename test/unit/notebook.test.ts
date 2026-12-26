@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildFile } from '../../src/core/diff/blocks.ts';
+import { buildFile } from '../../src/core/blocks/buildFile.ts';
 import { cellChange, notebookLanguage } from '../../src/core/formats/notebook.ts';
 import { parseDiff, type RawFile } from '../../src/core/diff/parseDiff.ts';
 import type { Block } from '../../src/core/types.ts';

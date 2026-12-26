@@ -1,6 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { isOnePiece } from '../../core/diff/onePiece.ts';
+import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { pathKey } from '../../core/util/pathKey.ts';
 import { plural } from '../../core/util/plural.ts';
 import { changedPart, firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';

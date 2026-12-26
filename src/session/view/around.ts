@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileParts } from '../../core/diff/splitFile.ts';
+import { fileParts } from '../../core/code/splitFile.ts';
 import { highlightLines } from '../../core/formats/highlight.ts';
 import { type Block, currentCode } from '../../core/types.ts';
 import type { ReviewSession } from '../session.ts';

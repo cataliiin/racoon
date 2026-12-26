@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { functionPieces, type Piece } from '../../src/core/diff/functionBlocks.ts';
+import { functionPieces, type Piece } from '../../src/core/blocks/functionBlocks.ts';
 import { partLines, type RawFile } from '../../src/core/diff/parseDiff.ts';
 import type { Block } from '../../src/core/types.ts';
 import type { ReviewSession } from '../../src/session/session.ts';

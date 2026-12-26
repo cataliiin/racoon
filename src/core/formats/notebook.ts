@@ -1,5 +1,5 @@
 import { alignAll } from '../diff/align.ts';
-import { similarity } from '../review/tracking.ts';
+import { similarity } from '../diff/similarity.ts';
 import type { Anchor, Block, DiffLine } from '../types.ts';
 
 type Json = Readonly<Record<string, unknown>>;

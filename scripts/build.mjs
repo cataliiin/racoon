@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { LANGUAGES } from '../src/core/diff/syntax.ts';
+import { LANGUAGES } from '../src/core/code/syntax.ts';
 
 const common = {
   bundle: true,

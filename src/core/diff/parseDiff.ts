@@ -1,5 +1,5 @@
-import { alignAll } from './align.ts';
 import type { LineKind } from '../types.ts';
+import { alignAll } from './align.ts';
 
 /**
  * Git output is parsed as latin1, one character per byte. Decoding it as UTF-8

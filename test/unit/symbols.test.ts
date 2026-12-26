@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enclosingLabel, splitByText } from '../../src/core/diff/symbols.ts';
+import { enclosingLabel, splitByText } from '../../src/core/code/symbols.ts';
 
 function label(path: string, code: string): string | null {
   const lines = code.split('\n');

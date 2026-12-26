@@ -50,7 +50,9 @@ Before committing, run `npm run typecheck`, `npm test` and `npm run test:e2e`.
 ```
 src/
   core/         no vscode, no disk access
-    diff/       from Git's text to blocks and lines
+    diff/       from Git's text to lines, and lines compared with lines
+    code/       which functions and classes a file has, and what they are called
+    blocks/     changed lines made into blocks; uses the two above, never the other way around
     review/     Ok, following comments, what is new, the message
     edits/      proposed code, writing it, putting old code back
     formats/    Markdown, CSV, notebooks, images, fonts, archives, syntax colors
@@ -60,7 +62,8 @@ src/
     rules/      categories and ignore rules
     view/       what the lists and pages show, made from a session
   parsers/      loads the parsers that recognize functions
-  extension/    commands and startup; the only layer that imports vscode
+  extension/    startup and the list of commands; the only layer that imports vscode
+    actions/    what the commands and buttons do
     list/       the sidebar and its pickers
     editor/     blocks, comments and proposed code in editors
     pages/      hosts for the pages
@@ -81,26 +84,34 @@ test/
 
 | To change | Start with |
 | --- | --- |
-| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/splitFile.ts` |
-| When a block is a whole function | `src/core/diff/functionBlocks.ts` |
-| Which function a change belongs to | `src/core/diff/pairFunctions.ts` |
-| How functions are recognized | `src/core/diff/syntax.ts`, and `src/core/diff/symbols.ts` where there is no parser |
+| How changes become blocks | `src/core/blocks/buildFile.ts`, `src/core/code/splitFile.ts` |
+| How changes are grouped | `src/core/blocks/functionBlocks.ts` |
+| When a block is a whole function | `src/core/blocks/wholeFunctions.ts` |
+| Which function a change belongs to | `src/core/blocks/pairFunctions.ts` |
+| How functions are recognized | `src/core/code/syntax.ts`, and `src/core/code/symbols.ts` where there is no parser |
 | When Ok still holds | `src/core/review/approvals.ts` |
 | How a comment finds its block again | `src/core/review/tracking.ts` |
 | How a comment follows its lines | `src/core/review/lines.ts` |
 | What became of code that left the review | `src/core/review/whereabouts.ts` |
 | The text the agent gets | `src/core/review/message.ts` |
-| What a user action does | `src/session/session.ts` |
+| What a decision or a comment changes | `src/session/session.ts` |
+| Putting old code back | `src/session/reverts.ts`, `src/core/edits/revert.ts` |
 | What the lists and pages show | `src/session/view/panelState.ts`, `src/session/view/words.ts` |
-| Commands and notifications | `src/extension/extension.ts` |
+| Which commands there are | `src/extension/commands.ts` |
+| What a command does, and what it tells the user | `src/extension/actions/` |
+| Startup, and what is refreshed after a change | `src/extension/extension.ts` |
 | When the project is read again | `src/extension/watch.ts` |
 | Highlights and actions in editors | `src/extension/editor/editorReview.ts`, `src/extension/editor/codeEdits.ts` |
-| The panel | `src/webview/panel/main.ts`, `src/webview/panel/codeEditor.ts` |
+| The panel: what it shows | `src/webview/panel/frame.ts`, `src/webview/panel/blockCard.ts`, `src/webview/panel/pieceCard.ts` |
+| The panel: comments and code being written | `src/webview/panel/writing.ts`, `src/webview/panel/comments.ts`, `src/webview/panel/codeEditor.ts` |
+| The panel: shortcuts and moving between blocks | `src/webview/panel/press.ts`, `src/webview/panel/reading.ts` |
 | Review and Send | `src/webview/recap.ts`, `src/session/view/recapState.ts` |
 | Categories and their default rules | `src/session/rules/categories.ts`, `src/session/rules/defaultCategories.ts` |
 | The raccoon: when it moves and what it says | `src/session/view/raccoonState.ts`, `src/extension/pages/raccoonView.ts` |
 | How the raccoon looks | `src/webview/raccoon.ts`, `src/webview/raccoonDrawing.ts` |
 | The page where categories are edited | `src/webview/categories.ts`, `src/extension/pages/categoriesPage.ts` |
+
+The actions get what they work with from `App` (`src/extension/app.ts`), which `extension.ts` fills in at startup. The panel keeps its state in `page` (`src/webview/panel/page.ts`), and `main.ts` puts its parts together. What a part needs from one that comes after it goes through `App` or `whole`, so no file imports another in a circle.
 
 ## How it works
 
@@ -112,11 +123,19 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 ### Blocks
 
-A block is a whole short function, or a few changed lines with up to three context lines on each side. Outside short functions, changes with up to four unchanged lines between them are together (`TOGETHER` in `src/core/diff/functionBlocks.ts`), unless they are in different functions; from five on, they are separate. Git joins them up to six, so `splitHunk` takes its hunks apart. With five lines between two blocks, the one below has three and the one above two, so an Ok on the one above falls when the other comes or goes. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
+A block is a whole short function, or a few changed lines with up to three context lines on each side. Outside short functions, changes with up to four unchanged lines between them are together (`TOGETHER` in `src/core/diff/hunks.ts`), unless they are in different functions; from five on, they are separate. Git joins them up to six, so `splitHunk` takes its hunks apart. With five lines between two blocks, the one below has three and the one above two, so an Ok on the one above falls when the other comes or goes. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
-**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 64 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped by the rule above. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
+A file with an old version and a parser goes through these steps in `functionPieces` (`src/core/blocks/functionBlocks.ts`):
+
+1. `readFileDiff` lays the changes over the whole file, and `pairFunctions` gives each line to its own function.
+2. `wholeFunctions` finds the short functions with a change in them.
+3. `giveFillerAway` adds the blank lines and braces next to them.
+4. `joinNear` groups the changes that are left.
+5. `withLinesAround` adds context lines to those groups, and `partOf` counts the changes of each long function.
+
+**Whole functions** (`src/core/blocks/wholeFunctions.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 64 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped by the rule above. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
 
 - no piece holds only a part of an old function;
 - each part closes the brackets it opens;
@@ -124,7 +143,7 @@ Changes without lines, such as renames, get a block too, and so do files that ca
 
 If not, it stays the hunk it was. A file without a parser has only hunks, taken apart by the same rule.
 
-**One block is about one function** (`src/core/diff/pairFunctions.ts`). Git compares lines, so it shows the changes of several functions as one, or keeps a brace that ended one function as the end of another. Before the changes are cut, the functions of both versions are paired:
+**One block is about one function** (`src/core/blocks/pairFunctions.ts`). Git compares lines, so it shows the changes of several functions as one, or keeps a brace that ended one function as the end of another. Before the changes are cut, the functions of both versions are paired:
 
 - by class and name, and the code between functions by the lines that stayed; where old and new ones are left between two pairs, nobody knows which became which, so they stay together;
 - each line goes to its own function, which puts a changed first line next to its old version;
@@ -132,19 +151,19 @@ If not, it stays the hunk it was. A file without a parser has only hunks, taken 
 
 The blocks may then differ from what `git diff` prints, but put back or in, they still turn one version into the other. A test checks this on random changes.
 
-**Context lines stop where the title does.** `frameOf` in `src/core/diff/splitFile.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
+**Context lines stop where the title does.** `frameOf` in `src/core/code/names.ts` finds the rows of the declarations that give a hunk its name, and `withLinesAround` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
 
 **The place of a block is that of its changes.** `newStart` and `newCount` cover the whole block, context included, because that is how it is found and put back. What the user and the agent read goes through `changedLines` in `src/core/review/message.ts`, and what the editor draws goes through `changedPart` in `src/core/edits/placeBlocks.ts`. Both leave out the lines around.
 
-**New files** are split at function level (`src/core/diff/splitFile.ts`), Markdown at its headings, and every line belongs to exactly one block.
+**New files** are split at function level (`src/core/code/splitFile.ts`), Markdown at its headings, and every line belongs to exactly one block.
 
-**Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/diff/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/diff/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. Names are only a display aid: a wrong one never affects what counts as reviewed.
+To the user such a file is one piece (`src/core/blocks/onePiece.ts`): one row, one card, one Ok. The blocks inside carry their own comments and come back one by one when they change.
 
-To add a language, add its parser and query to `LANGUAGES` in `src/core/diff/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/splitFile.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
+**Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/code/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/code/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. Names are only a display aid: a wrong one never affects what counts as reviewed.
 
-To the user such a file is one piece (`src/core/diff/onePiece.ts`): one row, one card, one Ok. The blocks inside carry their own comments and come back one by one when they change.
+To add a language, add its parser and query to `LANGUAGES` in `src/core/code/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/splitFile.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
 
-**Rewritten files** are treated the same (`isRewritten` in `src/core/diff/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
+**Rewritten files** are treated the same (`isRewritten` in `src/core/blocks/rewrittenBlocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
 
 ### Ok
 

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import TreeSitter from '@vscode/tree-sitter-wasm';
-import { languageOf, LANGUAGES, outlineFrom, setParser } from '../core/diff/syntax.ts';
+import { languageOf, LANGUAGES, outlineFrom, setParser } from '../core/code/syntax.ts';
 
 let folder: string | null = null;
 let engine: Promise<void> | null = null;

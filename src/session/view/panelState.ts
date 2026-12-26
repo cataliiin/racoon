@@ -1,5 +1,5 @@
 import { CONTEXT_LINES, contextAround } from '../../core/diff/contextLines.ts';
-import { isOnePiece } from '../../core/diff/onePiece.ts';
+import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { isTable, tableChange } from '../../core/formats/csv.ts';
 import { highlightLines } from '../../core/formats/highlight.ts';
 import { documentChange, isMarkdown, readMarkdown } from '../../core/formats/markdown.ts';
@@ -7,7 +7,8 @@ import { mediaType } from '../../core/formats/media.ts';
 import { type CellChange, cellChange, isNotebook } from '../../core/formats/notebook.ts';
 import { linesSince } from '../../core/review/since.ts';
 import { type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
-import type { RevertedBlock, ReviewSession } from '../session.ts';
+import type { RevertedBlock } from '../reverts.ts';
+import type { ReviewSession } from '../session.ts';
 import { fileNextTo, filterView, listedPaths } from './files.ts';
 import type { Highlighter } from './highlighter.ts';
 import { linesOf, proposalLines, readableCode, shorten, withoutCarriageReturns } from './lines.ts';

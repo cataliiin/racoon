@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { before, test } from 'node:test';
-import { hunkNamer, splitFile } from '../../src/core/diff/splitFile.ts';
-import { LANGUAGES, outlineOf } from '../../src/core/diff/syntax.ts';
+import { hunkNamer } from '../../src/core/code/names.ts';
+import { splitFile } from '../../src/core/code/splitFile.ts';
+import { LANGUAGES, outlineOf } from '../../src/core/code/syntax.ts';
 import type { DiffLine } from '../../src/core/types.ts';
 import { loadParsers, useParsers } from '../../src/parsers/parsers.ts';
 

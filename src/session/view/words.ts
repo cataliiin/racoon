@@ -1,4 +1,4 @@
-import { isOnePiece } from '../../core/diff/onePiece.ts';
+import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { type MediaKind, mediaType } from '../../core/formats/media.ts';
 import { changedLines, chosenLines } from '../../core/review/message.ts';
 import { type Anchor, type Block, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
