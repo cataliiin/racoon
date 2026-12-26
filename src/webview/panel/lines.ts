@@ -33,8 +33,8 @@ export class LineChooser {
   readonly #blocks: () => readonly BlockView[];
   readonly #open: (block: BlockView, lines: LineRange) => void;
   readonly #activate: (blockId: string) => void;
-  /** Lines are what a comment is mostly about here, so a click on the code chooses one too. */
-  readonly #isPrimary: () => boolean;
+  /** The blocks are read as one file: the arrows go on from one to the next, and with the mouse only the + chooses a line, for a click is mostly about the block. */
+  readonly #isOneFile: () => boolean;
   readonly #plus: HTMLButtonElement;
   #chosen: Chosen | null = null;
   #dragging: 'plus' | 'number' | null = null;
@@ -44,20 +44,19 @@ export class LineChooser {
     blocks: () => readonly BlockView[];
     open: (block: BlockView, lines: LineRange) => void;
     activate: (blockId: string) => void;
-    isPrimary: () => boolean;
+    isOneFile: () => boolean;
   }) {
     this.#app = app;
     this.#blocks = options.blocks;
     this.#open = options.open;
     this.#activate = options.activate;
-    this.#isPrimary = options.isPrimary;
+    this.#isOneFile = options.isOneFile;
     // A click from the keyboard; the mouse may still go on to other lines.
     this.#plus = button('+', () => this.#comment(this.#placeAt(this.#plus)), { key: 'plus', class: 'add' });
     this.#plus.tabIndex = -1;
     app.addEventListener('mouseover', (event) => this.#over(event));
     app.addEventListener('mouseleave', () => this.#dragging === null && this.#showPlus(null));
     app.addEventListener('mousedown', (event) => this.#down(event));
-    app.addEventListener('click', (event) => this.#click(event));
     app.addEventListener('keydown', (event) => this.#key(event));
     window.addEventListener('mouseup', () => this.#up());
   }
@@ -201,7 +200,7 @@ export class LineChooser {
       return;
     }
     const onPlus = target.closest('.add') !== null;
-    if (!onPlus && !target.closest('.number')) return;
+    if (!onPlus && (this.#isOneFile() || !target.closest('.number'))) return;
     event.preventDefault();
     this.#dragging = onPlus ? 'plus' : 'number';
     if (!onPlus || !this.#isChosen(place)) this.#choose(place);
@@ -213,13 +212,6 @@ export class LineChooser {
     const chosen = from === 'plus' ? this.#ofChosen() : null;
     if (!chosen) return;
     this.#open(chosen.block, chosen.lines);
-  }
-
-  #click({ target, shiftKey, detail }: MouseEvent): void {
-    // With the mouse, everything about numbers and the + is done by now.
-    if (detail === 0 || shiftKey || !this.#isPrimary() || !(target instanceof Element) || target.closest('.number, button')) return;
-    const place = this.#placeAt(target);
-    if (place && document.getSelection()?.isCollapsed !== false) this.#choose(place);
   }
 
   #key(event: KeyboardEvent): void {
@@ -241,7 +233,7 @@ export class LineChooser {
     }
     const block = target.closest('[data-block]');
     // One line after another, also over to the next block of a file that is read as one.
-    const rows = [...(this.#isPrimary() && !shiftKey ? this.#app : block ?? this.#app).querySelectorAll('.line')]
+    const rows = [...(this.#isOneFile() && !shiftKey ? this.#app : block ?? this.#app).querySelectorAll('.line')]
       .map((row) => this.#placeAt(row)).filter((place) => place !== null);
     const at = rows.findIndex((place) => place.block.id === this.#chosen?.blockId && place.side === this.#chosen.side && place.number === this.#chosen.to);
     const area = [document.querySelector('header')?.getBoundingClientRect().bottom ?? 0, document.querySelector('footer')?.getBoundingClientRect().top ?? window.innerHeight] as const;

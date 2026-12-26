@@ -80,7 +80,9 @@ export function bringToTop(element: HTMLElement): void {
 /** Moves the page only as much as it takes to see the element between the two bars. */
 export function bringIntoView(element: HTMLElement): void {
   const { top, bottom } = element.getBoundingClientRect();
-  const first = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8;
+  // The bar of a block stays over its code.
+  const over = element.parentElement?.closest('.file-part')?.querySelector<HTMLElement>(':scope > .part-bar')?.offsetHeight ?? 0;
+  const first = (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8 + over;
   // A bar that belongs to what is being shown stays over the page too.
   const bar = element.closest('.block')?.querySelector<HTMLElement>(':scope > .sticky');
   const under = bar && !bar.contains(element) ? bar.offsetHeight : 0;

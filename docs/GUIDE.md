@@ -57,9 +57,9 @@ A new file is read from top to bottom, so it is one row in the list and one card
 
 Inside it, each function is a block of its own. A class of more than 60 lines has a block for each method. In tests it is each `describe` or `it`, in C++ each `TEST`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single block. Racoon recognizes functions in most popular languages; where it does not, the block is only longer or has no name.
 
-Comments here are mostly about lines: click a line to choose it, then press the **+** or `Alt+C`. [More about lines](#comments-on-lines)
+Comments here are mostly about lines: point at a line and press the **+** next to its number. [More about lines](#comments-on-lines)
 
-Point at a block to see where it starts and ends: the bar on its side gets wider, and **Comment on block** and **Propose code** show up faded in its corner. They follow you when you scroll through a long block. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next block, and with no line chosen, `Alt+C` and `Alt+P` are about the block with the full bar. In the editor, the same actions are above each block. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
+Click anywhere in a block to choose it: its side gets a colored bar and its line numbers light up. `Alt+C` and `Alt+P` are about that block, and `Alt+J` and `Alt+K` go to the previous and next one. **Comment on block** and **Propose code** show up in the space above the chosen block and above the one you point at. In a long block they stay in sight while you scroll, next to its name. In the editor, the same actions are above each block. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
 
 - With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the blocks with a comment stay open until the agent has changed them.
 - When the agent changes a file that was Ok, only the blocks that changed come back. The others stay folded in a single row, and **Show** opens them.
@@ -223,7 +223,7 @@ Point at a line and press the **+** next to its number. To comment on more lines
 | --- | --- | --- |
 | Which lines | Those of a block, deleted ones too | Any line of a changed file, also between blocks |
 | From the keyboard | `Enter` in the code chooses a line, the arrows move it and `Shift` adds more. `Enter` or `Alt+C` opens the comment, `Esc` lets go | Select the lines, then `Alt+C`. Between blocks, `Alt+C` is about the line of the cursor |
-| Without the **+** | Click a line number, then `Shift`+click another one. In a new or rewritten file, click anywhere on the line | |
+| Without the **+** | Click a line number, then `Shift`+click another one. Not in new and rewritten files, where a click chooses the block | |
 
 - `Alt+C` is about the selected lines when there are any, and about the block otherwise.
 - Ok, proposed code and the status stay with the block: one draft on a line makes the whole block a draft.

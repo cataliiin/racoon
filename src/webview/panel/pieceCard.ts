@@ -4,7 +4,7 @@ import { button, h } from '../common/dom.ts';
 import { codeOf, newsRow } from './blockCard.ts';
 import { changedWarning, commentOn, composer, droppedVersion, history, placeNotes, shownDraft } from './comments.ts';
 import { cancelled, entries, folds, inOld, isFolded, page, PARTS, post, render, STATUS } from './page.ts';
-import { placeTools, setActive } from './reading.ts';
+import { setActive } from './reading.ts';
 import { draftOf, entryFor, openCode, openComment, PROPOSE } from './writing.ts';
 
 // The card of a new or rewritten file: one card, with a part for each block.
@@ -89,21 +89,24 @@ function partCode(part: BlockView, isOnly: boolean): { element: HTMLElement; not
   const view = page.state?.file?.onePiece === 'rewritten' ? page.state.view : 'new';
   const { id } = part;
   const active = id === page.activeId;
-  const actions = [part.status === 'ok' && h('span', { class: 'quiet' }, 'Ok'), ...partButtons(part)].filter((item) => item !== false);
-  const tools = !isOnly && actions.length > 0 && h('div', { class: 'part-tools' }, h('div', { class: 'row', title: part.title }, ...actions));
+  // Its room is always there: nothing covers the code, and nothing moves it.
+  const bar = !isOnly && h('div', { class: 'part-bar' },
+    h('span', { class: 'title', title: part.title }, part.title),
+    part.status !== 'needs_review' && h('span', { class: 'quiet' }, STATUS[part.status]),
+    h('span', { class: 'space' }),
+    ...partButtons(part));
   const code = codeOf(part, view);
   const rest = placeNotes(part, code);
   const element = h('section', {
     class: `file-part ${part.status}${active ? ' active' : ''}${isOnly ? ' only' : ''}`,
     attributes: { 'data-block': id, 'aria-label': `${part.title}, ${STATUS[part.status]}` },
   },
-  tools,
+  bar,
   newsRow(part),
   part.note && h('p', { class: 'note' }, part.note),
   code);
   element.addEventListener('focusin', () => setActive(id));
   element.addEventListener('mousedown', () => setActive(id));
-  element.addEventListener('mouseenter', placeTools);
   return { element, notes: partNotes(part, rest) };
 }
 

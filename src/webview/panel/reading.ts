@@ -4,21 +4,28 @@ import { announce, app, folds, isFolded, page, PARTS, partsOf, post, render, who
 
 // Which block is being read, and how to get to another one.
 
-/** The actions of the active block and of the one under the mouse stay in sight while a long one is read. */
-export function placeTools(): void {
+/**
+ * The bar of a long block stays in sight while the block is read. The box around, which scrolls
+ * sideways, keeps `position: sticky` from doing it.
+ */
+export function placeBars(): void {
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-  for (const tools of app.querySelectorAll<HTMLElement>('.file-part:is(.active, :hover) > .part-tools')) {
-    const row = tools.firstElementChild as HTMLElement;
-    const { top: start, height } = tools.parentElement!.getBoundingClientRect();
-    row.style.transform = `translateY(${Math.max(0, Math.min(top - start, height - row.offsetHeight - 6))}px)`;
+  // All are measured first: a change in between would make the page be laid out again for each.
+  const bars = [...app.querySelectorAll<HTMLElement>('.part-bar')].map((bar) => {
+    const { top: start, height } = bar.parentElement!.getBoundingClientRect();
+    return { bar, by: Math.max(0, Math.min(top - start, height - bar.offsetHeight)) };
+  });
+  for (const { bar, by } of bars) {
+    bar.style.transform = by > 0 ? `translateY(${by}px)` : '';
+    bar.classList.toggle('stuck', by > 0);
   }
 }
 
-window.addEventListener('scroll', placeTools, { passive: true });
+window.addEventListener('scroll', placeBars, { passive: true });
 
 window.addEventListener('scroll', () => leaveUnseen(), { passive: true });
 
-window.addEventListener('resize', placeTools);
+window.addEventListener('resize', placeBars);
 
 export function cardOf(id: string | null): HTMLElement | null {
   if (id === null) return null;
@@ -41,7 +48,6 @@ export function setActive(id: string): void {
   const piece = card?.closest('.piece');
   piece?.classList.add('active');
   piece?.querySelector(':scope > .actions')?.replaceWith(whole.pieceActions(partsOf(page.state?.file)));
-  placeTools();
   announce();
 }
 

@@ -8,7 +8,7 @@ import { receiveMedia } from './media.ts';
 import { announce, app, assemble, entries, folds, inOld, lineEntries, page, partsOf, post } from './page.ts';
 import { currentPart, pieceActions } from './pieceCard.ts';
 import { press } from './press.ts';
-import { cardOf, cardsInSight, goTo, placeTools, read, setActive } from './reading.ts';
+import { cardOf, cardsInSight, goTo, placeBars, read, setActive } from './reading.ts';
 import { visible } from './views.ts';
 import {
   carryEntries, carryFileEntry, carryLineEntries, closeFileComment, closeLineComment, commentOnLines, draftOf, flush, forget,
@@ -28,7 +28,7 @@ function render(): void {
   for (const { editor, focused, scroll } of editors) editor.settle(scroll, focused);
   const card = cardOf(anchor);
   if (offset !== undefined && card) window.scrollBy(0, card.getBoundingClientRect().top - offset);
-  placeTools();
+  placeBars();
   chooser.paint(page.hints.comment);
 }
 
@@ -37,7 +37,7 @@ const chooser = new LineChooser(app, {
   blocks: () => (inOld() ? [] : page.state?.file?.blocks ?? []),
   open: commentOnLines,
   activate: setActive,
-  isPrimary: () => page.state?.file?.onePiece !== null,
+  isOneFile: () => page.state?.file?.onePiece !== null,
 });
 
 assemble({ render, chooser, pieceActions });
