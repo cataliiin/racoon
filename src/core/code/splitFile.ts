@@ -5,6 +5,10 @@ import { type Declaration, type Outline, outlineOf } from './syntax.ts';
 /** How the parts of a container are called: by its name when they have none, and before their own name. */
 interface Container { readonly rest: string | null; readonly prefix: string | null }
 
+/** In C, C++ and C#: an `#if` goes with what follows it, and an `#endif` with what is before it. */
+const CONDITION = /^#\s*(?:if|ifdef|ifndef|elif|else)\b/;
+const END_OF_CONDITION = /^#\s*endif\b/;
+
 type Part = Segment & { declaration: Declaration | null };
 
 function split(
@@ -16,7 +20,10 @@ function split(
   /** What is between two declarations; braces and last comments stay with what they follow. */
   const between = (until: number) => {
     const rows = Array.from({ length: until - next }, (_, index) => next + index);
-    const isRest = rows.some((row) => !isBlank(row) && !outline.trivia.has(row) && !CLOSER.test(lines[row]!.trim()));
+    const isRest = rows.some((row) => {
+      const text = lines[row]!.trim();
+      return text !== '' && !outline.trivia.has(row) && !CLOSER.test(text) && !END_OF_CONDITION.test(text);
+    });
     if (isRest) parts.push({ start: next, end: until, label: rest, declaration: null });
   };
   for (const declaration of declarations) {
@@ -26,7 +33,7 @@ function split(
       continue;
     }
     let from = declaration.start;
-    for (let row = from - 1; row >= next && (isBlank(row) || outline.trivia.has(row)); row--) if (!isBlank(row)) from = row;
+    for (let row = from - 1; row >= next && (isBlank(row) || outline.trivia.has(row) || CONDITION.test(lines[row]!.trim())); row--) if (!isBlank(row)) from = row;
     between(from);
     const { name, kind } = declaration;
     parts.push({

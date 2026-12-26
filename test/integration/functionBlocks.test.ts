@@ -31,6 +31,13 @@ test('a change in a short function shows the whole function, once', async (t) =>
   assert.equal(file!.blocks[0]!.lines.length, 14, 'nothing is left out, whatever the lines around');
 });
 
+test('C++: a method outside its class is read whole, in a namespace too', async (t) => {
+  const method = (name: string) => `// Docs.\nint *Cart::${name}(int a) const\n{\n    ${name}Go();\n    return 0;\n}\n\n`;
+  const old = `#include "cart.h"\n\nnamespace shop {\n\n${method('one')}${method('two')}}\n`;
+  const { session } = await changed(t, old, old.replace('twoGo()', 'x()'), 'cart.cpp');
+  assert.deepEqual(shape(session), ['Cart::two() 6 whole']);
+});
+
 test('up to 64 lines; a longer function stays a few lines around the change', async (t) => {
   const old = long('a', 64) + long('b', 65);
   const { session } = await changed(t, old, old.replace('aStep20()', 'x()').replace('bStep20()', 'x()'));

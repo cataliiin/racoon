@@ -34,7 +34,7 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 - Longer functions, and code outside functions.
 - Functions of one or two lines.
 - Deleted functions, each on its own.
-- Languages other than JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+- Languages other than JavaScript, TypeScript, Python, Go, Java, C, C++, C#, Rust, PHP and Ruby.
 
 Functions stay together in one block only when it is not clear which became which: one was renamed and others are next to it, or most of its code moved to a new one. Then you see what Git shows.
 

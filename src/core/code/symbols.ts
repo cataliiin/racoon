@@ -13,7 +13,7 @@ interface Declaration {
 }
 
 const CODE =
-  /\.(?:[cm]?[jt]sx?|vue|svelte|py|rs|go|java|kt|kts|swift|cs|c|cc|cpp|cxx|h|hh|hpp|php|rb|scala|dart|lua|zig)$/i;
+  /\.(?:[cm]?[jt]sx?|vue|svelte|py|rs|go|java|kt|kts|swift|cs|c|cc|cpp|cxx|h|hh|hpp|hxx|php|rb|scala|dart|lua|zig)$/i;
 
 const WORDS =
   'export|default|abstract|public|private|protected|internal|static|final|sealed|partial|open|data|async|extern|inline|local|override|virtual|suspend|unsafe|const|declare|pub(?:\\([^)]*\\))?';

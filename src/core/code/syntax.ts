@@ -15,6 +15,7 @@ interface SyntaxNode {
   readonly startPosition: { readonly row: number; readonly column: number };
   readonly endPosition: { readonly row: number; readonly column: number };
   readonly parent: SyntaxNode | null;
+  readonly previousNamedSibling: SyntaxNode | null;
   readonly namedChildren: readonly (SyntaxNode | null)[];
   childForFieldName(name: string): SyntaxNode | null;
 }
@@ -70,12 +71,31 @@ const TYPESCRIPT = `
   [(internal_module) (module)] @namespace
 `;
 
+/** @param structs what a structure is: only data in C, and much like a class in C++ */
+const c = (structs: Kind) => `
+  (comment) @trivia
+  (function_definition body: (_)) @function
+  ((expression_statement (call_expression function: (identifier))) . (compound_statement) @macro)
+  [(struct_specifier body: (_)) (union_specifier body: (_))] @${structs}
+  (type_definition type: [(struct_specifier body: (_)) (union_specifier body: (_))]) @${structs}
+  [(enum_specifier body: (_)) (type_definition type: (enum_specifier body: (_)))] @type
+`;
+
+/** `class SHOP_API Cart {`: with the macro in it, this would be read as a function. */
+const CLASS_MACROS = /\b(class|struct|union)((?:\s+[A-Z_][A-Z\d_]*(?:\([^()\n]*\))?)+)(?=\s+(?!final\b)\w+\s*(?:<[^;{}()]*>\s*)?(?:final\s*)?(?:\{|:[^:]))/g;
+/** `void save() SHOP_NOEXCEPT {`: this would be taken for the name. At the start of a line it is something else. */
+const LAST_MACRO = /(\)\s*(?:const\s+)?)(?<!\n)([A-Z_][A-Z\d_]*(?:\([^()\n]*\))?)(?=\s*\{)/g;
+const withoutMacros = (text: string) => [CLASS_MACROS, LAST_MACRO].reduce((cleaned, macros) =>
+  cleaned.replace(macros, (_, before: string, macro: string) => before + macro.replace(/\S/g, ' ')), text);
+
 interface Language {
   readonly files: RegExp;
   /** Each capture is called by the kind of declaration it finds. */
   readonly query: string;
   /** After a mistake in the code the indentation tells more than a damaged tree; braces do not. */
   readonly isIndented?: true;
+  /** Takes out what the parser cannot read, with every other character left in its place. */
+  readonly clean?: (text: string) => string;
 }
 
 /** By the name of their parser. */
@@ -138,6 +158,13 @@ export const LANGUAGES: Readonly<Record<string, Language>> = {
     isIndented: true,
     query: '(comment) @trivia [(method) (singleton_method)] @function [(class) (module)] @class',
   },
+  c: { files: /\.c$/i, query: c('type'), clean: withoutMacros },
+  // A `.h` may be of either language, and C++ has nearly all of C.
+  cpp: {
+    files: /\.(?:cc|cpp|cxx|h|hh|hpp|hxx)$/i,
+    query: `${c('class')} (access_specifier) @trivia (class_specifier body: (_)) @class (namespace_definition) @namespace`,
+    clean: withoutMacros,
+  },
 };
 
 export function languageOf(path: string): string | null {
@@ -147,11 +174,14 @@ export function languageOf(path: string): string | null {
 const TEST = /^(describe|context|suite|it|test)\b/;
 const LONGEST_TITLE = 60;
 
-/** The text of a string, on one line and not too long. */
-function titleOf(text: string): string {
-  const title = text.slice(1, -1).replaceAll('`', "'").replace(/\s+/g, ' ');
+/** On one line and not too long. */
+function shortened(text: string): string {
+  const title = text.replace(/\s+/g, ' ');
   return title.length > LONGEST_TITLE ? `${title.slice(0, LONGEST_TITLE - 1)}…` : title;
 }
+
+/** The text of a string. */
+const titleOf = (text: string) => shortened(text.slice(1, -1).replaceAll('`', "'"));
 
 const COMPONENT = /^[A-Z][\w$]*[a-z][\w$]*$/;
 
@@ -160,6 +190,8 @@ const WRAPPERS = new Set([
   'export_statement', 'decorated_definition', 'ambient_declaration', 'expression_statement', 'global_statement',
   // Ruby: `private def total`.
   'argument_list', 'call',
+  // C and C++: `template <class T>`, `typedef struct {…} Cart`, `static struct cart {…} last`.
+  'template_declaration', 'friend_declaration', 'type_definition', 'declaration', 'field_declaration',
 ]);
 /** Several of them can share a statement: `const a = …, b = …`. */
 const SHARED = new Set(['variable_declarator', 'type_spec', 'type_alias']);
@@ -167,11 +199,41 @@ const SHARED = new Set(['variable_declarator', 'type_spec', 'type_alias']);
 const BODIES = new Set([
   ...WRAPPERS, 'lexical_declaration', 'variable_declaration', 'class', 'class_body', 'declaration_list', 'block', 'statement_block',
   'body_statement', 'compound_statement', 'singleton_class', 'preproc_if', 'preproc_else', 'preproc_elif',
+  'preproc_ifdef', 'preproc_elifdef', 'field_declaration_list', 'linkage_specification', 'namespace_definition',
 ]);
 /** The same, in a group of tests. */
 const CALLBACK = new Set(['arguments', 'arrow_function', 'function_expression']);
 
+const DECLARATORS = new Set(['function_declarator', 'pointer_declarator', 'reference_declarator', 'parenthesized_declarator', 'array_declarator', 'attributed_declarator']);
+const MACRO = /^[A-Z][A-Z\d_]*$/;
+/** After a mistake, a statement can look like a function. */
+const STATEMENT = /^(?:if|for|while|switch|catch|return|else|do)$/;
+
+/** In C and C++ the name is inside what says how it is used, such as `*Cart::find(int id)`. */
+function describeInC(node: SyntaxNode, declarator: SyntaxNode, kind: Kind): { name: string; kind: Kind } | null {
+  let inner: SyntaxNode | null = declarator;
+  while (inner && DECLARATORS.has(inner.type)) inner = inner.childForFieldName('declarator') ?? inner.namedChildren[0] ?? null;
+  if (!inner) return null;
+  // `TEST(Cart, Adds) {…}`. A constructor has no type either, but it is in its class.
+  if (kind === 'function' && MACRO.test(inner.text) && !node.childForFieldName('type') && statementOf(node).parent?.type !== 'field_declaration_list') {
+    return { name: shortened(declarator.text), kind: 'part' };
+  }
+  // `operator bool() const` has what follows the name in it too.
+  const text = inner.text.replace(/\s+/g, ' ').replace(/(\boperator [^(]+)\(.*$/, '$1');
+  const own = text.search(/\boperator\b/);
+  let scope = own < 0 ? text : text.slice(0, own);
+  while (/<[^<>]*>/.test(scope)) scope = scope.replace(/<[^<>]*>/g, '');
+  // After a macro, more than the name may be in it: `const Cart *find(int id)`.
+  const name = (/([\w:~]+) ?\(/.exec(scope)?.[1] ?? scope.replaceAll(' ', '')) + (own < 0 ? '' : text.slice(own).trim());
+  return STATEMENT.test(name) || (own < 0 && !/^[\p{L}\p{N}_:~$]+$/u.test(name)) ? null : { name, kind };
+}
+
 function describe(node: SyntaxNode, capture: string): { name: string; kind: Kind } | null {
+  if (capture === 'macro') {
+    const call = node.previousNamedSibling!.text;
+    // In a function it is a loop, or only a block after a call.
+    return call.endsWith(';') || node.parent?.type === 'compound_statement' ? null : { name: shortened(call), kind: 'part' };
+  }
   if (capture === 'test') {
     const called = TEST.exec(node.childForFieldName('function')?.text ?? '');
     if (!called) return null;
@@ -179,6 +241,8 @@ function describe(node: SyntaxNode, capture: string): { name: string; kind: Kind
     return { name, kind: /^(?:it|test)$/.test(called[1]!) ? 'part' : 'suite' };
   }
   const kind = capture === 'wrapped' ? 'function' : capture as Kind;
+  const declarator = node.childForFieldName('declarator');
+  if (declarator) return describeInC(node, declarator, kind);
   const left = node.childForFieldName('left');
   // `type` is what a Rust `impl` is for, and `property` a field of a class in JavaScript.
   const named = node.type === 'assignment_expression'
@@ -212,27 +276,30 @@ function lastRow({ startPosition, endPosition }: SyntaxNode): number {
 
 /** Whether nothing else is on its lines: a comment after some code does not make that code a comment. */
 function isAlone({ startPosition: from, endPosition: to }: SyntaxNode, lines: readonly string[]): boolean {
-  return lines[from.row]!.slice(0, from.column).trim() === '' && /^[\s;]*$/.test(lines[to.row]?.slice(to.column) ?? '');
+  return lines[from.row]!.slice(0, from.column).trim() === '' && /^[\s;:]*$/.test(lines[to.row]?.slice(to.column) ?? '');
 }
 
 /** Puts what a query found in order, each declaration inside the one around it. */
 export function outlineFrom(captures: readonly { readonly name: string; readonly node: SyntaxNode }[], lines: readonly string[]): Outline {
   const trivia = new Set<number>();
-  const found: { node: SyntaxNode; whole: SyntaxNode; name: string; kind: Kind }[] = [];
+  const found: { node: SyntaxNode; whole: SyntaxNode; first: SyntaxNode; name: string; kind: Kind }[] = [];
   for (const { name: capture, node } of captures) {
     if (capture === 'trivia') {
       if (isAlone(node, lines) || lastRow(node) < node.endPosition.row) for (let row = node.startPosition.row; row <= lastRow(node); row++) trivia.add(row);
       continue;
     }
     const described = describe(node, capture);
-    if (described) found.push({ node, whole: statementOf(node), ...described });
+    if (!described) continue;
+    const whole = statementOf(node);
+    // The name of a macro and its body are next to each other in the tree.
+    found.push({ node, whole, first: capture === 'macro' ? node.previousNamedSibling! : whole, ...described });
   }
-  found.sort((a, b) => a.whole.startIndex - b.whole.startIndex || b.whole.endIndex - a.whole.endIndex);
+  found.sort((a, b) => a.first.startIndex - b.first.startIndex || b.whole.endIndex - a.whole.endIndex);
 
   const declarations: Declaration[] = [];
   const open: { declaration: Declaration; node: SyntaxNode; whole: SyntaxNode }[] = [];
-  for (const { node, whole, name, kind } of found) {
-    while (open.length > 0 && open.at(-1)!.whole.endIndex <= whole.startIndex) open.pop();
+  for (const { node, whole, first, name, kind } of found) {
+    while (open.length > 0 && open.at(-1)!.whole.endIndex <= first.startIndex) open.pop();
     const around = open.at(-1);
     // Found in two ways.
     if (around?.whole.id === whole.id) continue;
@@ -242,7 +309,7 @@ export function outlineFrom(captures: readonly { readonly name: string; readonly
     let step = whole.parent;
     while (step?.parent && step.id !== around?.node.id && (BODIES.has(step.type) || (parent?.kind === 'suite' && CALLBACK.has(step.type)))) step = step.parent;
     const declaration: Declaration = {
-      name, kind, parent, children: [], start: whole.startPosition.row, end: lastRow(whole),
+      name, kind, parent, children: [], start: first.startPosition.row, end: lastRow(whole),
       direct: around ? step?.id === around.node.id : !step?.parent,
     };
     (parent?.children ?? declarations).push(declaration);
@@ -276,7 +343,7 @@ export function outlineOf(path: string, lines: readonly string[]): Outline | nul
   // The same files are read again after every change in the project.
   const key = createHash('sha256').update(`${language}\0${text}`).digest('base64');
   let outline = outlines.get(key);
-  if (outline === undefined) outline = parse(text, lines);
+  if (outline === undefined) outline = parse(LANGUAGES[language!]!.clean?.(text) ?? text, lines);
   // The ones used last are kept.
   outlines.delete(key);
   outlines.set(key, outline);

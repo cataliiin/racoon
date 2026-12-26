@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { LANGUAGES } from '../src/core/code/syntax.ts';
+import { copyParsers } from './parsers.ts';
 
 const common = {
   bundle: true,
@@ -34,9 +34,7 @@ const pages = await build({
 });
 await copyFile('src/webview/style.css', 'dist/webview.css');
 await mkdir('dist/parsers');
-for (const parser of ['tree-sitter', ...Object.keys(LANGUAGES).map((language) => `tree-sitter-${language}`)]) {
-  await copyFile(`node_modules/@vscode/tree-sitter-wasm/wasm/${parser}.wasm`, `dist/parsers/${parser}.wasm`);
-}
+await copyParsers('dist/parsers');
 await writeFile('dist/licenses.txt', await licensesOf([extension.metafile, pages.metafile]));
 
 /** The bundled libraries ask for their license to come along. */

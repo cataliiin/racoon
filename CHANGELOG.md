@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+**New**
+
+- C and C++ have real parsers too. A change inside a function of up to 64 lines is one block with the whole function, names are right more often, and the lines around a change stop where its function does. Tests written with macros, such as `TEST(Cart, Adds)`, are named by the whole call.
+
+**Changed**
+
+- Blocks in C and C++ files that start or end somewhere else now have to be marked Ok again, once.
+- In new C, C++ and C# files, an `#if` is in the same block as the function after it, and an `#endif` as the one before it.
+
 ## 0.1.2
 
 **New**

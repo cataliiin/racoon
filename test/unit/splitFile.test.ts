@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { before, test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { copyParsers } from '../../scripts/parsers.ts';
 import { hunkNamer } from '../../src/core/code/names.ts';
 import { splitFile } from '../../src/core/code/splitFile.ts';
 import { LANGUAGES, outlineOf } from '../../src/core/code/syntax.ts';
 import type { DiffLine } from '../../src/core/types.ts';
 import { loadParsers, useParsers } from '../../src/parsers/parsers.ts';
 
+let parsers: string;
 before(async () => {
-  useParsers(path.resolve(import.meta.dirname, '../../node_modules/@vscode/tree-sitter-wasm/wasm'));
-  await loadParsers(['a.js', 'a.ts', 'a.tsx', 'a.py', 'a.go', 'a.java', 'a.cs', 'a.rs', 'a.php', 'a.rb', 'a.txt']);
+  parsers = await mkdtemp(path.join(tmpdir(), 'racoon-parsers-'));
+  await copyParsers(parsers);
+  useParsers(parsers);
+  await loadParsers(['a.js', 'a.ts', 'a.tsx', 'a.py', 'a.go', 'a.java', 'a.cs', 'a.rs', 'a.php', 'a.rb', 'a.c', 'a.cpp', 'a.txt']);
 });
+after(() => rm(parsers, { recursive: true, force: true }));
 
 /** The names of the blocks, after checking that a parser read the file and that they cover it without a gap. */
 function labels(file: string, code: string): (string | null)[] {
@@ -41,10 +48,11 @@ function named(file: string, code: string): string | null {
 const LONG = Array.from({ length: 30 }, () => '    go();').join('\n');
 
 test('every parser loads', () => {
-  assert.equal(Object.keys(LANGUAGES).length, 10);
+  assert.equal(Object.keys(LANGUAGES).length, 12);
   for (const [file, code] of Object.entries({
     'a.js': 'x();', 'a.jsx': 'x(<b/>);', 'a.mts': 'x<T>();', 'a.tsx': 'x(<b/>);', 'a.py': 'x()', 'a.go': 'package a', 'a.java': 'class A {}',
     'a.cs': 'class A {}', 'a.rs': 'fn a() {}', 'a.php': '<?php a();', 'a.rb': 'a',
+    'a.c': 'int a;', 'a.h': 'int a;', 'a.cc': 'int a;', 'a.cpp': 'int a;', 'a.hpp': 'int a;',
   })) assert.ok(outlineOf(file, [code]), file);
   assert.equal(outlineOf('a.txt', ['x']), null);
 });
@@ -66,6 +74,57 @@ test('other languages', () => {
   assert.deepEqual(labels('a.rs', "use a::b;\n\nimpl<T> Store<T> for Order\nwhere\n    T: Clone,\n{\n    fn save(&self) {\n    }\n}\n\n#[test]\nfn works() {\n}\n"), [null, 'Order', 'works()']);
   assert.deepEqual(labels('a.php', '<?php\nnamespace App;\n\nclass Order\n{\n}\n\nfunction total(array $a): int\n{\n    return 1;\n}\n'), [null, 'Order', 'total()']);
   assert.deepEqual(labels('a.rb', "require 'x'\n\nmodule Shop\n  def self.find(id)\n  end\nend\n\ndef paid?\nend\n"), [null, 'Shop', 'paid?()']);
+});
+
+test('C', () => {
+  assert.deepEqual(
+    labels('a.c', '#include <a.h>\n\nstruct cart {\n  int total;\n};\n\n// Docs.\nstatic struct cart *\nfind(int class, int new)\n{\n  return 0;\n}\n\nint old(a)\n  int a;\n{\n  return a;\n}\n'),
+    [null, 'find()', 'old()'],
+  );
+  assert.equal(named('a.c', 'typedef struct node {\n  int a;<<\n} node_t;\n'), 'node_t');
+  assert.equal(named('a.c', 'enum color {\n  RED,<<\n};\n'), 'color');
+  assert.equal(named('a.c', 'int (*pick(int a))(int)\n{\n  return 0;<<\n}\n'), 'pick()');
+  assert.deepEqual(
+    labels('a.c', '#ifdef FAST\nint one(void) {\n}\n#else\nint one(void) {\n}\n#endif\n\nint two(void) {\n}\n').length, 3,
+    'the conditions stay with the functions',
+  );
+});
+
+test('C++', () => {
+  assert.deepEqual(
+    labels('a.h', `#ifndef CART_H\n#define CART_H\n\nnamespace shop {\n\nclass Cart : public Base {\npublic:\n  Cart() {}\n\nprivate:\n  // Docs.\n  int total() const {\n${LONG}\n  }\n\n  template <typename T>\n  T &map(T a) {\n${LONG}\n  }\n};\n\ntemplate <>\nstruct hash<Cart> {\n};\n\n}\n\n#endif\n`),
+    [null, 'Cart.Cart()', 'Cart.total()', 'Cart.map()', 'hash'],
+  );
+  assert.deepEqual(labels('a.cpp', 'namespace {\nint one() {\n}\n}\n\nextern "C" {\nint two() {\n}\n}\n').filter((label) => label !== null), ['one()', 'two()']);
+  const body = ' {\n  go();<<\n}\n';
+  for (const [code, name] of [
+    ['int *Cart::find(int a) const', 'Cart::find()'],
+    ['template <class T>\nint List<Map<T>>::size()', 'List::size()'],
+    ['Cart::Cart(int a) : a_(a)', 'Cart::Cart()'],
+    ['Cart::~Cart()', 'Cart::~Cart()'],
+    ['bool operator<(const A &a, const A &b)', 'operator<()'],
+    ['Cart::operator bool() const', 'Cart::operator bool()'],
+    ['auto total() -> int', 'total()'],
+  ] as const) assert.equal(named('a.cpp', code + body), name, code);
+});
+
+test('macros in C and C++', () => {
+  const body = ' {\n  go();<<\n}\n';
+  for (const [code, name] of [
+    ['SHOP_API int total(int a)', 'total()'],
+    ['void Cart::save() const SHOP_NOEXCEPT', 'Cart::save()'],
+    ['TEST(Cart, Adds)', 'TEST(Cart, Adds)'],
+    ['TEST_CASE("adds", "[cart]")', 'TEST_CASE("adds", "[cart]")'],
+  ] as const) assert.equal(named('a.cpp', code + body), name, code);
+  assert.equal(named('a.c', `SYSCALL_DEFINE2(read, unsigned int, fd, char *, buf)${body}`), 'SYSCALL_DEFINE2(read, unsigned int, fd, char *, buf)');
+  assert.equal(named('a.cpp', `SHOP_DECLARE(a)\nTEST(Cart, Adds)${body}`), 'TEST(Cart, Adds)', 'a line of its own is not the end of the one above');
+  const cart = (head: string) => `class ${head} {\npublic:\n  void save() {\n    go();<<\n  }\n};\n`;
+  for (const head of ['SHOP_API Cart', 'SHOP_API Cart final : public Base', 'SHOP_ALIGN(8) SHOP_API Cart', 'Cart', 'Cart final']) {
+    assert.equal(named('a.h', cart(head)), 'Cart.save()', head);
+  }
+  assert.equal(named('a.h', cart('CART final')), 'CART.save()', 'a name in capitals is not a macro');
+  assert.equal(named('a.h', 'class URL {\n  URL(int a) {\n    go();<<\n  }\n};\n'), 'URL.URL()');
+  assert.equal(named('a.c', 'void run() {\n  int a = 1;\n  each(b, list) {\n    go();<<\n  }\n}\n'), 'run()');
 });
 
 test('tests, components and code in one line', () => {
