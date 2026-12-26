@@ -54,6 +54,9 @@ export function noMore(what: 'block' | 'file', by: 1 | -1): string {
 export class EditorReview {
   readonly #session: () => ReviewSession | null;
   readonly #lensesChanged = new vscode.EventEmitter<void>();
+  /** The line on the left, along the whole block. */
+  readonly #barStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
+  /** Only for the lines that changed. */
   readonly #blockStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
   readonly #addedStyle: vscode.TextEditorDecorationType;
   readonly #removedStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
@@ -83,19 +86,17 @@ export class EditorReview {
   ) {
     this.#session = session;
     this.#reading = reading;
-    const block = (status: BlockStatus) => {
-      const color = new vscode.ThemeColor(STATUS[status].color);
-      return vscode.window.createTextEditorDecorationType({
-        isWholeLine: true,
-        borderStyle: 'solid',
-        borderWidth: '0 0 0 3px',
-        borderColor: color,
-        overviewRulerColor: color,
-        overviewRulerLane: vscode.OverviewRulerLane.Center,
-        // What is done stays quiet.
-        ...(status !== 'ok' && { backgroundColor: new vscode.ThemeColor('racoon.blockBackground') }),
-      });
-    };
+    const bar = (status: BlockStatus) => vscode.window.createTextEditorDecorationType({
+      isWholeLine: true, borderStyle: 'solid', borderWidth: '0 0 0 3px', borderColor: new vscode.ThemeColor(STATUS[status].color),
+    });
+    this.#barStyles = { needs_review: bar('needs_review'), draft: bar('draft'), sent: bar('sent'), ok: bar('ok') };
+    const block = (status: BlockStatus) => vscode.window.createTextEditorDecorationType({
+      isWholeLine: true,
+      overviewRulerColor: new vscode.ThemeColor(STATUS[status].color),
+      overviewRulerLane: vscode.OverviewRulerLane.Center,
+      // What is done stays quiet.
+      ...(status !== 'ok' && { backgroundColor: new vscode.ThemeColor('racoon.blockBackground') }),
+    });
     this.#blockStyles = {
       needs_review: block('needs_review'), draft: block('draft'), sent: block('sent'), ok: block('ok'),
     };
@@ -151,6 +152,7 @@ export class EditorReview {
         this.#updateStatus();
       }),
       this.#lensesChanged,
+      ...Object.values(this.#barStyles),
       ...Object.values(this.#blockStyles),
       this.#addedStyle,
       ...Object.values(this.#removedStyles),
@@ -536,6 +538,7 @@ export class EditorReview {
 
   #decorate(editor: vscode.TextEditor): void {
     const session = this.#session();
+    const bars: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const blocks: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const added: vscode.Range[] = [];
     const removed: Record<BlockStatus, vscode.DecorationOptions[]> = { needs_review: [], draft: [], sent: [], ok: [] };
@@ -543,6 +546,7 @@ export class EditorReview {
       const { block, start, count } = item;
       if (this.isWriting(block)) continue;
       const status = session!.status(block);
+      if (count > 0) bars[status].push(new vscode.Range(start, 0, start + count - 1, 0));
       const current = block.lines.filter((line) => line.kind !== 'removed');
       for (let index = 0, first = 0; index < current.length; index++) {
         if (current[index]!.kind !== 'added') first = index + 1;
@@ -578,6 +582,7 @@ export class EditorReview {
       }
     }
     for (const status of Object.keys(STATUS) as BlockStatus[]) {
+      editor.setDecorations(this.#barStyles[status], bars[status]);
       editor.setDecorations(this.#blockStyles[status], blocks[status]);
       editor.setDecorations(this.#removedStyles[status], removed[status]);
     }
