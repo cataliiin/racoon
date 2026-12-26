@@ -12,9 +12,10 @@ interface ScopeItem extends vscode.QuickPickItem {
 }
 
 const LIMIT = 100;
+const TITLE = 'Choose What to Review';
 
 function commitsText(count: number): string {
-  return count === 1 ? 'the last commit' : `the last ${count} commits`;
+  return count === 1 ? 'last commit' : `last ${count} commits`;
 }
 
 function sizeOf({ files, added, removed }: Commit): string {
@@ -27,38 +28,46 @@ function plain(text: string): string {
   return text.replaceAll('$(', '$\u200b(');
 }
 
-function rows(commits: readonly Commit[], emptyTree: string, selected: string | null, unpushed: { base: string; count: number } | null): ScopeItem[] {
+/** Every row reads the same way: its name, and below it only facts about what the name stands for. */
+function rows(
+  commits: readonly Commit[], emptyTree: string, selected: string | null, currentLabel: string, unpushed: { base: string; count: number } | null,
+): ScopeItem[] {
   const now = new Date();
-  // The start in use is checked once, on the row that names it best.
-  const known = commits.some((commit) => (commit.parent ?? emptyTree) === selected);
+  // Two rows can start at the same place. Both are checked, as both give the review in use.
   const mark = (base: string | null, icon: string) => `$(${base === selected ? 'check' : icon})`;
   const items: ScopeItem[] = [{
-    label: `${mark(null, 'edit')} Uncommitted changes only`,
-    description: 'what is not in a commit yet, new files included',
+    label: `${mark(null, 'edit')} Uncommitted changes`,
+    detail: 'Only what is not in a commit yet, new files included',
     base: null,
-    summary: 'Review uncommitted changes only',
+    summary: 'uncommitted changes only',
   }];
   if (unpushed) {
     items.push({
-      label: `${known ? '$(cloud-upload)' : mark(unpushed.base, 'cloud-upload')} Everything not pushed yet`,
-      description: `${unpushed.count} ${unpushed.count === 1 ? 'commit' : 'commits'} and uncommitted changes`,
+      label: `${mark(unpushed.base, 'cloud-upload')} Everything not pushed yet`,
+      detail: `The ${commitsText(unpushed.count)} and uncommitted changes`,
       base: unpushed.base,
-      summary: `Review ${commitsText(unpushed.count)} and uncommitted changes`,
+      summary: `${commitsText(unpushed.count)} + uncommitted changes`,
     });
+  }
+  const known = selected === null || selected === unpushed?.base || commits.some((commit) => (commit.parent ?? emptyTree) === selected);
+  if (!known) {
+    // Too old for the list, or on another branch.
+    items.push({ label: `$(check) ${currentLabel}`, detail: 'What you are reviewing now', base: selected });
   }
   let day = '';
   commits.forEach((commit, index) => {
     const date = new Date(commit.date);
     const heading = dayOf(date, now);
-    if (heading !== day) items.push({ label: heading, kind: vscode.QuickPickItemKind.Separator });
+    if (heading !== day) {
+      items.push({ label: index === 0 ? `From a commit to now · ${heading}` : heading, kind: vscode.QuickPickItemKind.Separator });
+    }
     day = heading;
     const base = commit.parent ?? emptyTree;
     items.push({
       label: `${mark(base, 'git-commit')} ${plain(commit.subject) || '(no message)'}`,
-      description: `${ago(date, now)} · ${plain(commit.author)}`,
-      detail: `${index === 0 ? 'Last commit' : `Last ${index + 1} commits`} · this one: ${sizeOf(commit)} · ${commit.hash.slice(0, 7)}`,
+      detail: [ago(date, now), plain(commit.author), sizeOf(commit), commit.hash.slice(0, 7)].join(' · '),
       base,
-      summary: `Review ${commitsText(index + 1)} and uncommitted changes`,
+      summary: `${commitsText(index + 1)} + uncommitted changes`,
     });
   });
   return items;
@@ -68,11 +77,9 @@ function rows(commits: readonly Commit[], emptyTree: string, selected: string | 
 export async function pickScope(session: ReviewSession, choose: (scope: Scope) => Promise<void>): Promise<void> {
   const { root, emptyTree } = session.repository;
   const { scope } = session;
-  const selected = scope.kind === 'since' ? scope.base : null;
   const pick = vscode.window.createQuickPick<ScopeItem>();
-  pick.title = 'Review from';
-  pick.placeholder = 'Choose the first commit to review; everything after it is included. Type to search.';
-  pick.matchOnDescription = true;
+  pick.title = TITLE;
+  pick.placeholder = 'Pick a commit to review it and everything newer, or type to search';
   pick.matchOnDetail = true;
   pick.busy = true;
   const chosen = new Promise<ScopeItem | undefined>((resolve) => {
@@ -82,16 +89,16 @@ export async function pickScope(session: ReviewSession, choose: (scope: Scope) =
     });
     pick.onDidHide(() => resolve(undefined));
   });
-  pick.onDidChangeActive(([item]) => (pick.title = item?.summary ?? 'Review from'));
+  pick.onDidChangeActive(([item]) => (pick.title = item?.summary ? `Review: ${item.summary}` : TITLE));
   pick.show();
   try {
     const head = await headCommit(root);
     const [commits, pushed] = head ? await Promise.all([recentCommits(root, LIMIT), unpushedBase(root)]) : [[], null];
     const count = pushed ? await countCommits(root, pushed) : 0;
-    pick.items = rows(commits, emptyTree, selected, pushed && count > 0 ? { base: pushed, count } : null);
-    const current = pick.items.filter((item) => item.base === selected);
-    // The commit itself, rather than the shortcut that starts at the same place.
-    pick.activeItems = current.slice(-1);
+    // Starting after the newest commit leaves only what is not committed.
+    const selected = scope.kind === 'since' && scope.base !== head ? scope.base : null;
+    pick.items = rows(commits, emptyTree, selected, session.scopeLabel, pushed && count > 0 ? { base: pushed, count } : null);
+    pick.activeItems = pick.items.filter((item) => item.base === selected).slice(0, 1);
     pick.busy = false;
     const choice = await chosen;
     if (choice?.base === undefined) return;

@@ -81,6 +81,8 @@ By default you review what is not committed yet, new files included. **Review Fr
 - **Everything not pushed yet:** all commits that are not on the server, in one click.
 - **A commit:** that one and everything after it.
 
+The title says what the highlighted row would review, and a check mark shows what you review now. Type to search by message, author or hash.
+
 Uncommitted changes are always included. The starting point stays the same when the agent makes more commits.
 
 ## The panel

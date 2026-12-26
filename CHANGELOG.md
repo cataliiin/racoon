@@ -11,6 +11,7 @@
 
 - Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks and sections that start or end somewhere else now have to be marked Ok again, once.
 - A block names every function it changes, not only the first of those next to each other.
+- **Review From…** is easier to read: each commit shows only its own details, the title says what the highlighted row would review, and what you review now is always checked, even when it starts at an old commit or on another branch.
 
 ## 0.1.1
 
