@@ -7,7 +7,6 @@ import { mediaType } from '../../core/formats/media.ts';
 import { type CellChange, cellChange, isNotebook } from '../../core/formats/notebook.ts';
 import { linesSince } from '../../core/review/since.ts';
 import { type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
-import { readBlob } from '../../git/snapshot.ts';
 import type { RevertedBlock, ReviewSession } from '../session.ts';
 import { fileNextTo, filterView, listedPaths } from './files.ts';
 import type { Highlighter } from './highlighter.ts';
@@ -72,8 +71,7 @@ async function fileView(
   // Only wider blocks need more than what they already have.
   const news = new Map(file.blocks.map((block) => [block.id, session.newsOf(block)]));
   const compared = [...news.values()].some((item) => item?.from && !item.from.inNewFile);
-  const old = context > CONTEXT_LINES || compared ? await readBlob(session.repository.root, file.oldBlob) : null;
-  const oldLines = old ? old.split('\n') : [];
+  const oldLines = context > CONTEXT_LINES || compared ? await highlighter.oldLines(session, file) : [];
   const documents = isMarkdown(file.path) ? await highlighter.documents(session, file) : null;
   const tables = isTable(file.path) ? await highlighter.tables(session, file) : null;
   const previewOf = (lines: readonly DiffLine[]): BlockView['preview'] => {

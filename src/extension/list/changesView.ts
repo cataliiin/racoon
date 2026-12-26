@@ -1,11 +1,12 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { fileTree, filesIn, type Folder } from '../../core/util/fileTree.ts';
+import { plural } from '../../core/util/plural.ts';
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../../session/session.ts';
 import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
-import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, plural, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
+import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -132,11 +133,7 @@ export class ChangesProvider {
   #isListed(session: ReviewSession, part: Part, file: string): boolean {
     if (part === 'open') return isOpen(session, file);
     const blocks = session.findFile(file)?.blocks ?? [];
-    return blocks.some((block) => this.#holds(session, part, block)) || session.reverted(file).length > 0;
-  }
-
-  #holds(session: ReviewSession, part: Part, block: Block): boolean {
-    return (session.pieceStatus(block) === 'ok') === (part === 'ok');
+    return session.filterOk(blocks, true).length > 0 || session.reverted(file).length > 0;
   }
 
   /** The row of a file or block; a file can be in both lists, and then the first one counts. */
@@ -219,8 +216,7 @@ export class ChangesProvider {
     if (!session || node.kind === 'reverted' || node.kind === 'filter' || node.kind === 'comment') return [];
     if (node.kind === 'block') return [node.block];
     const files = node.kind === 'file' ? [node.path] : filesIn(node.folder);
-    return files.flatMap((file) => session.findFile(file)?.blocks ?? [])
-      .filter((block) => this.#holds(session, node.part, block));
+    return session.filterOk(files.flatMap((file) => session.findFile(file)?.blocks ?? []), node.part === 'ok');
   }
 
   #itemOf(node: Node): vscode.TreeItem {

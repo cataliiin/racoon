@@ -3,7 +3,6 @@ import type { BlockView, LineView } from '../../shared/protocol.ts';
 import { h } from './dom.ts';
 
 // Characters that can hide or reorder code without being seen.
-// eslint-disable-next-line no-control-regex
 const INVISIBLE = /([\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff])/;
 
 export function codeText(text: string): (Node | string)[] {

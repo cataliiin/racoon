@@ -46,6 +46,8 @@ type ApplyResult = 'applied' | 'review' | 'changed' | 'unsupported' | 'missing';
 /** The outcome of writing the user's code: all of it verified, or mixed with unread changes. */
 export interface Adopted {
   readonly complete: boolean;
+  /** The project could not be read after writing, so nothing is known about the block. */
+  readonly unread: boolean;
   /** The block that now holds the code; null when nothing differs from the old version. */
   readonly block: Block | null;
   /** For `undoEdit`. */
@@ -457,6 +459,18 @@ export class ReviewSession {
   pieceStatus(block: Block): BlockStatus {
     const found = new Set(this.pieceOf(block).map((part) => this.status(part)));
     return (['needs_review', 'draft', 'sent'] as const).find((status) => found.has(status)) ?? 'ok';
+  }
+
+  /** Those that are Ok, or those that are not yet. What is decided as a whole is looked at only once. */
+  filterOk(blocks: readonly Block[], isOk: boolean): Block[] {
+    const pieces = new Map<string, boolean>();
+    return blocks.filter((block) => {
+      const known = pieces.get(block.path);
+      if (known !== undefined) return known === isOk;
+      const ok = this.pieceStatus(block) === 'ok';
+      if (isOnePiece(this.findFile(block.path))) pieces.set(block.path, ok);
+      return ok === isOk;
+    });
   }
 
   /** Where Next and Previous stop in a file: at its blocks, those of a new one too. */
@@ -964,8 +978,14 @@ export class ReviewSession {
     return this.#outgoing(this.drafts);
   }
 
+  /** What a message with these comments is made of. */
+  #contents(comments: readonly OutgoingComment[]): Parameters<typeof messageParts> {
+    const removed = this.#reverted.map(({ block }) => block);
+    return [comments, this.snapshot, this.#approved, this.form, removed, this.ignored.map(({ path }) => path)];
+  }
+
   preview(): string {
-    return composeMessage(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack, this.ignored.map(({ path }) => path));
+    return composeMessage(...this.#contents(this.#outgoing(this.leaving)));
   }
 
   /** The drafts kept for another message, written as they would be in it. */
@@ -977,11 +997,7 @@ export class ReviewSession {
 
   /** What `preview` says, before it becomes text. */
   previewParts(): MessagePart[] {
-    return messageParts(this.#outgoing(this.leaving), this.snapshot, this.#approved, this.form, this.#takenBack, this.ignored.map(({ path }) => path));
-  }
-
-  get #takenBack(): Block[] {
-    return this.#reverted.map(({ block }) => block);
+    return messageParts(...this.#contents(this.#outgoing(this.leaving)));
   }
 
   get lastSent(): SentMessage | undefined {
@@ -1014,7 +1030,7 @@ export class ReviewSession {
 
     const leaving = ignored === 'resend' ? [...drafts, ...unanswered] : drafts;
     const outgoing = this.#outgoing(leaving);
-    const message = composeMessage(outgoing, this.snapshot, this.#approved, form, this.#takenBack, this.ignored.map(({ path }) => path));
+    const message = composeMessage(...this.#contents(outgoing));
     const textOf = ({ comment, code, outside }: Thread) => JSON.stringify([comment, code, outside]);
     const written = new Map(leaving.map((thread) => [thread, textOf(thread)]));
     await deliver(message);
@@ -1120,6 +1136,8 @@ export class ReviewSession {
     const approved = this.#approved.has(before.id);
     const previous = this.ownOf(before);
     await this.refresh();
+    // The list is still the one from before the code was written.
+    const unread = this.error !== null;
     const { first, added, reversed } = placesAfter(before, written, outside);
     written.forEach((line, index) => added.set(first + index, line));
     const last = first + written.length - 1;
@@ -1131,9 +1149,9 @@ export class ReviewSession {
       block.newStart <= Math.max(first, last) &&
       block.newStart + Math.max(block.newCount, 1) > first - (deleted ? 1 : 0);
 
-    let complete = true;
+    let complete = !unread;
     let main: Block | null = null;
-    for (const block of this.findFile(before.path)?.blocks ?? []) {
+    for (const block of unread ? [] : this.findFile(before.path)?.blocks ?? []) {
       if (block.kind !== 'code') continue;
       const touching = touches(block);
       const own = block.lines.every((line) => {
@@ -1185,7 +1203,7 @@ export class ReviewSession {
       }
     }
     this.#changed();
-    return { complete, block: main, own };
+    return { complete, unread, block: main, own };
   }
 
   #addOwn(own: OwnBlock): void {
@@ -1252,8 +1270,13 @@ export class ReviewSession {
         this.#shiftReverted(block.path, hashOf(bytes), done.file, result.swap.at, -growth(result.swap));
       }
     }
+    return this.#takeOut(done);
+  }
+
+  /** Keeps what it takes to bring a change back that has just left the files. Its comments go with it. */
+  async #takeOut(done: Reverted): Promise<'reverted'> {
     this.#state.reverted = [...(this.#state.reverted ?? []), done].slice(-MAX_REVERTED);
-    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
+    this.#state.threads = this.#state.threads.filter((thread) => !done.threads.includes(thread));
     await this.refresh();
     return 'reverted';
   }
@@ -1281,13 +1304,10 @@ export class ReviewSession {
     const written = Buffer.from(content, 'latin1');
     await writeFile(target, written);
     const threads = file.blocks.flatMap((part) => this.threadsOf(part));
-    this.#state.reverted = [...(this.#state.reverted ?? []), {
-      id: randomUUID(), base: this.snapshot.base, block: joined(file), threads, kind: 'lines' as const, mode: info.mode & 0o777, file: hashOf(written),
+    return this.#takeOut({
+      id: randomUUID(), base: this.snapshot.base, block: joined(file), threads, kind: 'lines', mode: info.mode & 0o777, file: hashOf(written),
       swap: { at: 0, now: content, undo: bytes.toString('latin1'), before: [], after: [] },
-    }].slice(-MAX_REVERTED);
-    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
-    await this.refresh();
-    return 'reverted';
+    });
   }
 
   /** Deletes a new file, all its parts together; `undoRevert` brings it back with its comments. */
@@ -1305,13 +1325,10 @@ export class ReviewSession {
     if (revertBlock(bytes.toString('latin1'), block, '')?.content !== '') return 'changed';
     await unlink(target);
     const threads = file.blocks.flatMap((part) => this.threadsOf(part));
-    this.#state.reverted = [...(this.#state.reverted ?? []), {
-      id: randomUUID(), base: this.snapshot.base, block, threads, kind: 'deleted' as const, mode: info.mode & 0o777, file: '',
+    return this.#takeOut({
+      id: randomUUID(), base: this.snapshot.base, block, threads, kind: 'deleted', mode: info.mode & 0o777, file: '',
       swap: { at: 0, now: '', undo: bytes.toString('latin1'), before: [], after: [] },
-    }].slice(-MAX_REVERTED);
-    this.#state.threads = this.#state.threads.filter((thread) => !threads.includes(thread));
-    await this.refresh();
-    return 'reverted';
+    });
   }
 
   /** Puts the reverted block back into the file, with its comments, to be read again. */

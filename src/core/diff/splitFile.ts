@@ -240,7 +240,7 @@ function wereWhole(before: Outline, run: readonly DiffLine[]): boolean {
 }
 
 /** The rows of what the title of a block names. A side is missing where the title does not say how far it goes. */
-export interface Frame {
+interface Frame {
   /** With the comment above. */
   readonly start?: number;
   /** The first row after the comment. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { inTurns } from '../../src/core/util/limit.ts';
@@ -106,6 +106,63 @@ test('a file written again after it was compared does not lend its content to th
   assert.doesNotMatch(await title(), /Three/);
   project.write('a.md', '# Two\n');
   assert.match(await title(), /Two/);
+});
+
+test('a git.exe in the project does not run instead of Git', { skip: process.platform !== 'win32' }, async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', fn('one'));
+  project.commit('start');
+  project.edit('a.ts', 'step3("one")', 'changed("one")');
+  copyFileSync(path.join(process.env['SystemRoot']!, 'System32', 'whoami.exe'), path.join(project.root, 'git.exe'));
+  // With this set, Windows would not look in the project anyway.
+  const name = 'NoDefaultCurrentDirectoryInExePath';
+  const before = process.env[name];
+  delete process.env[name];
+  t.after(() => {
+    if (before !== undefined) process.env[name] = before;
+  });
+  const session = await project.open();
+  assert.deepEqual(session.snapshot.files.map(({ path: file }) => file), ['a.ts', 'git.exe']);
+});
+
+test('the old version of a file is read once for the page', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', fn('one'));
+  project.write('b.ts', fn('two'));
+  project.commit('start');
+  project.edit('a.ts', 'step3("one")', 'changed("one")');
+  project.edit('b.ts', 'step3("two")', 'changed("two")');
+  const session = await project.open();
+  const highlighter = new Highlighter();
+  const [a, b] = session.snapshot.files;
+  const lines = await highlighter.oldLines(session, a!);
+  assert.equal(lines.join('\n'), fn('one').replace(/\n$/, ''));
+  assert.equal(await highlighter.oldLines(session, a!), lines);
+  assert.equal((await highlighter.oldLines(session, b!)).join('\n'), fn('two').replace(/\n$/, ''));
+});
+
+test('a file decided as a whole is looked at once, however many blocks it has', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', fn('one'));
+  project.commit('start');
+  project.edit('a.ts', 'step3("one")', 'changed("one")');
+  project.write('new.ts', Array.from({ length: 30 }, (_, index) => fn(`f${index}`)).join('\n'));
+  const session = await project.open();
+  const parts = session.findFile('new.ts')!.blocks;
+  const [old] = session.findFile('a.ts')!.blocks;
+  assert.ok(parts.length >= 30);
+  session.approveAll(parts.slice(1));
+  session.approve(old!.id);
+  let looks = 0;
+  const real = session.pieceStatus.bind(session);
+  session.pieceStatus = (part) => {
+    looks++;
+    return real(part);
+  };
+  // One part left keeps all of the file open.
+  assert.deepEqual(session.filterOk(blocks(session), false), parts);
+  assert.deepEqual(session.filterOk(blocks(session), true), [old]);
+  assert.equal(looks, 4);
 });
 
 test('nothing is written to disk when nothing has changed', async (t) => {

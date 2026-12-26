@@ -2,13 +2,14 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { pathKey } from '../../core/util/pathKey.ts';
+import { plural } from '../../core/util/plural.ts';
 import { changedPart, firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
 import type { ReviewSession } from '../../session/session.ts';
 import type { Shortcuts } from '../shortcuts.ts';
-import { filterView, listedPaths } from '../../session/view/files.ts';
-import { newsAbout, newsText, partOf, pieceWords, plural, restHidden, revertWords, sentence, titleCase, titleOf } from '../../session/view/words.ts';
+import { filesNextTo, filterView, listedPaths } from '../../session/view/files.ts';
+import { newsAbout, newsText, partOf, pieceWords, restHidden, revertWords, sentence, titleCase, titleOf } from '../../session/view/words.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -22,7 +23,7 @@ export const STATUS: Record<BlockStatus, { text: string; icon: string; color: st
 };
 
 /** The user's own version of a block, while it is being written. */
-export interface Writing {
+interface Writing {
   readonly blockId: string;
   readonly document: vscode.TextDocument;
   /** The lines it takes now. */
@@ -350,15 +351,10 @@ export class EditorReview {
   #fileNextTo(uri: vscode.Uri, by: 1 | -1): Block[] | undefined {
     const session = this.#session();
     if (!session) return undefined;
-    const files = listedPaths(session)
+    return filesNextTo(session, this.fileOf(uri)?.path ?? null, by)
       .map((name) => session.findFile(name))
       .filter((file) => file !== undefined)
-      .filter((file) => fitsEditor(file));
-    const index = files.findIndex((file) => file.path === this.fileOf(uri)?.path);
-    const others = by === 1 ? files.slice(index + 1) : files.slice(0, Math.max(index, 0)).reverse();
-    // From a file the filter hides, either way leads to those it shows.
-    if (files[index] && !session.isShown(files[index].path)) others.push(...(by === 1 ? files : files.toReversed()));
-    return others.filter((file) => session.isShown(file.path))
+      .filter((file) => fitsEditor(file))
       .map((file) => file.blocks.filter((block) => block.kind === 'code' && isStop(session, block)))
       .find((blocks) => blocks.length > 0);
   }

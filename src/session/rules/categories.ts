@@ -21,7 +21,7 @@ interface Entry extends Category {
 }
 
 /** What it takes to bring a deleted category back. */
-export interface DeletedCategory {
+interface DeletedCategory {
   readonly entry: Category;
   readonly rules: string;
   readonly index: number;

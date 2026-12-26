@@ -225,7 +225,6 @@ const IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg
 const TEXTS = ['text/plain', 'text/markdown', 'text/latex', 'application/json', 'text/html'];
 
 /** Terminals color their text with marks that mean nothing here. */
-// eslint-disable-next-line no-control-regex
 const COLORS = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 function shownText(name: string, text: string): ShownOutput {

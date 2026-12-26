@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
  */
 
 /** What is used of a node in the tree. */
-export interface SyntaxNode {
+interface SyntaxNode {
   readonly id: number;
   readonly type: string;
   readonly text: string;

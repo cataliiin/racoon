@@ -20,6 +20,13 @@
 - Blocks that are only parts of a long function say so: which change it is out of how many, and how long the function is.
 - **Review From…** is easier to read: each commit shows only its own details, the title says what the highlighted row would review, and what you review now is always checked, even when it starts at an old commit or on another branch.
 
+**Fixed**
+
+- On Windows, a `git.exe` in the project no longer runs instead of Git.
+- New files with hundreds of blocks no longer slow down the list and the writing of comments.
+- With `racoon.contextLines` above 3, the panel no longer starts Git after every letter of a comment.
+- When Git fails right after your code was written to the file, Racoon says so, instead of saying that the block has other changes.
+
 ## 0.1.1
 
 **New**

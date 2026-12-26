@@ -1,11 +1,10 @@
+import { CONTEXT_LINES } from './contextLines.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './splitFile.ts';
 import { TRIVIA } from './symbols.ts';
 import { type Declaration, type Outline, outlineOf } from './syntax.ts';
 import type { Block, DiffLine } from '../types.ts';
 
-/** Lines around a change that is not in a function; as in Git. */
-const CONTEXT = 3;
 /** Changes with at most this many unchanged lines between them are read together. Git joins those with up to six. */
 const TOGETHER = 4;
 
@@ -56,7 +55,7 @@ function runsOf(lines: readonly RawLine[]): Span[] {
  */
 export function splitHunk(hunk: RawHunk): RawHunk[] {
   const runs = runsOf(hunk.lines);
-  const cuts = runs.slice(1).filter((run, index) => run.start - runs[index]!.end > TOGETHER).map(({ start }) => start - CONTEXT);
+  const cuts = runs.slice(1).filter((run, index) => run.start - runs[index]!.end > TOGETHER).map(({ start }) => start - CONTEXT_LINES);
   if (cuts.length === 0) return [hunk];
   const count = (some: readonly RawLine[], other: RawLine['kind']) => some.filter(({ kind }) => kind !== other).length;
   let [oldStart, newStart] = [hunk.oldStart, hunk.newStart];
@@ -229,8 +228,8 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
   }
   for (const span of rest) {
     const { start, end } = span;
-    while (span.start > 0 && start - span.start < CONTEXT && !isTaken[span.start - 1]) span.start--;
-    while (span.end < lines.length && span.end - end < CONTEXT && !isTaken[span.end]) span.end++;
+    while (span.start > 0 && start - span.start < CONTEXT_LINES && !isTaken[span.start - 1]) span.start--;
+    while (span.end < lines.length && span.end - end < CONTEXT_LINES && !isTaken[span.end]) span.end++;
 
     const shown = Array.from({ length: span.end - span.start }, (_, index): DiffLine => {
       const at = span.start + index;

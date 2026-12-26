@@ -552,7 +552,6 @@ function continueCode(block: BlockView, entry: Entry): void {
   post({ type: 'propose', blockId: block.id });
 }
 
-/** Takes back the last decision about the block. */
 /** Takes back what was done last, wherever it was: after a decision the page has moved on to the next block. */
 function undoLast(): void {
   const block = state?.file?.blocks.find(({ id }) => id === lastCancelled);

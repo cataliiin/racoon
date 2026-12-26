@@ -1,5 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { plural } from '../../core/util/plural.ts';
 import type { Categories, Category } from '../../session/rules/categories.ts';
 import { type Ignorable, ruleFor } from '../../session/rules/ignoreRules.ts';
 import type { ReviewSession } from '../../session/session.ts';
@@ -9,10 +10,6 @@ const EDIT: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('settings
 const CLEAR: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('clear-all'), tooltip: 'Show All Files' };
 
 type Row = vscode.QuickPickItem & { readonly id: string };
-
-function plural(count: number, one: string): string {
-  return `${count} ${count === 1 ? one : `${one}s`}`;
-}
 
 /** Names are plain text, but labels turn `$(name)` into an icon. */
 const plain = (text: string) => text.replaceAll('$(', '$\u200b(');

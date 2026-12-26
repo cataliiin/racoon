@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 export class GitError extends Error {
   readonly exitCode: number | null;
@@ -15,6 +17,24 @@ interface GitOptions {
   env?: Record<string, string>;
 }
 
+let found: string | null = null;
+
+/**
+ * Windows looks for a program first in the folder it starts in, which is the project here: a `git.exe`
+ * in there would run instead of Git. So Git is looked for only where the system keeps its programs.
+ */
+function program(): string {
+  if (process.platform !== 'win32') return 'git';
+  if (found !== null && existsSync(found)) return found;
+  found = (process.env['PATH'] ?? '').split(path.delimiter)
+    .map((folder) => folder.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((folder) => path.isAbsolute(folder))
+    .map((folder) => path.join(folder, 'git.exe'))
+    .find((file) => existsSync(file)) ?? null;
+  if (found === null) throw new GitError('Git could not start: there is no git.exe in the folders of PATH.', null);
+  return found;
+}
+
 /** Runs Git without a shell and without touching the user's index or locks. */
 export function git(cwd: string, args: readonly string[], options: GitOptions = {}): Promise<Buffer> {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -26,7 +46,7 @@ export function git(cwd: string, args: readonly string[], options: GitOptions = 
   Object.assign(env, { LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }, options.env);
 
   return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd, env, windowsHide: true });
+    const child = spawn(program(), args, { cwd, env, windowsHide: true });
     const output: Buffer[] = [];
     const problems: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => output.push(chunk));

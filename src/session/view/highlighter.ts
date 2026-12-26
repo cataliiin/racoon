@@ -11,12 +11,14 @@ import type { ReviewSession } from '../session.ts';
 
 export type Colors = readonly (readonly Token[])[] | null;
 
-/** Colors and structure of whole files; a hunk alone may start inside a comment or string. */
+/** Text, colors and structure of whole files; a hunk alone may start inside a comment or string. */
 export class Highlighter {
   readonly #colors = new Map<string, Colors>();
   readonly #documents = new Map<string, Document | null>();
   readonly #languages = new Map<string, string | null>();
   readonly #tables = new Map<string, Table | 'damaged' | null>();
+  /** Of the file read last: the page is made again after every letter of a comment. */
+  #old: { readonly blob: string; readonly lines: readonly string[] } | null = null;
 
   colors(session: ReviewSession, file: FileChange): Promise<{ before: Colors; after: Colors }> {
     return this.#both(session, file, this.#colors, (name, code) => highlightLines(name, code.replaceAll('\r\n', '\n')));
@@ -33,6 +35,16 @@ export class Highlighter {
 
   tables(session: ReviewSession, file: FileChange): Promise<{ before: Table | 'damaged' | null; after: Table | 'damaged' | null }> {
     return this.#both(session, file, this.#tables, (name, source) => readTable(name, source) ?? 'damaged');
+  }
+
+  /** The lines of the old version; none when there is nothing to read. */
+  async oldLines(session: ReviewSession, { oldBlob: blob }: FileChange): Promise<readonly string[]> {
+    if (this.#old?.blob === blob) return this.#old.lines;
+    const text = await readBlob(session.repository.root, blob);
+    if (!text) return [];
+    const lines = text.split('\n');
+    this.#old = { blob, lines };
+    return lines;
   }
 
   async #both<T>(

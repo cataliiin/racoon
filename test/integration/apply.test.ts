@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { currentCode } from '../../src/core/types.ts';
-import type { ReviewSession } from '../../src/session/session.ts';
+import type { Adopted, ReviewSession } from '../../src/session/session.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 function propose(session: ReviewSession, id: string, change: (code: string) => string): string {
@@ -222,4 +222,33 @@ test('changes elsewhere are refused once the file is another one', async (t) => 
   const content = project.read('a.ts');
   assert.equal(await session.apply(session.drafts[0]!.id), 'changed');
   assert.equal(project.read('a.ts'), content);
+});
+
+test('when Git fails right after writing, the block stays to be read and the comment is kept', async (t) => {
+  const project = new Project(t);
+  project.write('a.txt', 'one\ntwo\nthree\n');
+  project.commit('start');
+  project.write('a.txt', 'one\nagent\nthree\n');
+  const session = await project.open();
+  session.saveDraft(blocks(session)[0]!.id, { comment: 'Keep this', code: 'one\nmine\nthree' });
+  const real = session.refresh.bind(session);
+  let calls = 0;
+  session.refresh = async () => {
+    if (++calls === 2) session.error = 'Git failed';
+    else await real();
+  };
+  let adopted: Adopted | undefined;
+  assert.equal(await session.apply(session.drafts[0]!.id, (result) => (adopted = result)), 'review');
+  assert.equal(adopted!.unread, true);
+  assert.equal(adopted!.block, null);
+  assert.equal(project.read('a.txt'), 'one\nmine\nthree\n');
+
+  await session.refresh();
+  assert.equal(session.error, null);
+  assert.equal(session.status(blocks(session)[0]!), 'draft');
+  assert.deepEqual(session.drafts.map(({ comment, code }) => [comment, code]), [['Keep this', undefined]]);
+
+  // It can still be taken back.
+  assert.equal(await session.undoEdit(adopted!.own), 'restored');
+  assert.equal(project.read('a.txt'), 'one\nagent\nthree\n');
 });

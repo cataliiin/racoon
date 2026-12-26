@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { arrangeFiles, buildFile, isRewritten, type FileOnDisk } from '../core/diff/blocks.ts';
+import { CONTEXT_LINES } from '../core/diff/contextLines.ts';
 import { mayHavePieces } from '../core/diff/functionBlocks.ts';
 import { inTurns } from '../core/util/limit.ts';
 import { isNotebook } from '../core/formats/notebook.ts';
@@ -20,7 +21,7 @@ const DIFF = [
   '-c', `core.bigFileThreshold=${LARGE}`,
   '-c', 'core.quotePath=false', '-c', 'core.safecrlf=false', '-c', 'core.fsmonitor=false',
   'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--full-index',
-  '--unified=3', '--inter-hunk-context=0', '--diff-algorithm=histogram', '--indent-heuristic',
+  `--unified=${CONTEXT_LINES}`, '--inter-hunk-context=0', '--diff-algorithm=histogram', '--indent-heuristic',
   '--find-renames', '--ignore-submodules=none', '--submodule=short', '-O/dev/null',
   '--src-prefix=a/', '--dst-prefix=b/',
 ];

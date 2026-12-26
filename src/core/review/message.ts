@@ -31,7 +31,7 @@ export interface MessageForm {
 
 export const DEFAULT_FORM: MessageForm = { note: '', code: true, verified: true, reply: true };
 
-export function lineRange(start: number, count: number): string {
+function lineRange(start: number, count: number): string {
   if (start < 0) return '';
   if (count <= 0) return `after line ${start}`;
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;

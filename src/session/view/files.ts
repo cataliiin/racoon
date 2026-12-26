@@ -13,8 +13,7 @@ export function listedPaths(session: ReviewSession): string[] {
 /** What the filter does to the list; null when there is none. */
 export function filterView(session: ReviewSession): FilterView | null {
   if (session.filter.size === 0) return null;
-  const left = (paths: readonly string[]) => paths.flatMap((path) => session.findFile(path)?.blocks ?? [])
-    .filter((block) => session.pieceStatus(block) !== 'ok');
+  const left = (paths: readonly string[]) => session.filterOk(paths.flatMap((path) => session.findFile(path)?.blocks ?? []), false);
   const paths = listedPaths(session);
   const hidden = left(paths.filter((path) => !session.isShown(path)));
   return {
@@ -34,16 +33,21 @@ export function isOpen(session: ReviewSession, path: string): boolean {
     session.fileThreads(path).some((thread) => thread.state === 'draft');
 }
 
-/** The file before or after this one, and the block to start from. Files where all is OK count only if asked for. */
-export function fileNextTo(
-  session: ReviewSession, path: string | null, by: 1 | -1, withOk: boolean,
-): { path: string; blockId?: string } | null {
+/** The files shown that come before or after one, the nearest first. */
+export function filesNextTo(session: ReviewSession, path: string | null, by: 1 | -1): string[] {
   const paths = listedPaths(session);
   const index = paths.indexOf(path ?? '');
   const others = by === 1 ? paths.slice(index + 1) : paths.slice(0, Math.max(index, 0)).reverse();
   // From a file the filter hides, either way leads to those it shows.
   if (path !== null && !session.isShown(path)) others.push(...(by === 1 ? paths : paths.toReversed()));
-  const next = others.find((other) => session.isShown(other) && (withOk || isOpen(session, other)));
+  return others.filter((other) => session.isShown(other));
+}
+
+/** The file before or after this one, and the block to start from. Files where all is OK count only if asked for. */
+export function fileNextTo(
+  session: ReviewSession, path: string | null, by: 1 | -1, withOk: boolean,
+): { path: string; blockId?: string } | null {
+  const next = filesNextTo(session, path, by).find((other) => withOk || isOpen(session, other));
   if (next === undefined) return null;
   const file = session.findFile(next);
   const blocks = file ? session.stopsIn(file, withOk) : [];

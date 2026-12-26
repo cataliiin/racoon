@@ -155,13 +155,14 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   /** The user's code is in the file: say so and offer to tell the agent about it. */
-  async function afterWriting({ complete, block, own }: Adopted): Promise<void> {
+  async function afterWriting({ complete, unread, block, own }: Adopted): Promise<void> {
     if (block) decisions.push({ path: block.path, id: block.id, own });
     const undo = 'Undo';
     const comment = 'Comment for the Agent';
     const answer = !complete
       ? await vscode.window.showWarningMessage(
-          'Your code is in the file, but the block also holds other changes and still has to be read.', undo,
+          unread ? 'Your code is in the file, but the project could not be read after that, so the block still has to be read.'
+            : 'Your code is in the file, but the block also holds other changes and still has to be read.', undo,
         )
       : block
         ? await vscode.window.showInformationMessage('Your code is in the file and marked Ok.', comment, undo)
@@ -878,7 +879,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     const ignored = current?.ignored.length ?? 0;
     ignoredView.description = ignored === 1 ? '1 file' : `${ignored} files`;
     view.badge =
-      total > done ? { value: total - done, tooltip: `Not Ok yet: ${amountOf(current!, allBlocks(current!.snapshot).filter((block) => current!.pieceStatus(block) !== 'ok'))}` } : undefined;
+      total > done ? { value: total - done, tooltip: `Not Ok yet: ${amountOf(current!, current!.filterOk(allBlocks(current!.snapshot), false))}` } : undefined;
     const lines = [
       current?.error,
       current && finishedText(current),

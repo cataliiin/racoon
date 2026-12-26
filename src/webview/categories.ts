@@ -1,3 +1,4 @@
+import { plural } from '../core/util/plural.ts';
 import type { CategoriesState, CategoryView, FromCategories, ToCategories } from '../shared/protocol.ts';
 import { button, h, swap, textarea } from './common/dom.ts';
 
@@ -18,10 +19,6 @@ let naming: string | null = null;
 const typed = new Map<string, { rules: string; change: number }>();
 let changes = 0;
 let saving: { id: string; timer: number } | null = null;
-
-function plural(count: number, one: string): string {
-  return `${count} ${count === 1 ? one : `${one}s`}`;
-}
 
 function rulesOf({ id, rules }: CategoryView): string {
   return typed.get(id)?.rules ?? rules;

@@ -2,6 +2,7 @@ import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type MediaKind, mediaType } from '../../core/formats/media.ts';
 import { changedLines } from '../../core/review/message.ts';
 import { type Anchor, type Block, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
+import { plural } from '../../core/util/plural.ts';
 import type { News, ReviewSession } from '../session.ts';
 
 const CHANGE = { added: 'new code', modified: 'modified', removed: 'deleted code' } as const;
@@ -93,10 +94,6 @@ export function newsAbout(session: ReviewSession, blocks: readonly Block[]): str
 export function requestsText(session: ReviewSession): string | null {
   const { changed, total } = session.requests;
   return total === 0 ? null : `${changed} of ${plural(total, 'open request')} changed`;
-}
-
-export function plural(count: number, one: string): string {
-  return `${count} ${one}${count === 1 ? '' : 's'}`;
 }
 
 /** How much there is among some blocks: a file that is decided as a whole is a file, not a block. */

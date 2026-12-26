@@ -1,3 +1,4 @@
+import { plural } from '../core/util/plural.ts';
 import type { Hints } from '../shared/shortcuts.ts';
 import { isHeld, reportFocus } from './common/keys.ts';
 import type { FromRecap, PartView, RecapItem, RecapState, ToRecap } from '../shared/protocol.ts';
@@ -14,10 +15,6 @@ let state: RecapState | null = null;
 /** `text` is the message exactly as it gets copied; `later` is what stays out of it; `last` was already sent. */
 type View = 'message' | 'text' | 'later' | 'last';
 let view: View = 'message';
-
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function quiet(label: string, onClick: () => void, key: string, title = ''): HTMLButtonElement {
   return button(label, onClick, { key, class: 'ghost', title });

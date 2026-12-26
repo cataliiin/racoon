@@ -2,7 +2,8 @@ import { allBlocks, type Block } from '../../core/types.ts';
 import type { RaccoonRest, RaccoonStep } from '../../shared/protocol.ts';
 import type { RefreshStep, ReviewSession } from '../session.ts';
 import type { Scope } from '../store.ts';
-import { amountOf, finishedText, plural, titleOf } from './words.ts';
+import { plural } from '../../core/util/plural.ts';
+import { amountOf, finishedText, titleOf } from './words.ts';
 
 /** More names than this cannot be read in passing. */
 const MAX_NAMES = 40;
