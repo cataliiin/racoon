@@ -27,12 +27,16 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 
 **When a change is inside a function of up to 64 lines, the block is the whole function**, with the comment above it. The changed lines are marked, and several changes in the same function are read, marked Ok and reverted together. In a class, that is each method; in tests, each `it` or `test`.
 
-**Everywhere else a block is a group of neighbouring changed lines**, with up to three unchanged lines around them. Changes with at most four unchanged lines between them share a block. This is how you see:
+**A block is about one function**, so your Ok or comment never covers its neighbours by accident. A new or deleted function has its own block too, even right next to one that changed. Git compares only lines, so in such places Racoon compares each function again with its own old version, found by name.
+
+**Everywhere else a block is a group of neighbouring changed lines**, with up to three unchanged lines around them. Changes with at most four unchanged lines between them share a block, unless they are in different functions. This is how you see:
 
 - Longer functions, and code outside functions.
 - Functions of one or two lines.
-- Deleted functions, and changes over several functions that cannot be told apart.
+- Deleted functions, each on its own.
 - Languages other than JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+
+Functions stay together in one block only when it is not clear which became which: one was renamed and others are next to it, or most of its code moved to a new one. Then you see what Git shows.
 
 **The parts of a long function** say so next to its name, for example **change 1 of 3** and **lines 91-99 of a 156-line function**. Each part is marked Ok on its own.
 

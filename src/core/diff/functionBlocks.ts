@@ -1,4 +1,5 @@
 import { CONTEXT_LINES } from './contextLines.ts';
+import { type Paired, pairFunctions } from './pairFunctions.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './splitFile.ts';
 import { TRIVIA } from './symbols.ts';
@@ -38,12 +39,15 @@ function wholeDiff({ hunks }: RawFile, oldText: string): RawLine[] | null {
   return lines;
 }
 
-/** Where the changes are, each as long as it goes without a line that stayed. */
-function runsOf(lines: readonly RawLine[]): Span[] {
+/**
+ * Where the changes are, each as long as it goes without a line that stayed.
+ * @param cuts lines where a change ends too
+ */
+function runsOf(lines: readonly RawLine[], cuts?: ReadonlySet<number>): Span[] {
   const runs: Span[] = [];
   lines.forEach(({ kind }, index) => {
     if (kind === 'context') return;
-    if (runs.at(-1)?.end === index) runs.at(-1)!.end++;
+    if (runs.at(-1)?.end === index && !cuts?.has(index)) runs.at(-1)!.end++;
     else runs.push({ start: index, end: index + 1 });
   });
   return runs;
@@ -107,6 +111,21 @@ function depthOf(text: string): number {
   return (text.match(/[([{]/g)?.length ?? 0) - (text.match(/[)\]}]/g)?.length ?? 0);
 }
 
+/** Where the changes of one function touch those of the next, and what is between functions closes the brackets it opens. */
+function cutsBetween({ lines, groups, inside }: Paired, texts: readonly string[]): Set<number> {
+  const cuts = new Set<number>();
+  let depth = 0;
+  lines.forEach(({ kind }, index) => {
+    if (index > 0 && groups[index] !== groups[index - 1]) {
+      const isTouching = kind !== 'context' && lines[index - 1]!.kind !== 'context';
+      if (isTouching && depth === 0) cuts.add(index);
+      if (!isTouching) depth = 0;
+    }
+    if (kind !== 'context' && !inside[index]) depth += depthOf(texts[index]!) * (kind === 'added' ? 1 : -1);
+  });
+  return cuts;
+}
+
 /** Blank lines and braces, which are not read for themselves. */
 const isFiller = (texts: readonly string[]) => texts.every(isOnlyCloser);
 
@@ -119,15 +138,19 @@ const isFiller = (texts: readonly string[]) => texts.every(isOnlyCloser);
  * @param oldText the old version, one character per byte
  */
 export function functionPieces(path: string, raw: RawFile, oldText: string): Piece[] | null {
-  const lines = wholeDiff(raw, oldText);
-  if (!lines) return null;
+  const whole = wholeDiff(raw, oldText);
+  if (!whole) return null;
+  const now = whole.filter(({ kind }) => kind !== 'removed');
+  const file = now.map((line) => decodeBytes(line.raw));
+  const outline = outlineOf(path, now.at(-1)?.noNewline ? file : [...file, '']);
+  const before = outlineOf(path, oldText.split('\n').map(decodeBytes));
+  if (!outline || !before) return null;
+  slide(whole, outline);
+  const paired = pairFunctions(whole, outline, before);
+  const { lines, groups, inside } = paired;
   const texts = lines.map((line) => decodeBytes(line.raw));
   const current = lines.flatMap(({ kind }, index) => (kind === 'removed' ? [] : [index]));
-  const file = current.map((index) => texts[index]!);
-  const outline = outlineOf(path, lines[current.at(-1) ?? -1]?.noNewline ? file : [...file, '']);
-  const before = outlineOf(path, [...oldText.split('\n').map(decodeBytes)]);
-  if (!outline || !before) return null;
-  slide(lines, outline);
+  const cuts = cutsBetween(paired, texts);
   // The row in the file now of each line, or of the first one after it.
   const rows: number[] = [];
   let row = 0;
@@ -139,7 +162,7 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
     longest: Math.max(LONGEST_FUNCTION, ...spans.map(({ start, end }) => end - start)),
     isNested: spans.every(({ isNested }) => isNested),
   });
-  const runs = runsOf(lines);
+  const runs = runsOf(lines, cuts);
   for (const run of runs) {
     const inRun = Array.from({ length: run.end - run.start }, (_, index) => run.start + index);
     const added = inRun.filter((index) => lines[index]!.kind === 'added');
@@ -192,25 +215,28 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
   // How many brackets the lines up to here open for the change, less those they close.
   const depths: number[] = [0];
   lines.forEach(({ kind }, index) => depths.push(depths[index]! + (kind === 'context' ? 0 : depthOf(texts[index]!) * (kind === 'added' ? 1 : -1))));
-  let taken = together.filter((span) => isShort(span) && isComplete(span));
+  const good = new Set(together.filter((span) => isShort(span) && isComplete(span)));
   // What Git shows as one change is taken apart into complete pieces, or not at all.
-  const touches = (span: Span, run: Span) => span.start < run.end && run.start < span.end;
-  for (let count = -1; count !== taken.length;) {
-    count = taken.length;
-    const isWrong = (run: Span) => {
-      if (together.some((span) => touches(span, run) && !taken.includes(span))) return true;
-      const cuts = taken.flatMap(({ start, end }) => [start, end]).filter((at) => at > run.start && at < run.end);
-      return cuts.some((at) => depths[at] !== depths[run.start]);
-    };
-    const wrong = runs.filter(isWrong);
-    taken = taken.filter((span) => !wrong.some((run) => touches(span, run)));
+  let next = 0;
+  const touching = runs.map((run) => {
+    while (next < together.length && together[next]!.end <= run.start) next++;
+    const spans: typeof together = [];
+    for (let index = next; index < together.length && together[index]!.start < run.end; index++) spans.push(together[index]!);
+    return { run, spans };
+  });
+  for (let count = -1; count !== good.size;) {
+    count = good.size;
+    const wrong = touching.filter(({ run, spans }) => spans.some((span) => !good.has(span)) || spans
+      .flatMap(({ start, end }) => [start, end]).some((at) => at > run.start && at < run.end && depths[at] !== depths[run.start]));
+    wrong.forEach(({ spans }) => spans.forEach((span) => good.delete(span)));
   }
+  const taken = [...good];
 
   const isTaken = new Uint8Array(lines.length);
   const take = ({ start, end }: Span) => isTaken.fill(1, start, end);
   taken.forEach(take);
-  const rest: (Span & { frame?: Block['frame']; part?: Block['part']; named?: readonly Declaration[]; isOne?: boolean })[] = [];
-  for (const run of runsOf(lines.map((line, index) => (isTaken[index] ? { ...line, kind: 'context' } : line)))) {
+  const rest: (Span & { group?: number; frame?: Block['frame']; part?: Block['part']; named?: readonly Declaration[]; isOne?: boolean })[] = [];
+  for (const run of runsOf(lines.map((line, index) => (isTaken[index] ? { ...line, kind: 'context' } : line)), cuts)) {
     // Blank lines and braces go with the function next to them. In new code that starts with
     // a function they come after each, or else before.
     const [above, below] = [taken.find(({ end }) => end === run.start), taken.find(({ start }) => start === run.end)];
@@ -223,13 +249,18 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
     }
     const last = rest.at(-1);
     const isNear = last && run.start - last.end <= TOGETHER && !isTaken.subarray(last.end, run.start).includes(1);
-    if (isNear) last.end = run.end;
-    else rest.push({ ...run });
+    // One block is about one function.
+    const group = groups.slice(run.start, run.end).findLast((_, index) => inside[run.start + index]);
+    if (isNear && (group === undefined || last.group === undefined || last.group === group)) {
+      last.end = run.end;
+      if (group !== undefined) last.group = group;
+    } else rest.push({ ...run, ...(group !== undefined && { group }) });
   }
   for (const span of rest) {
     const { start, end } = span;
-    while (span.start > 0 && start - span.start < CONTEXT_LINES && !isTaken[span.start - 1]) span.start--;
-    while (span.end < lines.length && span.end - end < CONTEXT_LINES && !isTaken[span.end]) span.end++;
+    const isAround = (index: number) => lines[index]?.kind === 'context' && !isTaken[index];
+    while (start - span.start < CONTEXT_LINES && isAround(span.start - 1)) span.start--;
+    while (span.end - end < CONTEXT_LINES && isAround(span.end)) span.end++;
 
     const shown = Array.from({ length: span.end - span.start }, (_, index): DiffLine => {
       const at = span.start + index;

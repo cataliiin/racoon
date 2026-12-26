@@ -107,7 +107,7 @@ function nameOf(declaration: Declaration | undefined): string | null {
 }
 
 /** Fewer lines than this inside another function are only a helper. */
-const HELPER = 3;
+export const HELPER = 3;
 
 /** What is long enough to be named, or read, for itself. */
 const withoutHelpers = (chain: readonly Declaration[]) =>
@@ -131,7 +131,7 @@ export const LONGEST_FUNCTION = 64;
 /** Rows of a file; the last one is not included. */
 export interface Rows { readonly start: number; readonly end: number }
 
-const isFunction = ({ kind }: Pick<Declaration, 'kind'>) => kind === 'function' || kind === 'part';
+export const isFunction = ({ kind }: Pick<Declaration, 'kind'>) => kind === 'function' || kind === 'part';
 
 /** Whether the function that has this row starts before it. */
 export function isInsideFunction(outline: Outline, row: number): boolean {
@@ -139,7 +139,7 @@ export function isInsideFunction(outline: Outline, row: number): boolean {
 }
 
 /** Where a declaration starts, together with the comment right above it. */
-function startWithComment({ trivia }: Outline, { start }: Declaration): number {
+export function startWithComment({ trivia }: Outline, { start }: Declaration): number {
   let first = start;
   while (start - first < LONGEST_FUNCTION && trivia.has(first - 1)) first--;
   return first;

@@ -108,9 +108,6 @@ test('new functions next to each other are reviewed, commented and put back one 
 });
 
 test('a change is not cut where a part of it could not be put back alone', async (t) => {
-  // Git takes the end of the new function for the end of the old one.
-  const mixed = await changed(t, fn('one') + fn('last'), fn('one', 'changed') + fn('two') + fn('last'));
-  assert.deepEqual(shape(mixed.session), ['one(), two() 23 whole']);
   // The function is in the middle of an object that is new too.
   const inside = `const a = {\n${'  b: 1,\n'.repeat(5)}  run() {\n    c();\n    d();\n  },\n  e: 1,\n};\n`;
   const object = await changed(t, fn('one'), fn('one') + inside);
@@ -211,12 +208,13 @@ test('short declarations, classes and types have only their own lines', async (t
   assert.deepEqual(await around('// Cart.\nclass Cart {\n  total = 0;\n}\n', 'total = 0', 'total = 1'), [' // Cart.', ' class Cart {', '-  total = 0;', '+  total = 1;', ' }']);
 });
 
-test('a block with two names goes from the start of the first to the end of the second', async (t) => {
+test('changes near each other in two long functions are two blocks', async (t) => {
   const old = `${fn('one')}${long('a', 80)}${long('b', 80)}${fn('two')}`;
   const { session } = await changed(t, old, old.replace('aStep77()', 'x()').replace('bStep0()', 'y()'));
-  assert.deepEqual(blocks(session).map(({ label }) => label), ['a(), b()']);
-  const [lines] = read(session);
-  assert.deepEqual([lines![0], lines!.at(-1)], ['   aStep74();', '   bStep3();']);
+  assert.deepEqual(blocks(session).map(({ label }) => label), ['a()', 'b()']);
+  const [a, b] = read(session);
+  assert.deepEqual([a![0], a!.at(-1)], ['   aStep74();', ' }']);
+  assert.deepEqual([b![0], b!.at(-1)], [' function b() {', '   bStep3();']);
 });
 
 test('blocks of one long function tell which part of it they are', async (t) => {
@@ -231,9 +229,10 @@ test('blocks of one long function tell which part of it they are', async (t) => 
     'big() change 3 of 3 · line 80 of an 80-line function',
     'next() line 151 of a 90-line function',
   ]);
-  // A block about two functions counts for both, but does not say which one it is a part of.
   assert.deepEqual(await places('bigStep30()', 'bigStep77()', 'nextStep0()'), [
-    'big() change 1 of 2 · line 50 of an 80-line function', 'big(), next() lines 97-101',
+    'big() change 1 of 2 · line 50 of an 80-line function',
+    'big() change 2 of 2 · line 97 of an 80-line function',
+    'next() line 101 of a 90-line function',
   ]);
   // Whole functions, and what is new or deleted as a whole, are not parts.
   assert.deepEqual(await places('step3("one")'), ['one() line 5']);

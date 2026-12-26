@@ -1,3 +1,4 @@
+import { alignAll } from './align.ts';
 import type { LineKind } from '../types.ts';
 
 /**
@@ -14,6 +15,15 @@ export interface RawLine {
   raw: string;
   /** The file ends here without a newline. */
   noNewline: boolean;
+}
+
+/** What some lines of a file became. */
+export function partLines(old: readonly Omit<RawLine, 'kind'>[], now: readonly Omit<RawLine, 'kind'>[]): RawLine[] {
+  const steps = alignAll(old, now, ({ raw, noNewline }) => `${noNewline ? '\\' : ' '}${raw}`);
+  return steps.map(([from, to]) => {
+    const { raw, noNewline } = (to ?? from)!;
+    return { kind: from && to ? 'context' : from ? 'removed' : 'added', raw, noNewline };
+  });
 }
 
 export interface RawHunk {

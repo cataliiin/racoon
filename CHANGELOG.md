@@ -15,11 +15,11 @@
 
 - In a new or rewritten file, pointing at a block only makes the bar on its side wider. Its actions show faded in the corner, without moving the code, and a click chooses a line.
 - Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks that start or end somewhere else now have to be marked Ok again, once.
-- A block names every function it changes, not only the first of those next to each other.
+- A block is about one function. New, deleted and changed functions next to each other each have their own, where Git shows them as one change. Only those that cannot be told apart, such as renamed ones, still share a block, which names them all. Blocks taken apart by this have to be marked Ok again, once.
 - The lines around a change stop at the start and end of its function, class or type, so a block no longer shows the end of the function above under the name of another. The comment right above a function comes along whole.
 - The parts of a new or rewritten file are called blocks too, not sections. One Ok still covers the whole file.
 - Every comment says what it is about, **Whole block** with its name or **Whole file**, and the button is now **Comment on block**.
-- Changes share a block only with at most four unchanged lines between them, not six. Blocks taken apart by this have to be marked Ok again, once.
+- Changes share a block only with at most four unchanged lines between them, not six, and only in the same function. Blocks taken apart by this have to be marked Ok again, once.
 - The line numbers of a block are those of its changes, without the unchanged lines around them: `line 4`, not `lines 1-7`. The message for the agent has the same numbers, and deleted code says which line it comes after.
 - In the editor, only the changed lines are highlighted, and the actions are right above the first one.
 - Blocks that are only parts of a long function say so: which change it is out of how many, and how long the function is.

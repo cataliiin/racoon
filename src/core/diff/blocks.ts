@@ -3,7 +3,7 @@ import {
   cellLabel, type CellLines, compareCells, endsWithComma, type FileLine, isNotebook, type NotebookLines, pairCells, readNotebook,
 } from '../formats/notebook.ts';
 import { alignAll } from './align.ts';
-import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
+import { decodeBytes, partLines, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { functionPieces, type Piece, splitHunk } from './functionBlocks.ts';
 import { hunkNamer, listNames, splitFile } from './splitFile.ts';
 import type { Segment } from './symbols.ts';
@@ -154,13 +154,6 @@ function bothVersions(raw: RawFile, oldText: string | null): { old: FileLine[]; 
     }
   }
   return { old, now: [...now, ...old.slice(at)] };
-}
-
-/** What a part of a file became, line by line. */
-function partLines(old: readonly FileLine[], now: readonly FileLine[]): RawLine[] {
-  const keyOf = ({ raw, noNewline }: FileLine) => `${noNewline ? '\\' : ' '}${raw}`;
-  const steps = alignAll(old, now, keyOf);
-  return steps.map(([from, to]) => ({ kind: from && to ? 'context' : from ? 'removed' : 'added', ...(to ?? from)! }));
 }
 
 const SETTINGS = 'Notebook settings';
