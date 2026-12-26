@@ -97,7 +97,7 @@ function around(declarations: readonly Declaration[], first: number, last: numbe
 
 /** Read as one: what is inside is not named on its own. */
 function isUnit({ kind, start, end }: Declaration): boolean {
-  return isFunction({ kind }) && end - start < LONG_CONTAINER;
+  return isFunction({ kind }) && end - start < LONGEST_FUNCTION;
 }
 
 function nameOf(declaration: Declaration | undefined): string | null {
@@ -123,7 +123,7 @@ const indentOf = (text: string) => text.search(/\S/);
 export const isOnlyCloser = (text: string) => /^(?:[\s)\]};,]*|\s*end)$/.test(text);
 
 /** A function with up to this many lines is reviewed as a whole when something in it changes. */
-export const LONGEST_FUNCTION = 40;
+export const LONGEST_FUNCTION = 64;
 
 /** Rows of a file; the last one is not included. */
 export interface Rows { readonly start: number; readonly end: number }

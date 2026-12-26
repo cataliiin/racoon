@@ -29,10 +29,17 @@ test('a change in a short function shows the whole function, once', async (t) =>
   assert.equal(file!.blocks[0]!.lines.length, 14, 'nothing is left out, whatever the lines around');
 });
 
-test('up to 40 lines; a longer function stays a few lines around the change', async (t) => {
-  const old = long('a', 40) + long('b', 41);
+test('up to 64 lines; a longer function stays a few lines around the change', async (t) => {
+  const old = long('a', 64) + long('b', 65);
   const { session } = await changed(t, old, old.replace('aStep20()', 'x()').replace('bStep20()', 'x()'));
-  assert.deepEqual(shape(session), ['a() 40 whole', 'b() 7']);
+  assert.deepEqual(shape(session), ['a() 64 whole', 'b() 7']);
+});
+
+test('what is inside a function that is read as a whole has no block of its own', async (t) => {
+  const inner = '  function inner() {\n    c();\n    d();\n  }\n';
+  const old = long('a', 60).replace('  aStep20();\n', `  aStep20();\n${inner}`);
+  const { session } = await changed(t, old, old.replace('c()', 'x()'));
+  assert.deepEqual(shape(session), ['a() 64 whole']);
 });
 
 test('code outside functions, and other languages, stay as they were', async (t) => {
@@ -56,7 +63,7 @@ test('functions that are written again together have the limit too', async (t) =
   const functions = (step: string) => Array.from({ length: 6 }, (_, index) => `function f${index}() {\n${`  ${step}${index}();\n`.repeat(9)}}\n`).join('');
   const rest = long('z', 200);
   const { session } = await changed(t, rest + functions('a'), rest + functions('b').replaceAll('function f', 'function g'));
-  assert.ok(blocks(session).every(({ isFunction, newCount }) => !isFunction || newCount <= 40), shape(session).join());
+  assert.ok(blocks(session).every(({ isFunction, newCount }) => !isFunction || newCount <= 64), shape(session).join());
 });
 
 test('Ok holds for a function while the others change, and falls when it changes anywhere', async (t) => {

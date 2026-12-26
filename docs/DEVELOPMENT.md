@@ -114,11 +114,11 @@ A block is a whole short function, or a Git hunk with three context lines. In hu
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
-**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 40 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped like Git does it. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
+**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 64 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped like Git does it. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
 
 - no piece holds only a part of an old function; Git often takes the end of a new function for the end of the one above, and `slide` moves such changes first;
 - each part closes the brackets it opens;
-- functions that cannot be told apart fit in 40 lines together.
+- functions that cannot be told apart fit in 64 lines together.
 
 If not, it stays the hunk it was. A file without a parser has only hunks.
 

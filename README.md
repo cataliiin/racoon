@@ -22,7 +22,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 - **Four views:** **Changes**, **Side by side**, **New** or **Old**. Switch with `Alt+L`. [More](docs/GUIDE.md#the-panel)
 - **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
 - **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
-- **Whole functions:** a change in a function of up to 40 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
+- **Whole functions:** a change in a function of up to 64 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
 - **New files in one piece:** read from top to bottom, with a section for each function to comment on. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
 
 **See only what matters now**

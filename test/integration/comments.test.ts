@@ -154,7 +154,7 @@ test('a deleted draft can be brought back, unless another one took its place', a
 
 test('tracking: a comment does not move to another block with the same change', async (t) => {
   // Too long to be read whole, so the two blocks are only the lines around the change.
-  const body = Array.from({ length: 50 }, (_, i) => `  const v${i} = ${i};\n`).join('');
+  const body = Array.from({ length: 70 }, (_, i) => `  const v${i} = ${i};\n`).join('');
   const old = `function a() {\n${body}}\n\nfunction b() {\n${body}}\n`;
   const project = new Project(t);
   project.write('twins.ts', old);

@@ -37,7 +37,7 @@ test('blocks follow unsaved edits, and edited ones are left out', async (t) => {
 
 test('equal blocks are not mistaken for each other', async (t) => {
   const project = new Project(t);
-  const body = Array.from({ length: 50 }, (_, i) => `  step${i}();`).join('\n');
+  const body = Array.from({ length: 70 }, (_, i) => `  step${i}();`).join('\n');
   const code = `function one() {\n${body}\n}\n\nfunction two() {\n${body}\n}\n`;
   project.write('a.ts', code);
   project.commit('start');

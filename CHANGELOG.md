@@ -4,7 +4,7 @@
 
 **New**
 
-- A change inside a function of up to 40 lines is one block with the whole function, so you read it in its context and only once. In longer functions, and everywhere else, a block is still the changed lines with a few around them. This works in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+- A change inside a function of up to 64 lines is one block with the whole function, so you read it in its context and only once. In longer functions, and everywhere else, a block is still the changed lines with a few around them. This works in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
 - A raccoon shows the work when you refresh, choose where the review starts or open the list for the first time: what it compares, which files and functions it goes through and what it found. When nothing is left to review, it sleeps in the place of the list. Click it to skip, or choose **Hide the Raccoon** from the `…` menu.
 
 **Changed**
