@@ -35,10 +35,10 @@ const SMILE = '<path d="M92 101Q100 109 108 101" fill="none" stroke="#1f2430" st
 const line = (name: string, x: number, width: number, color: string): string =>
   `<rect class="rc-line ${name}" x="${x}" y="62" width="${width}" height="7" rx="3.500" fill="${color}"/>`;
 
-const DRAWINGS: Record<RaccoonMood, string> = {
+const DRAWINGS: Record<Exclude<RaccoonMood, 'nothing'>, string> = {
   search: `${shadow(100, 66)}
 ${BIN_TAIL}
-${line('rc-left', 74, 32, '#4fae5a')}${line('rc-right', 98, 26, '#e0605a')}${line('rc-left rc-later', 80, 22, '#e0605a')}${line('rc-right rc-later', 96, 34, '#4fae5a')}
+<g class="rc-lines">${line('rc-left', 74, 32, '#4fae5a')}${line('rc-right', 98, 26, '#e0605a')}${line('rc-left rc-later', 80, 22, '#e0605a')}${line('rc-right rc-later', 96, 34, '#4fae5a')}</g>
 <g class="rc-dig">${face(100, 49.8, 0.42)}${eyes(86.6, 113.4, 52, 3.6)}</g>
 <g class="rc-bin">${BIN}${PAWS}</g>
 <g transform="rotate(-68 40 118)"><rect x="12" y="113" width="52" height="8" rx="4" fill="#7d89a4"/><rect x="32" y="107" width="12" height="8" rx="3" fill="#66718a"/></g>`,
@@ -56,11 +56,6 @@ ${face(100, 76.2, 0.38)}${eyes(87.8, 112.2, 78.2, 4.2)}${SMILE}
 <rect x="55" y="36" width="14" height="11" rx="5" fill="#3a4256"/><rect x="131" y="36" width="14" height="11" rx="5" fill="#3a4256"/></g>
 <g stroke="#e3b341" stroke-width="3" stroke-linecap="round"><path class="rc-spark" d="M36 22V34M30 28H42"/><path class="rc-spark rc-later" d="M166 36V50M159 43H173"/></g>`,
 
-  calm: `${shadow(100, 44)}${SITTING}
-<path fill="none" stroke="#8e99b0" stroke-width="10" stroke-linecap="round" d="M80 104Q74 116 87 125M120 104Q126 116 113 125"/>
-<rect x="83" y="120" width="13" height="11" rx="5" fill="#3a4256"/><rect x="104" y="120" width="13" height="11" rx="5" fill="#3a4256"/>
-${face(100, 76.2, 0.38)}${eyes(87.8, 112.2, 78.2, 4.2)}`,
-
   sleep: `${shadow(102, 72)}<path class="rc-breathe" fill="#aab3c6" d="M50 140Q34 78 104 72 168 74 166 128 165 140 154 140Z"/>
 <g class="rc-nod"><g transform="rotate(-9 74 96)">${face(71, 92.9, 0.41)}
 <path d="M53.500 98Q58 102 63 97M79 97Q84 102 88.500 98" fill="none" stroke="#8ccf7e" stroke-width="2.600" stroke-linecap="round"/></g></g>
@@ -70,8 +65,17 @@ ${face(100, 76.2, 0.38)}${eyes(87.8, 112.2, 78.2, 4.2)}`,
 <g fill="none" stroke="#8e99b0" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path class="rc-z" d="M112 58H121L112 68H121"/><path class="rc-z rc-later" d="M112 58H121L112 68H121"/></g>`,
 };
 
+/** The search ends without a find: the same raccoon in the same bin goes on from where it is. */
+export function giveUp(searching: Element): void {
+  for (const [name, part] of [['--dig', '.rc-dig'], ['--tail', '.rc-tail']] as const) {
+    const moving = searching.querySelector<SVGElement>(part);
+    if (moving) moving.style.setProperty(name, getComputedStyle(moving).transform);
+  }
+  searching.classList.add('rc-nothing');
+}
+
 /** The raccoon of the icon, in one of its moods. It only decorates: what it means is always said in words next to it. */
-export function raccoon(mood: RaccoonMood): Element {
+export function raccoon(mood: keyof typeof DRAWINGS): Element {
   const { documentElement } = new DOMParser().parseFromString(
     `<svg xmlns="http://www.w3.org/2000/svg" class="rc rc-${mood}" viewBox="0 -24 200 170" aria-hidden="true">${DRAWINGS[mood]}</svg>`,
     'image/svg+xml',

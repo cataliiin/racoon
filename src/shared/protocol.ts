@@ -221,7 +221,7 @@ export type ToExtension =
       readonly threadId: string;
     };
 
-export type RaccoonMood = 'search' | 'found' | 'leave' | 'calm' | 'sleep';
+export type RaccoonMood = 'search' | 'found' | 'leave' | 'nothing' | 'sleep';
 
 /** What is said while the raccoon sleeps in the place of the empty list. */
 export interface RaccoonRest {

@@ -621,8 +621,6 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
 .rc { display: block; flex: none; width: 88px; overflow: visible; }
 .rc [class] { transform-box: fill-box; }
 .rc-eyes { fill: #8ccf7e; transform-origin: 50% 50%; }
-.rc-calm .rc-eyes { animation: rc-blink 6s infinite; }
-@keyframes rc-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(0.1); } }
 .rc-tail { transform-origin: 0% 100%; }
 .rc-search .rc-tail { animation: rc-wag 1.2s ease-in-out infinite; }
 .rc-found .rc-tail { animation: rc-wag 0.75s ease-in-out 3; }
@@ -664,6 +662,19 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
 .rc-spark { opacity: 0; transform-origin: 50% 50%; animation: rc-spark 1.5s ease-out; }
 .rc-spark.rc-later { animation-delay: 0.2s; }
 @keyframes rc-spark { 0%, 8% { opacity: 0; transform: scale(0.2); } 28% { opacity: 1; transform: scale(1.1); } 60%, 100% { opacity: 0; transform: scale(0.6); } }
+.rc-nothing .rc-dig { animation: rc-no 0.85s ease-in-out forwards; }
+@keyframes rc-no {
+  0% { transform: var(--dig, none); }
+  28% { transform: translateY(-4px); }
+  44% { transform: translateX(-5px) rotate(-6deg); }
+  60% { transform: translateX(5px) rotate(6deg); }
+  76% { transform: translateX(-4px) rotate(-5deg); }
+  92%, 100% { transform: none; }
+}
+.rc-nothing .rc-lines { animation: rc-fade 0.85s forwards; }
+@keyframes rc-fade { 40% { opacity: 1; } 90%, 100% { opacity: 0; } }
+.rc-nothing .rc-tail { animation: rc-settle 0.4s ease-out forwards; }
+@keyframes rc-settle { from { transform: var(--tail, none); } to { transform: none; } }
 .rc-dive { transform-origin: 50% 100%; animation: rc-dive 0.6s forwards; }
 @keyframes rc-dive { 15% { transform: translateY(-9px); animation-timing-function: ease-in; } 50%, 100% { transform: translateY(52px) scale(0.7); } }
 .rc-let-go { animation: rc-let-go 0.6s forwards; }
@@ -671,7 +682,7 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
 .rc-tuck { transform-origin: 0% 100%; animation: rc-tuck 0.6s forwards; }
 @keyframes rc-tuck { 25% { transform: none; } 50%, 100% { transform: translate(-30px, 6px) scale(0.1); } }
 .rc-lid { transform-origin: 50% 50%; animation: rc-lid 0.6s ease-out forwards; }
-@keyframes rc-lid { 0%, 30% { transform: translate(-60px, 47px) rotate(-68deg); } 45% { transform: translate(-20px, -30px) rotate(-25deg); } 58% { transform: none; } 65% { transform: translateY(-4px); } 72%, 100% { transform: none; } }
+@keyframes rc-lid { 0%, 30% { transform: translate(-64.5px, 48.4px) rotate(-68deg) scale(0.634); } 45% { transform: translate(-20px, -30px) rotate(-25deg); } 58% { transform: none; } 65% { transform: translateY(-4px); } 72%, 100% { transform: none; } }
 .rc-gone { animation: rc-gone 0.6s forwards; }
 @keyframes rc-gone { 82% { opacity: 1; } 100% { opacity: 0; } }
 .rc-breathe { transform-origin: 50% 100%; animation: rc-breathe 4.5s ease-in-out infinite; }

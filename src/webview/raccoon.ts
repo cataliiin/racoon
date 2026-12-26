@@ -1,6 +1,6 @@
 import type { FromRaccoon, RaccoonMood, RaccoonPace, RaccoonRest, RaccoonStep, ToRaccoon } from '../shared/protocol.ts';
 import { button, h } from './common/dom.ts';
-import { raccoon } from './raccoonDrawing.ts';
+import { giveUp, raccoon } from './raccoonDrawing.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromRaccoon): void };
 
@@ -12,7 +12,7 @@ const PACES: Record<RaccoonPace, { readonly search: number; readonly found: numb
   news: { search: 0, found: 1300 },
 };
 /** A quick look that found nothing has nothing to tell either. */
-const NOTHING = { search: 800, found: 600 };
+const NOTHING = { search: 700, found: 850 };
 const STEPS = 4;
 /** The raccoon goes into the bin; as long as its animation. */
 const DIVE = 600;
@@ -61,9 +61,14 @@ function isStill(): boolean {
 function draw(next: RaccoonMood): void {
   // Drawn again, it would start its move from the beginning.
   if (next === mood) return;
+  const drawn = den.querySelector('.rc');
+  if (next === 'nothing' && drawn && mood === 'search') giveUp(drawn);
+  else {
+    drawn?.remove();
+    den.prepend(raccoon(next === 'nothing' ? 'search' : next));
+    if (next === 'nothing') giveUp(den.querySelector('.rc')!);
+  }
   mood = next;
-  den.querySelector('.rc')?.remove();
-  den.prepend(raccoon(next));
 }
 
 function tell(words: string, details: readonly string[], lasts: number): void {
@@ -154,7 +159,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToRaccoon>) => {
       leaving = true;
       const { search, found } = !data.found && pace === 'quick' ? NOTHING : PACES[pace];
       return finish(search, [
-        { mood: data.found ? 'found' : 'calm', text: data.text, details: [data.detail], lasts: found },
+        { mood: data.found ? 'found' : 'nothing', text: data.text, details: [data.detail], lasts: found },
         ...(isStill() ? [] : [{ mood: 'leave' as const, text: data.text, details: [data.detail], lasts: DIVE }]),
       ]);
     }
@@ -169,7 +174,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToRaccoon>) => {
         queue = [];
         return play();
       }
-      return finish(pace === 'quick' ? NOTHING.search : PACES[pace].search, data.news ? [{ mood: 'calm', text: data.news, details: [], lasts: READ }] : []);
+      return finish(pace === 'quick' ? NOTHING.search : PACES[pace].search, data.news ? [{ mood: 'nothing', text: data.news, details: [], lasts: READ }] : []);
     }
   }
 });
