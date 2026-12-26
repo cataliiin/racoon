@@ -49,24 +49,26 @@ interface Context {
   newBlob: string;
 }
 
-function hunkBlock(hunk: RawHunk, context: Context, nameOf: (lines: readonly DiffLine[]) => string | null): Block {
+type NameOf = ReturnType<typeof hunkNamer>;
+
+function hunkBlock(hunk: RawHunk, context: Context, nameOf: NameOf): Block {
   const { path, oldBlob, newBlob } = context;
   const lines = numbered(hunk);
   const fingerprint = fingerprintOf(hunk.lines);
   return {
     id: hash(path, oldBlob, hunk.oldStart, fingerprint),
     path, kind: 'code', change: changeOf(hunk.lines),
-    label: nameOf(lines),
+    label: nameOf(lines, hunk.newCount === 0 ? hunk.newStart : hunk.newStart - 1),
     oldStart: hunk.oldStart, oldCount: hunk.oldCount,
     newStart: hunk.newStart, newCount: hunk.newCount,
     lines, fingerprint, oldBlob, newBlob, inNewFile: false,
   };
 }
 
-function pieceBlocks(pieces: readonly Piece[], context: Context, nameOf: (lines: readonly DiffLine[]) => string | null): Block[] {
+function pieceBlocks(pieces: readonly Piece[], context: Context, nameOf: NameOf): Block[] {
   const seen = new Map<string, number>();
   return pieces.map((piece) => {
-    const block = { ...hunkBlock(piece, context, nameOf), ...(piece.isFunction && { isFunction: true as const }) };
+    const block = { ...hunkBlock(piece, context, nameOf), ...(piece.isFunction && { isFunction: true as const }), ...(piece.frame && { frame: piece.frame }) };
     // The same new function twice in one place: an Ok for one must not count for the other.
     const occurrence = seen.get(block.id) ?? 0;
     seen.set(block.id, occurrence + 1);

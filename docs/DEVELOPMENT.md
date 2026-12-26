@@ -110,7 +110,7 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 ### Blocks
 
-A block is a whole short function, or a Git hunk with three context lines. In hunks, changes with up to six unchanged lines between them are together; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
+A block is a whole short function, or a Git hunk with up to three context lines. In hunks, changes with up to six unchanged lines between them are together; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
@@ -121,6 +121,8 @@ Changes without lines, such as renames, get a block too, and so do files that ca
 - functions that cannot be told apart fit in 64 lines together.
 
 If not, it stays the hunk it was. A file without a parser has only hunks.
+
+**Context lines stop where the title does.** `frameOf` in `src/core/diff/sections.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
 
 **New files** are split at function level (`src/core/diff/sections.ts`), Markdown at its headings, and every line belongs to exactly one block.
 

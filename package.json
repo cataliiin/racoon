@@ -1314,7 +1314,7 @@
           "default": 3,
           "minimum": 0,
           "maximum": 50,
-          "description": "How many unchanged lines the Racoon panel shows above and below a change. Short functions are always shown whole. Only affects what you see: what is Ok stays Ok, and the message for the agent is the same."
+          "description": "How many unchanged lines the Racoon panel shows above and below a change. Short functions are always shown whole, and the lines never go past the function or class of the change. Only affects what you see: what is Ok stays Ok, and the message for the agent is the same."
         },
         "racoon.codeView": {
           "order": 5,

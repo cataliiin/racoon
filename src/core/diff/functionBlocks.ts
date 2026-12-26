@@ -1,7 +1,8 @@
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
-import { functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './sections.ts';
+import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './sections.ts';
 import { TRIVIA } from './symbols.ts';
 import { type Outline, outlineOf } from './syntax.ts';
+import type { Block, DiffLine } from '../types.ts';
 
 /** Lines around a change that is not in a function, and how far apart two of them are read together; as in Git. */
 const CONTEXT = 3;
@@ -9,6 +10,7 @@ const CONTEXT = 3;
 /** A part of a file to review: a whole function, or changed lines with a few around them. */
 export interface Piece extends RawHunk {
   readonly isFunction: boolean;
+  readonly frame?: Block['frame'];
 }
 
 /** From one place in a list to another, the last one not included. */
@@ -88,9 +90,10 @@ const isFiller = (texts: readonly string[]) => texts.every(isOnlyCloser);
 
 /**
  * Takes the changes of a file apart so that each short function with a change in it is one piece,
- * read as a whole. All other changes stay as Git shows them. Every changed line is in exactly one
- * piece, and pieces never overlap.
- * Null when there is no such function, or when it cannot be told.
+ * read as a whole. All other changes stay as Git shows them, but the lines around them stop where
+ * the function or class they are in does. Every changed line is in exactly one piece, and pieces
+ * never overlap.
+ * Null when no change is in a function or class, or when it cannot be told.
  * @param oldText the old version, one character per byte
  */
 export function functionPieces(path: string, raw: RawFile, oldText: string): Piece[] | null {
@@ -180,12 +183,11 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
     const wrong = runs.filter(isWrong);
     taken = taken.filter((span) => !wrong.some((run) => touches(span, run)));
   }
-  if (taken.length === 0) return null;
 
   const isTaken = new Uint8Array(lines.length);
   const take = ({ start, end }: Span) => isTaken.fill(1, start, end);
   taken.forEach(take);
-  const rest: Span[] = [];
+  const rest: (Span & { frame?: Block['frame'] })[] = [];
   for (const run of runsOf(lines.map((line, index) => (isTaken[index] ? { ...line, kind: 'context' } : line)))) {
     // Blank lines and braces go with the function next to them. In new code that starts with
     // a function they come after each, or else before.
@@ -206,20 +208,45 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
     const { start, end } = span;
     while (span.start > 0 && start - span.start < CONTEXT && !isTaken[span.start - 1]) span.start--;
     while (span.end < lines.length && span.end - end < CONTEXT && !isTaken[span.end]) span.end++;
-  }
 
-  const pieces = [...taken.map((span) => ({ ...span, isFunction: true })), ...rest.map((span) => ({ ...span, isFunction: false }))]
+    const shown = Array.from({ length: span.end - span.start }, (_, index): DiffLine => {
+      const at = span.start + index;
+      const { kind } = lines[at]!;
+      return { kind, text: texts[at]!, ...(kind !== 'added' && { oldNo: oldRows[at]! + 1 }), ...(kind !== 'removed' && { newNo: rows[at]! + 1 }) };
+    });
+    const frame = frameOf(outline, before, shown, rows[span.start]!);
+    if (frame.start !== undefined) {
+      while (span.start < start && rows[span.start]! < frame.start) span.start++;
+      // Where the function starts, all of its comment is there too.
+      if (rows[span.start]! <= frame.header!) {
+        while (span.start > 0 && rows[span.start]! > frame.start && lines[span.start - 1]!.kind === 'context' && !isTaken[span.start - 1]) span.start--;
+      }
+      // It says more here than below another change.
+      const above = rest[rest.indexOf(span) - 1];
+      if (above) above.end = Math.min(above.end, span.start);
+    }
+    if (frame.end !== undefined) while (span.end > end && rows[span.end - 1]! >= frame.end) span.end--;
+    if (frame.start === undefined && frame.end === undefined) continue;
+    const following = rows[span.end] ?? file.length;
+    span.frame = {
+      ...(frame.start !== undefined && { above: Math.max(0, rows[span.start]! - frame.start), comment: frame.header! - frame.start }),
+      ...(frame.end !== undefined && { below: Math.max(0, frame.end - following) }),
+    };
+  }
+  if (taken.length === 0 && rest.every((span) => !span.frame)) return null;
+
+  const pieces = [...taken.map((span) => ({ ...span, isFunction: true, frame: undefined })), ...rest.map((span) => ({ ...span, isFunction: false, frame: span.frame }))]
     .sort((a, b) => a.start - b.start);
   let [at, oldLine, newLine] = [0, 0, 0];
   const count = (some: readonly RawLine[], other: RawLine['kind']) => some.filter(({ kind }) => kind !== other).length;
-  return pieces.map(({ start, end, isFunction }) => {
+  return pieces.map(({ start, end, isFunction, frame }) => {
     const [skipped, inside] = [lines.slice(at, start), lines.slice(start, end)];
     const [oldCount, newCount] = [count(inside, 'added'), count(inside, 'removed')];
     oldLine += count(skipped, 'added');
     newLine += count(skipped, 'removed');
     const piece: Piece = {
       oldStart: oldCount > 0 ? oldLine + 1 : oldLine, oldCount,
-      newStart: newCount > 0 ? newLine + 1 : newLine, newCount, lines: inside, isFunction,
+      newStart: newCount > 0 ? newLine + 1 : newLine, newCount, lines: inside, isFunction, ...(frame && { frame }),
     };
     [at, oldLine, newLine] = [end, oldLine + oldCount, newLine + newCount];
     return piece;
@@ -227,9 +254,7 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
 }
 
 /** Whether `functionPieces` may find something. It needs the old version, which takes time to read. */
-export function changesFunction(raw: RawFile, text: string | null): boolean {
+export function mayHavePieces(raw: RawFile, text: string | null): boolean {
   if (raw.added || raw.deleted || raw.binary || raw.hunks.length === 0 || text === null) return false;
-  const outline = outlineOf(raw.newPath, text.split('\n'));
-  return outline !== null && raw.hunks.some(({ newStart, newCount }) =>
-    Array.from({ length: Math.max(newCount, 1) + 1 }, (_, index) => Math.max(0, newStart - 1) + index).some((row) => spanAround(outline, row, { start: newStart - 1, end: newStart + newCount }) !== null));
+  return outlineOf(raw.newPath, text.split('\n')) !== null;
 }

@@ -34,7 +34,7 @@ function named(file: string, code: string): string | null {
     if (row === at) return isRemoved ? { kind: 'removed', text, oldNo: row + 1 } : { kind: 'added', text, newNo: row + 1 };
     return { kind: 'context', text, oldNo: row + 1, newNo: row + 1 - Number(isRemoved && row > at) };
   });
-  return hunkNamer(file, now)(hunk);
+  return hunkNamer(file, now)(hunk, from);
 }
 
 const LONG = Array.from({ length: 30 }, () => '    go();').join('\n');
@@ -111,7 +111,7 @@ test('a change names everything it touches, once', () => {
   const file = (code: string) => code.split('\n');
   const added = (lines: readonly string[], from: number, to: number) => lines.map((text, index): DiffLine =>
     (index + 1 >= from && index + 1 <= to ? { kind: 'added', text, newNo: index + 1 } : { kind: 'context', text, newNo: index + 1, oldNo: 1 }));
-  const label = (code: string, from: number, to: number) => hunkNamer('a.ts', file(code))(added(file(code), from, to));
+  const label = (code: string, from: number, to: number) => hunkNamer('a.ts', file(code))(added(file(code), from, to), 0);
   const two = 'function a() {\n  x();\n}\n\nfunction b() {\n  y();\n}\n\nfunction c() {\n}\n';
   assert.equal(label(two, 5, 11), 'b(), c()');
   assert.equal(label(two, 3, 6), 'b()', 'the brace belongs to the function above');

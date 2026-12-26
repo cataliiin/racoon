@@ -3,7 +3,7 @@ import { copyFile, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { arrangeFiles, buildFile, isRewritten, type FileOnDisk } from '../core/diff/blocks.ts';
-import { changesFunction } from '../core/diff/functionBlocks.ts';
+import { mayHavePieces } from '../core/diff/functionBlocks.ts';
 import { inTurns } from '../core/util/limit.ts';
 import { isNotebook } from '../core/formats/notebook.ts';
 import { parseDiff, type RawFile } from '../core/diff/parseDiff.ts';
@@ -53,7 +53,7 @@ async function readDisk(root: string, file: RawFile): Promise<FileOnDisk> {
 function needsOldVersion(file: RawFile, text: string | null): boolean {
   const { oldPath, added, deleted, binary, hunks } = file;
   if (added || deleted || binary || hunks.length === 0) return false;
-  return isNotebook(oldPath) || isRewritten(file, text) || changesFunction(file, text);
+  return isNotebook(oldPath) || isRewritten(file, text) || mayHavePieces(file, text);
 }
 
 /** Old versions by their hash, one character per byte, without those that are missing or too large. */

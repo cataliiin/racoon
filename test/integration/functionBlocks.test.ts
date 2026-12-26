@@ -134,3 +134,108 @@ test('Windows line endings and a file without a last newline', async (t) => {
   for (const label of ['one()', 'two()']) assert.equal(await session.revert(block(session, label).id), 'reverted');
   assert.equal(project.read('a.ts'), old);
 });
+
+// --- The lines around a change stop where its function or class does ---
+
+const read = (session: ReviewSession) => blocks(session).map(({ lines }) => lines.map(({ kind, text }) => `${{ context: ' ', added: '+', removed: '-' }[kind]}${text}`));
+const DOCS = Array.from({ length: 6 }, (_, index) => `// Docs ${index}.\n`).join('');
+
+test('a long function that is new has nothing of the ones next to it', async (t) => {
+  const { session } = await changed(t, fn('one') + fn('two'), `${fn('one')}${DOCS}${long('big', 80)}${fn('two')}`);
+  assert.deepEqual(shape(session), ['big() 87']);
+  const [lines] = read(session);
+  assert.equal(lines![0], '+// Docs 0.');
+  assert.deepEqual(lines!.slice(-2), ['+}', '+']);
+});
+
+test('a deleted function is only its own lines, and can be put back', async (t) => {
+  const old = fn('one') + DOCS + fn('gone') + fn('two');
+  const { project, session } = await changed(t, old, fn('one') + fn('two'));
+  const [gone] = blocks(session);
+  assert.deepEqual([gone!.label, gone!.newCount, gone!.lines.length], ['gone()', 0, 18]);
+  assert.ok(gone!.lines.every(({ kind }) => kind === 'removed'));
+  session.saveComment(gone!.id, 'why?');
+  assert.match(session.preview(), /· gone\(\) · after line 12\n/);
+
+  project.commit('agent');
+  await session.refresh();
+  const where = () => session.whereabouts(session.looseThreads()[0]!)!.shown;
+  assert.equal(where(), 'still deleted');
+  project.write('a.ts', old);
+  project.commit('back');
+  await session.refresh();
+  assert.equal(where(), 'back in the file, line 13');
+
+  const again = await changed(t, old, fn('one') + fn('two'));
+  assert.equal(await again.session.revert(blocks(again.session)[0]!.id), 'reverted');
+  assert.equal(again.project.read('a.ts'), old);
+});
+
+test('a deleted method keeps the name of its class', async (t) => {
+  const method = (name: string) => `  ${name}() {\n    ${name}Go();\n    return 1;\n  }\n`;
+  const cart = (...names: string[]) => `class Cart {\n${names.map(method).join('')}}\n`;
+  const { session } = await changed(t, cart('one', 'gone', 'two'), cart('one', 'two'));
+  assert.deepEqual(blocks(session).map(({ label, newCount, oldCount }) => [label, newCount, oldCount]), [['Cart.gone()', 0, 4]]);
+});
+
+test('in a long function the lines around stop at its start and at its end', async (t) => {
+  const old = fn('one') + long('big', 80) + fn('two');
+  const around = async (from: string) => read((await changed(t, old, old.replace(from, 'x()'))).session)[0]!;
+  assert.deepEqual(await around('bigStep0()'), [' function big() {', '-  bigStep0();', '+  x();', '   bigStep1();', '   bigStep2();', '   bigStep3();']);
+  assert.deepEqual(await around('bigStep77()'), ['   bigStep74();', '   bigStep75();', '   bigStep76();', '-  bigStep77();', '+  x();', ' }']);
+  assert.equal((await around('bigStep40()')).length, 8, 'in the middle there are three on each side');
+});
+
+test('the comment right above comes along whole, where the start of the function is in sight', async (t) => {
+  const first = async (old: string, from: string, name?: string) => read((await changed(t, old, old.replace(from, 'x()'), name)).session)[0]![0];
+  const old = `${fn('one')}${DOCS}${long('big', 80)}`;
+  assert.equal(await first(old, 'bigStep0()'), ' // Docs 0.');
+  assert.equal(await first(old, 'bigStep1()'), ' // Docs 0.');
+  assert.equal(await first(old, 'bigStep3()'), '   bigStep0();', 'the start is further up');
+  assert.equal(await first(`${fn('one')}${DOCS}\n${long('big', 80)}`, 'bigStep0()'), ' function big() {', 'a blank line sets it apart');
+  assert.equal(await first(`${fn('one')}/**\n * One.\n *\n * Two.\n */\nclass Cart {\n  total = go();\n\n${'  a = 1;\n'.repeat(80)}}\n`, 'go()'), ' /**');
+  assert.equal(await first(`a = 1\n\n# One.\n# Two.\n# Three.\n# Four.\ndef big():\n    go()\n${'    b()\n'.repeat(80)}`, 'go()', 'a.py'), ' # One.');
+  // The change is in the first line itself.
+  assert.equal(await first(old, 'big()'), ' // Docs 0.');
+});
+
+test('short declarations, classes and types have only their own lines', async (t) => {
+  const around = async (code: string, from: string, to: string) => {
+    const old = `${fn('one')}${code}\n${fn('two')}`;
+    return read((await changed(t, old, old.replace(from, to))).session)[0]!;
+  };
+  assert.deepEqual(await around('const tiny = () => 1;\n', '=> 1', '=> 2'), ['-const tiny = () => 1;', '+const tiny = () => 2;']);
+  assert.deepEqual(await around('interface Shape {\n  a: string;\n}\n', 'a: string', 'a: number'), [' interface Shape {', '-  a: string;', '+  a: number;', ' }']);
+  assert.deepEqual(await around('// Cart.\nclass Cart {\n  total = 0;\n}\n', 'total = 0', 'total = 1'), [' // Cart.', ' class Cart {', '-  total = 0;', '+  total = 1;', ' }']);
+});
+
+test('a block with two names goes from the start of the first to the end of the second', async (t) => {
+  const old = `${fn('one')}${long('a', 80)}${long('b', 80)}${fn('two')}`;
+  const { session } = await changed(t, old, old.replace('aStep77()', 'x()').replace('bStep0()', 'y()'));
+  assert.deepEqual(blocks(session).map(({ label }) => label), ['a(), b()']);
+  const [lines] = read(session);
+  assert.deepEqual([lines![0], lines!.at(-1)], ['   aStep74();', '   bStep3();']);
+});
+
+test('code without a name keeps the lines around it', async (t) => {
+  const old = `${long('a', 80)}const LIMIT = 1;\n\n${long('b', 80)}`;
+  const [lines] = read((await changed(t, old, old.replace('LIMIT = 1', 'LIMIT = 2'))).session);
+  assert.deepEqual([lines![0], lines!.at(-1)], ['   aStep77();', '   bStep0();']);
+  const css = 'a {\n  top: 0;\n}\n\nb {\n  top: 1;\n}\n\nc {\n  top: 2;\n}\n';
+  assert.deepEqual(shape((await changed(t, css, css.replace('top: 1', 'top: 3'), 'a.css')).session), ['null 7']);
+});
+
+test('more lines around, by the setting, stay in the function too', async (t) => {
+  const old = fn('one') + DOCS + long('big', 80) + fn('two');
+  const shown = async (from: string, context: number) => {
+    const { session } = await changed(t, old, old.replace(from, 'x()'));
+    const { file } = await panelState(session, new Highlighter(), 'a.ts', context);
+    const lines = file!.blocks[0]!.lines.map(({ spans }) => spans.map(([text]) => text).join(''));
+    return [lines[0], lines.at(-1)];
+  };
+  assert.deepEqual(await shown('bigStep5()', 50), ['// Docs 0.', '  bigStep55();']);
+  assert.deepEqual(await shown('bigStep70()', 50), ['  bigStep20();', '}']);
+  assert.deepEqual(await shown('bigStep5()', 4), ['  bigStep1();', '  bigStep9();']);
+  assert.deepEqual(await shown('bigStep0()', 0), ['  bigStep0();', '  x();']);
+  assert.deepEqual(await shown('bigStep0()', 1), ['// Docs 0.', '  bigStep1();']);
+});

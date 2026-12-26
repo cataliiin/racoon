@@ -76,6 +76,11 @@ export function whereabouts({ origin, track }: Pick<Thread, 'origin' | 'track'>,
   const lines = content.split('\n').map(strip);
   // The lines of a notebook are those of its JSON, which nobody sees.
   const cell = isCell(origin);
+  if (code.length === 0 && !cell && origin.removed.length > 0) {
+    const back = closest(lines, origin.removed.map(strip), origin.newStart);
+    if (back === null) return kept(null, null);
+    return { line: back, start: null, present: true, shown: `back in the file, line ${back}`, told: `The code whose deletion I commented on is in the file again, at line ${back}.` };
+  }
   const same = find(origin, lines);
   if (same) return cell ? kept(null, null) : kept(same.line, same.start);
   const next = track.fingerprint === origin.fingerprint ? null : find(track, lines);

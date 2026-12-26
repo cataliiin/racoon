@@ -113,10 +113,13 @@ const HELPER = 3;
 const withoutHelpers = (chain: readonly Declaration[]) =>
   chain.filter(({ start, end, parent }) => parent?.kind !== 'function' || end - start + 1 >= HELPER);
 
-/** @param isNew for what was written as a whole, and so has one name */
-function nameAround(chain: readonly Declaration[], isNew: (declaration: Declaration) => boolean = () => false): string | null {
+/**
+ * What gives its name to a change.
+ * @param isNew for what was written as a whole, and so has one name
+ */
+function namedAround(chain: readonly Declaration[], isNew: (declaration: Declaration) => boolean = () => false): Declaration | undefined {
   const named = withoutHelpers(chain);
-  return nameOf(named.find((declaration) => isUnit(declaration) || isNew(declaration)) ?? named.at(-1));
+  return named.find((declaration) => isUnit(declaration) || isNew(declaration)) ?? named.at(-1);
 }
 
 const indentOf = (text: string) => text.search(/\S/);
@@ -133,6 +136,13 @@ const isFunction = ({ kind }: Pick<Declaration, 'kind'>) => kind === 'function' 
 /** Whether the function that has this row starts before it. */
 export function isInsideFunction(outline: Outline, row: number): boolean {
   return around(outline.declarations, row, row).some((declaration) => isFunction(declaration) && declaration.start < row);
+}
+
+/** Where a declaration starts, together with the comment right above it. */
+function startWithComment({ trivia }: Outline, { start }: Declaration): number {
+  let first = start;
+  while (start - first < LONGEST_FUNCTION && trivia.has(first - 1)) first--;
+  return first;
 }
 
 /** All functions, those inside others too. */
@@ -158,8 +168,7 @@ export function spanAround(outline: Outline, row: number, fresh?: Rows): Rows & 
   const length = found ? found.end - found.start + 1 : 0;
   // On one or two lines there is nothing more to read than around any other change.
   if (!found || length < HELPER || length > LONGEST_FUNCTION) return null;
-  let { start } = found;
-  while (found.start - start < LONGEST_FUNCTION && outline.trivia.has(start - 1)) start--;
+  const start = startWithComment(outline, found);
   return row >= start ? { start, end: found.end + 1, isNested: isInsideFunction(outline, found.start) } : null;
 }
 
@@ -172,17 +181,30 @@ function goneNames(removed: readonly DiffLine[], container: Declaration | undefi
   });
 }
 
-/** Names what a run of changed lines belongs to. `index` is where it starts. */
-function runNames(outline: Outline, lines: readonly DiffLine[], index: number): (string | null)[] {
+/** What a run of changed lines belongs to. */
+interface RunPlace {
+  /** One for each line that says something; undefined outside of any declaration. */
+  readonly declarations: readonly (Declaration | undefined)[];
+  /** The names of what is no longer in the file, when nothing else gives the run a name. */
+  readonly gone: readonly string[];
+  readonly run: readonly DiffLine[];
+  /** The row right after it, if nothing was added. */
+  readonly next: number;
+}
+
+/**
+ * @param index where the run starts
+ * @param first the row in the file of the first of the lines
+ */
+function placeOfRun(outline: Outline, lines: readonly DiffLine[], index: number, first: number): RunPlace {
   const after = lines.slice(index);
   const length = after.findIndex(({ kind }) => kind === 'context');
   const run = length < 0 ? after : after.slice(0, length);
   const added = run.filter(({ kind }) => kind === 'added');
-  // Rows are counted from 0, so this is the first one after what is still there above.
-  const next = lines.slice(0, index).findLast(({ newNo }) => newNo !== undefined)?.newNo ?? (after.find(({ newNo }) => newNo !== undefined)?.newNo ?? 1) - 1;
+  const next = first + lines.slice(0, index).filter(({ kind }) => kind !== 'removed').length;
   const place = around(outline.declarations, next - 1, next + added.length);
   const gone = place.some(isUnit) ? [] : goneNames(run.filter(({ kind }) => kind === 'removed'), place.at(-1));
-  if (added.length === 0) return gone.length > 0 ? gone : [nameAround(place)];
+  if (added.length === 0) return { declarations: gone.length > 0 ? [] : [namedAround(place)], gone, run, next };
 
   const isCode = ({ text, newNo }: DiffLine) => text.trim() !== '' && !outline.trivia.has(newNo! - 1);
   // A brace may come from the function above: Git cannot tell them apart.
@@ -190,14 +212,65 @@ function runNames(outline: Outline, lines: readonly DiffLine[], index: number): 
   // What follows helps when only a comment above a declaration was changed.
   const current = after.filter(({ kind }) => kind !== 'removed');
   const seeds = code.length > 0 ? code : [current.find(isCode) ?? current[0]!];
-  const [first, last] = [added[0]!.newNo! - 1, added.at(-1)!.newNo!];
-  const names = seeds.map(({ newNo }) => {
-    return nameAround(
+  const [from, to] = [added[0]!.newNo! - 1, added.at(-1)!.newNo!];
+  const declarations = seeds.map(({ newNo }) => {
+    return namedAround(
       around(outline.declarations, newNo! - 1, newNo! - 1),
-      ({ kind, start, end }) => kind !== 'namespace' && first <= start && end <= last,
+      ({ kind, start, end }) => kind !== 'namespace' && from <= start && end <= to,
     );
   });
-  return names.some((name) => name !== null) ? names : gone;
+  return declarations.some((declaration) => declaration) ? { declarations, gone: [], run, next } : { declarations: [], gone, run, next };
+}
+
+/** Where each run of changed lines starts. */
+function runStarts(lines: readonly DiffLine[]): number[] {
+  return lines.flatMap(({ kind }, index) => (kind !== 'context' && (index === 0 || lines[index - 1]!.kind === 'context') ? [index] : []));
+}
+
+/** Whether the removed lines were whole declarations, and nothing else. */
+function wereWhole(before: Outline, run: readonly DiffLine[]): boolean {
+  const [first, end] = [run[0]!.oldNo! - 1, run.at(-1)!.oldNo!];
+  const inside = (declarations: readonly Declaration[]): Declaration[] => declarations.flatMap((declaration) =>
+    (first <= declaration.start && declaration.end < end ? [declaration] : inside(declaration.children)));
+  const whole = inside(before.declarations);
+  return whole.length > 0 && run.every(({ text, oldNo }) => {
+    const row = oldNo! - 1;
+    return text.trim() === '' || before.trivia.has(row) || whole.some(({ start, end: last }) => start <= row && row <= last);
+  });
+}
+
+/** The rows of what the title of a block names. A side is missing where the title does not say how far it goes. */
+export interface Frame {
+  /** With the comment above. */
+  readonly start?: number;
+  /** The first row after the comment. */
+  readonly header?: number;
+  /** The first row that is not included. */
+  readonly end?: number;
+}
+
+/**
+ * How far the lines around some changes can go without showing code that the title does not name.
+ * @param before the old version of the file
+ * @param first the row in the file of the first of the lines
+ */
+export function frameOf(outline: Outline, before: Outline, lines: readonly DiffLine[], first: number): Frame {
+  const frames = runStarts(lines).flatMap((index): (Required<Frame> | null)[] => {
+    const { declarations, gone, run, next } = placeOfRun(outline, lines, index, first);
+    if (declarations.length === 0) {
+      // Only what was deleted as a whole has clear ends. Nothing around it belongs to it.
+      const isWhole = gone.length > 0 && run.every(({ kind }) => kind === 'removed') && wereWhole(before, run);
+      return [isWhole ? { start: next, header: next, end: next } : null];
+    }
+    return declarations.map((declaration) =>
+      declaration ? { start: startWithComment(outline, declaration), header: declaration.start, end: declaration.end + 1 } : null);
+  });
+  const known = frames.filter((frame) => frame !== null);
+  const top = known.reduce<Required<Frame> | null>((least, frame) => (least && least.start <= frame.start ? least : frame), null);
+  return {
+    ...(frames[0] && top && { start: top.start, header: top.header }),
+    ...(frames.at(-1) && { end: Math.max(...known.map(({ end }) => end)) }),
+  };
 }
 
 /** A few names in full, and the number of the others. */
@@ -209,15 +282,17 @@ export function listNames(names: readonly (string | null)[]): string | null {
 /**
  * Names every declaration changed in a hunk; nearby ones can share it.
  * @param file the current lines of the file, when they are known
+ * @returns takes the lines of the hunk, and the row in the file of the first one
  */
-export function hunkNamer(path: string, file: readonly string[] | null): (lines: readonly DiffLine[]) => string | null {
+export function hunkNamer(path: string, file: readonly string[] | null): (lines: readonly DiffLine[], first: number) => string | null {
   const outline = file && outlineOf(path, file);
-  return (lines) => {
-    const starts = lines.flatMap(({ kind }, index) => (kind !== 'context' && (index === 0 || lines[index - 1]!.kind === 'context') ? [index] : []));
-    const first = lines.find(({ newNo }) => newNo !== undefined)?.newNo;
-    const above = !outline && file && first !== undefined ? file.slice(0, first - 1) : [];
-    const names = starts.flatMap((index) => {
-      if (outline) return runNames(outline, lines, index);
+  return (lines, first) => {
+    const above = !outline && file ? file.slice(0, first) : [];
+    const names = runStarts(lines).flatMap((index): readonly (string | null)[] => {
+      if (outline) {
+        const { declarations, gone } = placeOfRun(outline, lines, index, first);
+        return declarations.length > 0 ? declarations.map(nameOf) : gone;
+      }
       const before = lines.slice(0, index).filter(({ kind }) => kind !== 'removed');
       return [enclosingLabel(path, [...above, ...before.map(({ text }) => text)], lines.slice(index).map(({ text }) => text))];
     });

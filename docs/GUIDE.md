@@ -27,12 +27,14 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 
 **When a change is inside a function of up to 64 lines, the block is the whole function**, with the comment above it. The changed lines are marked, and several changes in the same function are read, marked Ok and reverted together. In a class, that is each method; in tests, each `it` or `test`.
 
-**Everywhere else a block is a group of neighbouring changed lines**, with three unchanged lines around them. Changes with at most six unchanged lines between them share a block. This is how you see:
+**Everywhere else a block is a group of neighbouring changed lines**, with up to three unchanged lines around them. Changes with at most six unchanged lines between them share a block. This is how you see:
 
 - Longer functions, and code outside functions.
 - Functions of one or two lines.
 - Deleted functions, and changes over several functions that cannot be told apart.
 - Languages other than JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
+
+**The lines around stop where the title does.** A block named after a function, class or type never starts or ends with the code next to it. If the start of the function is in sight, so is the comment right above it. What was deleted as a whole has no lines around at all. Code that is in no function keeps its three lines, and so do the languages not listed above.
 
 A function that grows over 64 lines, or gets back under them, changes its block and has to be read again. In Python and Ruby, so do the functions of a file saved with a syntax error.
 

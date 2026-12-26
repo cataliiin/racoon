@@ -64,3 +64,15 @@ test('deleted lines are shown where they were', async (t) => {
     [[['  step3("two");'], '  x("two");'], [['  step5("two");'], '  step6("two");']],
   );
 });
+
+test('a deletion is where its lines were, and moves with the blocks next to it', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', fn('one') + fn('gone') + fn('two'));
+  project.commit('start');
+  project.write('a.ts', fn('one') + fn('two').replace('step3', 'x'));
+  const { blocks } = (await project.open()).findFile('a.ts')!;
+  const place = (text: string) => placeBlocks(blocks, text.split('\n')).map(({ block, start, count }) => [block.label, start, count]);
+  const text = project.read('a.ts');
+  assert.deepEqual(place(text), [['gone()', 12, 0], ['two()', 12, 11]]);
+  assert.deepEqual(place(`// new\n\n${text}`), [['gone()', 14, 0], ['two()', 14, 11]]);
+});

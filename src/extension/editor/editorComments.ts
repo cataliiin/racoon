@@ -198,6 +198,7 @@ export class EditorComments {
     if (this.#session()?.status(block) === 'ok') await this.#invite(block);
     else await this.#ready(block.path);
     const range = this.#editors.rangeOf(block);
+    this.#editors.reach(block);
     if (range) await this.#startNew({ range });
   }
 

@@ -36,6 +36,12 @@ export interface Block {
   readonly inNewFile: boolean;
   /** A whole function, with the lines that did not change, and nothing around it. */
   readonly isFunction?: true;
+  /**
+   * How much of the function or class it is named after comes before and after its lines: the lines
+   * around it stop there. A side is missing where nothing says how far they can go.
+   * `comment`: how many lines of a comment that function or class starts with.
+   */
+  readonly frame?: { readonly above?: number; readonly comment?: number; readonly below?: number };
   /** The lines around depend on it, so it cannot be put back alone. */
   readonly isBound?: true;
 }

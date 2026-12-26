@@ -2,7 +2,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { pathKey } from '../../core/util/pathKey.ts';
-import { type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
+import { firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
 import type { Block, BlockStatus, FileChange, Snapshot } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
 import type { ReviewSession } from '../../session/session.ts';
@@ -70,6 +70,8 @@ export class EditorReview {
   readonly #marksChanged = new vscode.EventEmitter<void>();
   /** Fires when the blocks of a file start or stop being shown. */
   readonly onMarksChange = this.#marksChanged.event;
+  /** The block gone to last, until the cursor leaves it: a deletion shares its line with what follows. */
+  #reached: string | null = null;
   #places = new WeakMap<vscode.TextDocument, { version: number; snapshot: Snapshot; placed: PlacedBlock[] }>();
 
   constructor(
@@ -137,7 +139,9 @@ export class EditorReview {
       shortcuts.onChange(showKeys),
       ...Object.values(this.#bar),
       vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
-        if (textEditor === vscode.window.activeTextEditor) this.#updateStatus();
+        if (textEditor !== vscode.window.activeTextEditor) return;
+        if (!this.#blocksAt(textEditor.document, textEditor.selection.active.line).some(({ block }) => block.id === this.#reached)) this.#reached = null;
+        this.#updateStatus();
       }),
       this.#lensesChanged,
       ...Object.values(this.#blockStyles),
@@ -260,7 +264,7 @@ export class EditorReview {
 
   /** Where a block is in the file on disk. */
   savedRangeOf(block: Block): vscode.Range {
-    const first = Math.max(block.newStart - 1, 0);
+    const first = Math.max(firstRow(block), 0);
     return new vscode.Range(first, 0, first + Math.max(block.newCount - 1, 0), 0);
   }
 
@@ -268,10 +272,18 @@ export class EditorReview {
     return new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0);
   }
 
+  #blocksAt(document: vscode.TextDocument, line: number): PlacedBlock[] {
+    return this.placed(document).filter(({ start, count }) => line >= start && line < start + Math.max(count, 1));
+  }
+
   blockAt(document: vscode.TextDocument, line: number): Block | undefined {
-    return this.placed(document).find(
-      ({ start, count }) => line >= start && line < start + Math.max(count, 1),
-    )?.block;
+    const found = this.#blocksAt(document, line);
+    return (found.find(({ block }) => block.id === this.#reached) ?? found.find(({ count }) => count > 0) ?? found[0])?.block;
+  }
+
+  /** From now on, a line that this block shares with another one is about this one. */
+  reach(block: Block): void {
+    this.#reached = block.id;
   }
 
   /** The block a command is about: the one it was given, or the one at the cursor. */
@@ -308,6 +320,7 @@ export class EditorReview {
     if (!range) return editor;
     const change = Math.max(block.lines.filter((line) => line.kind !== 'removed').findIndex((line) => line.kind === 'added'), 0);
     const line = Math.min(range.start.line + change, range.end.line);
+    this.reach(block);
     editor.selection = new vscode.Selection(line, 0, line, 0);
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     return editor;
@@ -344,12 +357,12 @@ export class EditorReview {
     if (!session || !editor) return;
     const placed = this.placed(editor.document);
     // The arrows above a block are about that block, wherever the cursor is.
-    const line = placed.find(({ block }) => block.id === from)?.start ?? editor.selection.active.line;
-    const stops = placed.filter(({ block }) => isStop(session, block));
-    const next =
-      by === 1
-        ? stops.find(({ start }) => start > line)
-        : stops.findLast(({ start, count }) => start + Math.max(count, 1) <= line);
+    const line = editor.selection.active.line;
+    const indexOf = (id: unknown) => placed.findIndex(({ block }) => block.id === id);
+    const here = indexOf(from) >= 0 ? indexOf(from) : indexOf(this.blockAt(editor.document, line)?.id);
+    const isNext = ({ block, start, count }: PlacedBlock, index: number) => isStop(session, block) &&
+      (here >= 0 ? (by === 1 ? index > here : index < here) : by === 1 ? start > line : start + Math.max(count, 1) <= line);
+    const next = by === 1 ? placed.find(isNext) : placed.findLast(isNext);
     if (next) {
       await this.open(next.block);
       return;

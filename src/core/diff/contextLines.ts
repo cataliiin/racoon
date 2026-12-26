@@ -6,7 +6,7 @@ export const CONTEXT_LINES = 3;
 /**
  * Lines to show around the changes of a block. Only for display: the block stays the same.
  * The extra lines come from the old version, which cannot change while it is being read,
- * and stop where another block starts.
+ * and stop where another block starts, or where the function or class of the block does.
  */
 export function contextAround(
   block: Block,
@@ -19,7 +19,11 @@ export function contextAround(
   // A block of a new file has no unchanged lines around it, only other blocks. A function is shown whole.
   if (first === -1 || block.inNewFile || block.isFunction) return { above: [], lines, below: [] };
   const last = lines.findLastIndex((line) => line.kind !== 'context');
-  const shown = lines.slice(Math.max(0, first - count), last + 1 + count);
+  const { above: room = Infinity, comment = 0, below = Infinity } = block.frame ?? {};
+  // Where the function starts, all of its comment is there too.
+  const isStartShown = count > 0 && room + first - comment <= count;
+  const wanted = isStartShown ? room + first : count;
+  const shown = lines.slice(Math.max(0, first - wanted), last + 1 + count);
 
   // Line numbers in the old version, counted from 1. Git names the line before when there are none.
   const startOf = ({ oldStart, oldCount }: Block) => (oldCount === 0 ? oldStart + 1 : oldStart);
@@ -37,8 +41,8 @@ export function contextAround(
       return { kind: 'context', text: oldLines[oldNo - 1]!.replace(/\r$/, ''), oldNo, newNo: oldNo + shift };
     });
   return {
-    above: take(Math.max(floor, start - (count - first)), start, shiftAbove),
+    above: take(Math.max(floor, start - Math.min(wanted - first, room)), start, shiftAbove),
     lines: shown,
-    below: take(end, Math.min(ceiling, end + count - (lines.length - 1 - last)), shiftBelow),
+    below: take(end, Math.min(ceiling, end + Math.min(count - (lines.length - 1 - last), below)), shiftBelow),
   };
 }
