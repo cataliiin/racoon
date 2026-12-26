@@ -65,12 +65,13 @@ export function followLines(lines: CommentedLines, origin: Anchor, block: Block)
     const at = placeIn(current, lines.code, start);
     return at === null ? null : { side, start: at, count, changed: false };
   }
-  const first = origin.kind === 'lines' ? origin.oldStart : start;
+  // Lines that had no block are looked for in the old version, where there may be deleted ones between them.
+  const [first, span] = origin.kind === 'lines' ? [origin.oldStart, origin.oldCount] : [start, count];
   const same = stepsBetween(origin, block).filter(({ kind }) => kind === 'context');
   if (same.length === 0) return null;
-  const kept = same.filter(({ oldNo }) => oldNo! >= first && oldNo! < first + count);
+  const kept = same.filter(({ oldNo }) => oldNo! >= first && oldNo! < first + span);
   const above = same.findLast(({ oldNo }) => oldNo! < first)?.newNo ?? block.newStart - 1;
-  const below = same.find(({ oldNo }) => oldNo! >= first + count)?.newNo ?? block.newStart + block.newCount;
+  const below = same.find(({ oldNo }) => oldNo! >= first + span)?.newNo ?? block.newStart + block.newCount;
   const room = below - above - 1;
   const top = kept[0]?.newNo;
   if (top !== undefined && kept.length === count && kept.at(-1)!.newNo === top + count - 1) {
@@ -93,15 +94,26 @@ export function lineInOther({ blocks }: FileChange, line: number, from: LineRang
   }, line);
 }
 
-/** The block that has some of these lines of the current version, or none when they did not change. */
+/** Where some unchanged lines are in the old version, from the first to the last. */
+export function oldRows(file: FileChange, start: number, count: number): { oldStart: number; oldCount: number } {
+  const oldStart = lineInOther(file, start, 'new');
+  return { oldStart, oldCount: lineInOther(file, start + count - 1, 'new') - oldStart + 1 };
+}
+
+/** The block that has some of these lines of the current version, or none when they did not change. Deleted code has none. */
 export function blockOn({ blocks }: FileChange, start: number, count: number): Block | null {
-  return blocks.find((block) => block.kind === 'code' && start < block.newStart + block.newCount && block.newStart < start + count) ?? null;
+  return blocks.find((block) => block.kind === 'code' && block.newCount > 0 && start < block.newStart + block.newCount && block.newStart < start + count) ?? null;
 }
 
 /** The block that lines without one have got since, in the same comparison. */
-export function blockOverLines({ oldBlob, oldStart, oldCount }: Anchor, file: FileChange | undefined): Block | null {
+export function blockOverLines({ oldBlob, oldStart, oldCount, code }: Anchor, file: FileChange | undefined): Block | null {
   if (!file || file.oldBlob !== oldBlob) return null;
-  return file.blocks.find((block) => block.kind === 'code' && (block.oldCount === 0
+  const isBetween = (block: Block) => block.kind === 'code' && block.newCount === 0 &&
+    oldStart < block.oldStart && block.oldStart + block.oldCount < oldStart + oldCount;
+  // What was already deleted between them when they were commented on is no change to them.
+  const deleted = file.blocks.filter(isBetween).reduce((sum, block) => sum + block.oldCount, 0);
+  const isKnown = deleted === oldCount - code.length;
+  return file.blocks.find((block) => block.kind === 'code' && !(isKnown && isBetween(block)) && (block.oldCount === 0
     ? oldStart <= block.oldStart && block.oldStart < oldStart + oldCount - 1
     : oldStart < block.oldStart + block.oldCount && block.oldStart < oldStart + oldCount)) ?? null;
 }

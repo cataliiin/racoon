@@ -121,3 +121,22 @@ test('a deleted block comes back, with CRLF', async (t) => {
   await session.undoEdit(session.ownOf(blocks(session)[0]!)!);
   assert.equal(project.read('a.txt').trimEnd(), 'a\r\nB\r\nc');
 });
+
+test('a block deleted with a line on each side of it comes back in the same order', async (t) => {
+  const project = new Project(t);
+  project.write('a.txt', 'above\n1\n2\n3\n4\nold\n5\n6\n7\n8\nbelow\n');
+  project.commit('start');
+  project.edit('a.txt', 'old', 'new');
+  const session = await project.open();
+  const [target] = blocks(session);
+  const agent = project.read('a.txt');
+  const lines = agent.split('\n');
+  const [first, last] = [target!.newStart, target!.newStart + target!.newCount - 1];
+  const next = (line: number): OutsideChange => ({ line, removed: [lines[line - 1]!], added: [] });
+  session.saveDraft(target!.id, { comment: '', code: '', outside: [next(first - 1), next(last + 1)] });
+  let own;
+  await session.apply(session.drafts[0]!.id, (adopted) => (own = adopted.own));
+  assert.equal(project.read('a.txt'), [...lines.slice(0, first - 2), ...lines.slice(last + 1)].join('\n'));
+  assert.equal(await session.undoEdit(own!), 'restored');
+  assert.equal(project.read('a.txt'), agent);
+});

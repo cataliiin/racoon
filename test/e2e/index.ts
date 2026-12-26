@@ -318,6 +318,21 @@ const tests: Record<string, () => Promise<string | void>> = {
     assert.deepEqual(statuses(), before);
   },
 
+  'the categories to show are ticked in a list': async () => {
+    const session = api.session()!;
+    await vscode.commands.executeCommand('racoon.filter');
+    // The list takes a moment to open; ticking its first row before that does nothing.
+    for (let tries = 0; tries < 10 && session.filter.size === 0; tries++) {
+      await vscode.commands.executeCommand('quickInput.first');
+      await vscode.commands.executeCommand('workbench.action.quickPickManyToggle');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.deepEqual([...session.filter], ['code']);
+    await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+    await vscode.commands.executeCommand('racoon.clearFilter');
+    assert.equal(session.filter.size, 0);
+  },
+
   'a whole file is marked Ok from the list, and back': async () => {
     const session = api.session()!;
     const before = statuses();

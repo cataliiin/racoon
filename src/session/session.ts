@@ -6,7 +6,7 @@ import { hunkNamer } from '../core/code/names.ts';
 import { applyChanges, applyProposal } from '../core/edits/applyCode.ts';
 import { linesOf as linesOfText, type OutsideChange, placesAfter } from '../core/edits/proposal.ts';
 import { reconcile, setApproved } from '../core/review/approvals.ts';
-import { blockOn, blockOverLines, followLines, isSamePlace, lineInOther, linesFrom, type LinesNow, overlap } from '../core/review/lines.ts';
+import { blockOn, blockOverLines, followLines, isSamePlace, lineInOther, linesFrom, type LinesNow, oldRows, overlap } from '../core/review/lines.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/review/message.ts';
 import { decidedAnchor } from '../core/review/since.ts';
 import { locate } from '../core/review/tracking.ts';
@@ -284,7 +284,7 @@ export class ReviewSession {
     if (!start || !thread.lines) return;
     thread.origin = {
       ...thread.origin, newStart: start,
-      ...(file && { oldStart: lineInOther(file, start, 'new'), oldBlob: file.oldBlob, newBlob: file.newBlob }),
+      ...(file && { ...oldRows(file, start, thread.lines.code.length), oldBlob: file.oldBlob, newBlob: file.newBlob }),
     };
     thread.track = thread.origin;
     thread.lines = { ...thread.lines, start };
@@ -866,12 +866,11 @@ export class ReviewSession {
     const at = places.sort((a, b) => Math.abs(a - start) - Math.abs(b - start))[0];
     if (at === undefined || blockOn(file, at, code.length)) return false;
     const text = lines.slice(at - 1, at - 1 + code.length);
-    const oldStart = lineInOther(file, at, 'new');
     const origin: Anchor = {
       path: name, kind: 'lines', inNewFile: false, oldBlob: file.oldBlob, newBlob: file.newBlob,
       label: hunkNamer(name, lines)(text.map((line, index) => ({ kind: 'added', text: line, newNo: at + index })), at - 1),
       fingerprint: createHash('sha256').update(text.join('\n')).digest('hex'),
-      oldStart, oldCount: text.length, newStart: at, newCount: text.length,
+      ...oldRows(file, at, text.length), newStart: at, newCount: text.length,
       code: text, removed: [], around: [lines[at - 2] ?? '', lines[at - 1 + text.length] ?? ''],
     };
     const thread: Thread = { id: randomUUID(), state: 'draft', comment, lines: { side: 'new', start: at, code: text }, origin, track: origin };
@@ -1283,7 +1282,7 @@ export class ReviewSession {
     await this.refresh();
     // The list is still the one from before the code was written.
     const unread = this.error !== null;
-    const { first, added, reversed } = placesAfter(before, written, outside);
+    const { first, added, reversed, above } = placesAfter(before, written, outside);
     written.forEach((line, index) => added.set(first + index, line));
     const last = first + written.length - 1;
     const oldLast = before.oldStart + before.oldCount - 1;
@@ -1323,6 +1322,7 @@ export class ReviewSession {
         start: main?.newStart ?? 0,
         change: { line: first, removed: written, added: currentCode(before).join('\n').replace(/\r$/, '').split('\n').slice(0, before.newCount) },
         outside: reversed,
+        above,
         fingerprint: before.fingerprint,
         approved,
         ...(previous && { own: previous }),
@@ -1400,7 +1400,7 @@ export class ReviewSession {
       shift = blocks[0]!.newStart - edit.start;
     }
     const change = { ...edit.change, line: edit.change.line + shift };
-    const content = applyChanges(bytes.toString('latin1'), same ? [change, ...edit.outside] : [change]);
+    const content = applyChanges(bytes.toString('latin1'), same ? edit.outside.toSpliced(edit.above ?? 0, 0, change) : [change]);
     if (content === null) return 'changed';
     const comments = this.#state.threads.filter((thread) =>
       thread.state === 'draft' && thread.own && this.blockOf(thread)?.fingerprint === fingerprint && thread.track.path === name);

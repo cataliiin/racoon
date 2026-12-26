@@ -171,7 +171,7 @@ export function decideActions(app: App, { besidePanel, show }: GoTo) {
       app.decisions.push({ path: block.path, id: block.id, parts: { ids: approved.map(({ id }) => id), undo } });
       const waiting = piece.filter((part) => app.current!.status(part) !== 'ok').length;
       if (waiting > 0) {
-        void vscode.window.setStatusBarMessage(`$(check) The rest is Ok. ${waiting === 1 ? 'The block with your comment stays' : `The ${waiting} blocks with your app.comments stay`} open.`, 5000);
+        void vscode.window.setStatusBarMessage(`$(check) The rest is Ok. ${waiting === 1 ? 'The block with your comment stays' : `The ${waiting} blocks with your comments stay`} open.`, 5000);
       }
     } else if (block && piece.length > 1) {
       // Only drafts are left, and Ok would delete them.

@@ -77,7 +77,7 @@ function isWide({ original, count }: Zone): boolean {
 function written(state: EditorState): Written {
   const zone = state.field(zoneField);
   const code = state.doc.toString();
-  if (!isWide(zone)) return { code, lines: code.split('\n'), outside: [] };
+  if (!isWide(zone)) return { code, lines: code.split('\n'), first: 0, outside: [] };
   // The last line break makes an empty last line count.
   return readWritten(
     `${zone.original.join('\n')}\n`, `${code}\n`, { start: zone.above, count: zone.count }, zone.region,
@@ -91,10 +91,11 @@ const surroundings = EditorView.decorations.compute([zoneField, 'doc'], (state) 
   const zone = state.field(zoneField);
   if (!isWide(zone)) return Decoration.none;
   const { doc } = state;
-  const changed = new Set(placesElsewhere({ start: zone.above, count: zone.count }, written(state))
+  const mine = written(state);
+  const changed = new Set(placesElsewhere({ start: zone.above, count: zone.count }, mine)
     .flatMap(({ start, count }) => Array.from({ length: count }, (_, index) => start + index + 1)));
-  const first = doc.lineAt(Math.min(zone.region.start, doc.length)).number;
-  const last = doc.lineAt(Math.min(zone.region.end, doc.length)).number;
+  const first = Math.min(mine.first + 1, doc.lineAt(Math.min(zone.region.start, doc.length)).number);
+  const last = Math.max(mine.first + mine.lines.length, doc.lineAt(Math.min(zone.region.end, doc.length)).number);
   const marks = [];
   for (let number = 1; number <= doc.lines; number++) {
     if (changed.has(number)) marks.push(elsewhereLine.range(doc.line(number).from));
@@ -319,8 +320,9 @@ export class CodeEditor {
     const { state } = this.#view;
     const zone = state.field(zoneField);
     const text = state.doc.toString();
+    const { first, lines } = written(state);
     const place = isWide(zone)
-      ? { first: state.doc.lineAt(zone.region.start).number - 1, count: written(state).lines.length }
+      ? { first, count: lines.length }
       : { first: 0, count: text === '' ? 0 : state.doc.lines };
     const { offset, length, text: insert, region } = replaceBlock(text, place, code);
     this.#view.dispatch({
@@ -517,9 +519,8 @@ export class CodeEditor {
     const { state } = this.#view;
     const zone = state.field(zoneField);
     if (!isWide(zone)) return;
-    const { code, lines, outside } = written(state);
-    const first = state.doc.lineAt(zone.region.start).number;
-    const from = lines.length === 0 ? 0 : state.doc.line(first).from;
+    const { code, lines, first, outside } = written(state);
+    const from = lines.length === 0 ? 0 : state.doc.line(first + 1).from;
     const place = this.dom.getBoundingClientRect().top;
     this.#far = [...outside.map((change) => ({ ...change, line: change.line + zone.top - 1 })), ...this.#far]
       .sort((a, b) => a.line - b.line);

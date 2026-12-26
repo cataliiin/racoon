@@ -55,13 +55,15 @@ export function applyProposal(
   outside: readonly OutsideChange[] = [],
 ): string | null {
   if (block.kind !== 'code' || block.newStart < 0) return null;
+  const isAbove = ({ line }: OutsideChange) => line <= block.newStart;
   return replaceAll(content, [
+    ...outside.filter(isAbove).map(changeToPart),
     {
       from: block.newCount === 0 ? block.newStart : block.newStart - 1,
       expected: currentCode(block),
       code: code === '' ? null : code,
     },
-    ...outside.map(changeToPart),
+    ...outside.filter((change) => !isAbove(change)).map(changeToPart),
   ]);
 }
 
@@ -71,14 +73,14 @@ function changeToPart({ line, removed, added }: OutsideChange): Part {
   return { from: line - 1, expected: removed, code: added.length > 0 ? added.join('\n') : null };
 }
 
-/** Applies changes to a file, or none when one of them does not fit. */
+/** Applies changes to a file, in the order they have in it, or none when one of them does not fit. */
 export function applyChanges(content: string, changes: readonly OutsideChange[]): string | null {
   return replaceAll(content, changes.map(changeToPart));
 }
 
 function replaceAll(content: string, parts: readonly Part[]): string | null {
-  // From the end, so that earlier line numbers stay right.
-  return [...parts]
+  // From the end, so that earlier line numbers stay right. Of those at the same line, the last one goes first too.
+  return parts.toReversed()
     .sort((a, b) => b.from - a.from)
     .reduce<string | null>(
       (text, part) => (text === null ? null : replaceLines(text, part.from, part.expected, part.code)),

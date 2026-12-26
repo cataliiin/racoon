@@ -224,3 +224,30 @@ test('CRLF files work the same', async (t) => {
   await session.refresh();
   assert.deepEqual(subjects(session), [`Line ${line + 1} · one()`, `Line ${other + 1} · two()`]);
 });
+
+test('lines around a deleted function can be commented on, and only later changes are news', async (t) => {
+  const project = new Project(t);
+  const rest = `const above = 'the first of them';\n\nconst below = 'the second of them';\n`;
+  project.write('a.ts', `${fn('one')}\n${rest.replace('\n\n', `\n\n${fn('gone')}`)}`);
+  project.commit('start');
+  project.write('a.ts', `${fn('one')}\n${rest}`);
+  const session = await project.open();
+  assert.deepEqual(blocks(session).map(({ label, newCount }) => [label, newCount]), [['gone()', 0]]);
+  const above = lineOf(project, 'const above');
+  for (const count of [1, 2, 3]) {
+    assert.equal(await session.commentUnchanged('a.ts', above, project.read('a.ts').split('\n').slice(above - 1, above - 1 + count), `on ${count}`), true);
+  }
+  const shown = () => session.looseThreads().map((thread) => [thread.comment, session.linesOf(thread)!.start, session.whereabouts(thread)?.shown]);
+  await session.refresh();
+  assert.deepEqual(shown(), [1, 2, 3].map((count) => [`on ${count}`, above, 'not changed']), 'also with the deletion between them');
+
+  project.write('a.ts', `// new\n${project.read('a.ts')}`);
+  await session.refresh();
+  assert.deepEqual(shown(), [1, 2, 3].map((count) => [`on ${count}`, above + 1, 'not changed']));
+
+  await send(session);
+  project.edit('a.ts', 'the second of them', 'another one');
+  await session.refresh();
+  const answered = session.threadsOf(blocks(session).find((item) => item.lines.some(({ text }) => text.includes('another one')))!);
+  assert.deepEqual(answered.map((thread) => [thread.comment, session.isTouched(thread)]).sort(), [['on 1', false], ['on 2', true], ['on 3', true]], 'or right next to them');
+});

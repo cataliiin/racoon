@@ -70,6 +70,10 @@ export function registerCommands(
     else await app.comments.writeOnLines(document, start.line, last);
   }
 
+  function filter(): void {
+    if (app.current) pickFilter(app.current, (id) => app.categoriesPage.open(id));
+  }
+
   type CommentItem = vscode.CommentThread | ShownComment;
   function onThread(run: (threadId: string) => unknown) {
     return async (item: CommentItem) => {
@@ -234,8 +238,8 @@ export function registerCommands(
     command('racoon.ignore', (node?: Node, selected?: Node[]) => list.ignore(list.rowsOf('open', node, selected))),
     command('racoon.stopIgnoring', (node?: Node, selected?: Node[]) => list.stopIgnoring(list.rowsOf('ignored', node, selected))),
     command('racoon.editIgnoreRules', () => list.editRules()),
-    command('racoon.filter', pickFilter),
-    command('racoon.filter.change', pickFilter),
+    command('racoon.filter', filter),
+    command('racoon.filter.change', filter),
     command('racoon.clearFilter', () => app.current?.setFilter([])),
     command('racoon.editCategories', () => app.categoriesPage.open()),
     command('racoon.addToCategory', (node?: Node, selected?: Node[]) =>

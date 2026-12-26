@@ -81,6 +81,8 @@ export interface Written {
   /** The user's version of the block. Empty: the block is deleted. */
   readonly code: string;
   readonly lines: readonly string[];
+  /** Where those lines start in the edited text, from 0. */
+  readonly first: number;
   readonly outside: readonly OutsideChange[];
 }
 
@@ -98,22 +100,26 @@ export function readWritten(
   const before = linesOf(original);
   const after = linesOf(edited);
   const lineAt = (offset: number) => edited.slice(0, offset).split('\n').length - 1;
-  const first = lineAt(region.start);
+  const start = lineAt(region.start);
   const read = (count: number): Written => {
-    const lines = after.slice(first, first + count);
-    return {
-      code: lines.join('\n'),
-      lines,
-      outside: [
-        ...changedParts(before.slice(0, place.start), after.slice(0, first), 0),
-        ...changedParts(before.slice(place.start + place.count), after.slice(first + count), place.start + place.count),
-      ],
-    };
+    let first = start;
+    const above = changedParts(before.slice(0, place.start), after.slice(0, first), 0);
+    const below = changedParts(before.slice(place.start + place.count), after.slice(first + count), place.start + place.count);
+    let lines = after.slice(first, first + count);
+    // Where there was no code, what is added right next to the block cannot be told apart from it.
+    const isNext = (change?: OutsideChange) => place.count === 0 && change?.removed.length === 0 && change.line === place.start + 1;
+    if (isNext(above.at(-1))) {
+      const { added } = above.pop()!;
+      lines = [...added, ...lines];
+      first -= added.length;
+    }
+    if (isNext(below[0])) lines = [...lines, ...below.shift()!.added];
+    return { code: lines.join('\n'), lines, first, outside: [...above, ...below] };
   };
   // A line break at the edge may belong to the block or to what follows: the reading
   // that leaves the rest of the file alone is the right one.
   const last = lineAt(region.end);
-  const count = region.end > region.start ? last - first + 1 : after[first] === '' ? 1 : 0;
+  const count = region.end > region.start ? last - start + 1 : after[start] === '' ? 1 : 0;
   const whole = read(count);
   const edge = count > 0 && (region.end === region.start || edited[region.end - 1] === '\n');
   if (!edge) return whole;
@@ -175,17 +181,18 @@ export function placesElsewhere(
   return placesAfter(block, lines, outside).reversed.map(({ line, removed }) => ({ start: line - 1, count: removed.length }));
 }
 
-/** Where everything ends up once the block and the outside changes are written. */
+/** Where everything ends up once the block and the outside changes are written. The first `above` of `reversed` come before the block. */
 export function placesAfter(
   block: Pick<Block, 'newStart' | 'newCount'>,
   lines: readonly string[],
   outside: readonly OutsideChange[],
-): { first: number; added: Map<number, string>; reversed: OutsideChange[] } {
+): { first: number; added: Map<number, string>; reversed: OutsideChange[]; above: number } {
   const start = block.newCount === 0 ? block.newStart + 1 : block.newStart;
   const added = new Map<number, string>();
   const reversed: OutsideChange[] = [];
   let shift = 0;
   let first = start;
+  let above = 0;
   let passed = false;
   for (const change of [...outside].sort((a, b) => a.line - b.line)) {
     if (!passed && change.line >= start + block.newCount) {
@@ -193,10 +200,11 @@ export function placesAfter(
       shift += lines.length - block.newCount;
       passed = true;
     }
+    if (!passed) above++;
     change.added.forEach((line, index) => added.set(change.line + shift + index, line));
     reversed.push({ line: change.line + shift, removed: change.added, added: change.removed });
     shift += change.added.length - change.removed.length;
   }
   if (!passed) first = start + shift;
-  return { first, added, reversed };
+  return { first, added, reversed, above };
 }

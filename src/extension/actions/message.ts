@@ -36,7 +36,7 @@ export function messageActions(app: App) {
       const show = 'Show Message';
       void vscode.window
         .showInformationMessage(
-          `${count === 0 ? 'Your note is' : count === 1 ? '1 comment' : `${count} app.comments`} copied. Paste the message into the agent’s chat.`,
+          `${count === 0 ? 'Your note is' : count === 1 ? '1 comment' : `${count} comments`} copied. Paste the message into the agent’s chat.`,
           show,
         )
         .then((answer) => (answer === show ? app.recap.open() : undefined));

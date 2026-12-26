@@ -32,6 +32,7 @@
 - With `racoon.contextLines` above 3, the panel no longer starts Git after every letter of a comment.
 - A comment opened right after its file no longer fails to show up in the editor sometimes.
 - When Git fails right after your code was written to the file, Racoon says so, instead of saying that the block has other changes.
+- Code you wrote right next to where code was deleted goes to the file in the order you wrote it, and **Undo Edit** puts back the lines around a deleted block in their place.
 - A deleted function has its own name on the block, not that of the function below it or of its class.
 - Functions written as `name = function () {…}`, in parentheses, with `as Type` after them, as fields of a JavaScript class or under a key that is a sentence are recognized too.
 

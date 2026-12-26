@@ -22,6 +22,8 @@ interface OwnEdit {
   /** Turns the edit back, in the file as it was right after it. */
   readonly change: OutsideChange;
   readonly outside: readonly OutsideChange[];
+  /** How many of those come before the block: once it is deleted, all may be at the same line. */
+  readonly above?: number;
   /** The block that was there before. */
   readonly fingerprint: string;
   readonly approved: boolean;
