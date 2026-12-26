@@ -4,7 +4,7 @@ import {
 } from '../formats/notebook.ts';
 import { alignAll } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
-import { functionPieces, type Piece } from './functionBlocks.ts';
+import { functionPieces, type Piece, splitHunk } from './functionBlocks.ts';
 import { hunkNamer, listNames, splitFile } from './sections.ts';
 import type { Segment } from './symbols.ts';
 import { similarity } from '../review/tracking.ts';
@@ -351,7 +351,7 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
     const nameOf = hunkNamer(path, raw.deleted ? null : disk.text?.split('\n') ?? null);
     const pieces = oldText === null || raw.deleted || isNotebook(path) ? null : functionPieces(path, raw, oldText);
     if (pieces) blocks.push(...pieceBlocks(pieces, context, nameOf));
-    else blocks.push(...raw.hunks.map((hunk) => hunkBlock(hunk, context, nameOf)));
+    else blocks.push(...raw.hunks.flatMap(splitHunk).map((hunk) => hunkBlock(hunk, context, nameOf)));
   }
   const status: FileStatus = raw.added ? 'added' : raw.deleted ? 'deleted' : 'modified';
   return {

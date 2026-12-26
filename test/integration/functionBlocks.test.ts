@@ -293,3 +293,45 @@ test('deleted code is after the line before it', async (t) => {
   // In the editor, the last line of the block stands for what was after it.
   assert.deepEqual(await seen(t, old, old.replace('row 40\n', '')), ['after line 39', 39, 0]);
 });
+
+test('changes with up to four unchanged lines between them are one block, everywhere', async (t) => {
+  // With a parser, in a long function, and without one.
+  const old = { 'a.ts': long('big', 80), 'a.txt': rows(80) };
+  const project = new Project(t);
+  const write = (numbers: readonly number[]) => {
+    for (const [name, code] of Object.entries(old)) {
+      project.write(name, code.split('\n').map((text, index) => (numbers.includes(index + 1) ? `${text} // x` : text)).join('\n'));
+    }
+  };
+  write([]);
+  project.commit('start');
+  const session = await project.open();
+  for (const [numbers, expected] of [
+    [[20, 23, 26, 29], ['lines 20-29, 16 in all']],
+    [[20, 25], ['lines 20-25, 12 in all']],
+    [[20, 26], ['line 20, 6 in all', 'line 26, 7 in all']],
+    [[20, 27, 33], ['line 20, 7 in all', 'line 27, 6 in all', 'line 33, 7 in all']],
+  ] as const) {
+    write(numbers);
+    await session.refresh();
+    for (const file of session.snapshot.files) {
+      assert.deepEqual(file.blocks.map((item) => `${placeOf(item).replace(/ of an.*/, '')}, ${item.newCount} in all`), expected, file.path);
+      const shown = file.blocks.flatMap(({ lines }) => lines.flatMap(({ newNo }) => newNo ?? []));
+      assert.equal(new Set(shown).size, shown.length, 'each line is shown once');
+    }
+  }
+  // Each one can be put back alone.
+  while (blocks(session).length > 0) assert.equal(await session.revert(blocks(session)[0]!.id), 'reverted');
+  for (const [name, code] of Object.entries(old)) assert.equal(project.read(name), code);
+});
+
+test('an Ok holds when the change next to it is put back, unless they shared their lines around', async (t) => {
+  for (const [second, status] of [[26, 'needs_review'], [27, 'ok']] as const) {
+    const old = rows(40);
+    const { session } = await changed(t, old, old.replace('row 20\n', 'x\n').replace(`row ${second}\n`, 'y\n'), 'a.txt');
+    const [first, next] = blocks(session);
+    session.approve(first!.id);
+    await session.revert(next!.id);
+    assert.deepEqual(blocks(session).map((item) => session.status(item)), [status]);
+  }
+});

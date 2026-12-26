@@ -4,8 +4,10 @@ import { TRIVIA } from './symbols.ts';
 import { type Declaration, type Outline, outlineOf } from './syntax.ts';
 import type { Block, DiffLine } from '../types.ts';
 
-/** Lines around a change that is not in a function, and how far apart two of them are read together; as in Git. */
+/** Lines around a change that is not in a function; as in Git. */
 const CONTEXT = 3;
+/** Changes with at most this many unchanged lines between them are read together. Git joins those with up to six. */
+const TOGETHER = 4;
 
 /** A part of a file to review: a whole function, or changed lines with a few around them. */
 export interface Piece extends RawHunk {
@@ -46,6 +48,26 @@ function runsOf(lines: readonly RawLine[]): Span[] {
     else runs.push({ start: index, end: index + 1 });
   });
   return runs;
+}
+
+/**
+ * Takes a hunk of Git apart where its changes are too far from each other to be read together.
+ * The lines between them are shown once: the change below has its three, the one above has the rest.
+ */
+export function splitHunk(hunk: RawHunk): RawHunk[] {
+  const runs = runsOf(hunk.lines);
+  const cuts = runs.slice(1).filter((run, index) => run.start - runs[index]!.end > TOGETHER).map(({ start }) => start - CONTEXT);
+  if (cuts.length === 0) return [hunk];
+  const count = (some: readonly RawLine[], other: RawLine['kind']) => some.filter(({ kind }) => kind !== other).length;
+  let [oldStart, newStart] = [hunk.oldStart, hunk.newStart];
+  return [0, ...cuts].map((from, index) => {
+    // Each part has lines around its changes, so neither count is ever zero.
+    const lines = hunk.lines.slice(from, cuts[index]);
+    const part = { oldStart, oldCount: count(lines, 'added'), newStart, newCount: count(lines, 'removed'), lines };
+    oldStart += part.oldCount;
+    newStart += part.newCount;
+    return part;
+  });
 }
 
 /**
@@ -201,7 +223,7 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
       continue;
     }
     const last = rest.at(-1);
-    const isNear = last && run.start - last.end <= 2 * CONTEXT && !isTaken.subarray(last.end, run.start).includes(1);
+    const isNear = last && run.start - last.end <= TOGETHER && !isTaken.subarray(last.end, run.start).includes(1);
     if (isNear) last.end = run.end;
     else rest.push({ ...run });
   }
@@ -222,10 +244,10 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
       if (rows[span.start]! <= frame.header!) {
         while (span.start > 0 && rows[span.start]! > frame.start && lines[span.start - 1]!.kind === 'context' && !isTaken[span.start - 1]) span.start--;
       }
-      // It says more here than below another change.
-      const above = rest[rest.indexOf(span) - 1];
-      if (above) above.end = Math.min(above.end, span.start);
     }
+    // Lines between two changes say more above the second than below the first.
+    const previous = rest[rest.indexOf(span) - 1];
+    if (previous) previous.end = Math.min(previous.end, span.start);
     if (frame.end !== undefined) while (span.end > end && rows[span.end - 1]! >= frame.end) span.end--;
     [span.named, span.isOne] = [frame.named, frame.isOne];
     if (frame.start === undefined && frame.end === undefined) continue;

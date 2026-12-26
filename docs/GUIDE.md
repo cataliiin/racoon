@@ -27,7 +27,7 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 
 **When a change is inside a function of up to 64 lines, the block is the whole function**, with the comment above it. The changed lines are marked, and several changes in the same function are read, marked Ok and reverted together. In a class, that is each method; in tests, each `it` or `test`.
 
-**Everywhere else a block is a group of neighbouring changed lines**, with up to three unchanged lines around them. Changes with at most six unchanged lines between them share a block. This is how you see:
+**Everywhere else a block is a group of neighbouring changed lines**, with up to three unchanged lines around them. Changes with at most four unchanged lines between them share a block. This is how you see:
 
 - Longer functions, and code outside functions.
 - Functions of one or two lines.

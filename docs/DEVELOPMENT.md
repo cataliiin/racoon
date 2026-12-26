@@ -110,17 +110,17 @@ The starting point is saved as a commit hash. It does not move when the agent co
 
 ### Blocks
 
-A block is a whole short function, or a Git hunk with up to three context lines. In hunks, changes with up to six unchanged lines between them are together; from seven on, they are separate. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
+A block is a whole short function, or a few changed lines with up to three context lines on each side. Outside short functions, changes with up to four unchanged lines between them are together (`TOGETHER` in `src/core/diff/functionBlocks.ts`); from five on, they are separate. Git joins them up to six, so `splitHunk` takes its hunks apart. With five lines between two blocks, the one below has three and the one above two, so an Ok on the one above falls when the other comes or goes. The `racoon.contextLines` setting affects only what is displayed, never how blocks are built or recognized.
 
 Changes without lines, such as renames, get a block too, and so do files that cannot be read or are too large to compare. Notebooks have a block for each cell.
 
-**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 64 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped like Git does it. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
+**Whole functions** (`src/core/diff/functionBlocks.ts`) need a parser and the old version of the file, which `readSnapshot` reads for all files at once. The changes are laid over the whole file, and each function of 3 to 64 lines (`LONGEST_FUNCTION`) with a change in it becomes a piece; what is left is grouped by the rule above. Pieces never overlap, and together they have every changed line once. Each must also make sense when it is put back alone, so a run of changed lines is cut only if:
 
 - no piece holds only a part of an old function; Git often takes the end of a new function for the end of the one above, and `slide` moves such changes first;
 - each part closes the brackets it opens;
 - functions that cannot be told apart fit in 64 lines together.
 
-If not, it stays the hunk it was. A file without a parser has only hunks.
+If not, it stays the hunk it was. A file without a parser has only hunks, taken apart by the same rule.
 
 **Context lines stop where the title does.** `frameOf` in `src/core/diff/sections.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
 
