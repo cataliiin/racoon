@@ -21,7 +21,7 @@
 - Every comment says what it is about, **Whole block** with its name or **Whole file**, and the button is now **Comment on block**.
 - Changes share a block only with at most four unchanged lines between them, not six, and only in the same function. Blocks taken apart by this have to be marked Ok again, once.
 - The line numbers of a block are those of its changes, without the unchanged lines around them: `line 4`, not `lines 1-7`. The message for the agent has the same numbers, and deleted code says which line it comes after.
-- In the editor, only the changed lines are highlighted, and the actions are right above the first one. The colored line on the left goes along the whole block, so changes with other lines between them are seen to belong together.
+- In the editor, only the changed lines are highlighted. The colored line on the left goes along the whole block, with the actions right above it, so changes with other lines between them are seen to belong together.
 - Blocks that are only parts of a long function say so: which change it is out of how many, and how long the function is.
 - In the editor, an empty comment box says that the comment is for the agent.
 - **Review From…** is easier to read: each commit shows only its own details, the title says what the highlighted row would review, and what you review now is always checked, even when it starts at an old commit or on another branch.

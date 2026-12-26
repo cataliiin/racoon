@@ -376,8 +376,26 @@ export class EditorReview {
     if (!range) return editor;
     this.reach(block);
     editor.selection = new vscode.Selection(range.start, range.start);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    editor.revealRange((!lines && this.#withActions(editor, block, range)) || range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     return editor;
+  }
+
+  /** The changes of a block together with its start, where the actions are; null when they are too far apart to be seen at once. */
+  #withActions({ document, visibleRanges }: vscode.TextEditor, block: Block, { start, end }: vscode.Range): vscode.Range | null {
+    const item = this.placed(document).find((placed) => placed.block.id === block.id);
+    const room = visibleRanges.reduce((sum, seen) => sum + seen.end.line - seen.start.line, 0) - 2;
+    if (!item || start.line - item.start > room) return null;
+    return new vscode.Range(item.start, 0, Math.min(end.line, item.start + room), 0);
+  }
+
+  /** The row that has the actions of each block right above it: its first one. */
+  #actionRows(document: vscode.TextDocument): Map<string, number> {
+    const placed = this.placed(document);
+    return new Map(placed.map((item) => {
+      // Deleted code has no rows, so its actions are above what follows: two blocks must not share them.
+      const isShared = item.count > 0 && placed.some((other) => other !== item && other.count === 0 && other.start === item.start);
+      return [item.block.id, isShared ? this.#changedRange(document, item).start.line : Math.min(item.start, document.lineCount - 1)];
+    }));
   }
 
   /** Goes to the first block of the file before or after this one. */
@@ -660,22 +678,21 @@ export class EditorReview {
       new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block', command: 'racoon.nextBlock', arguments: [id] }),
     ];
     if (isOnePiece(file)) return [...lenses, ...this.#pieceLenses(document, file, lens, arrows)];
-    // Next to the change, not to the lines around it.
-    const starts = new Set(this.placed(document).map((item) => this.#changedRange(document, item).start.line));
+    const rows = this.#actionRows(document);
+    const starts = new Set(rows.values());
     for (const item of this.placed(document)) {
       const { block } = item;
       if (this.isWriting(block)) continue;
       const status = session.status(block);
-      const { start: top } = this.#changedRange(document, item);
-      const start = new vscode.Range(top, top);
+      const top = rows.get(block.id)!;
+      const start = new vscode.Range(top, 0, top, 0);
       const own = session.ownOf(block);
       const state = [
         this.#position(file, block), own && 'Edited by you', status !== 'needs_review' ? STATUS[status].text : sentence(newsText(session.newsOf(block))),
       ].filter(Boolean).join(' · ');
       lenses.push(...arrows(start, block.id), lens(start, state));
-      const { count } = changedPart(item);
-      const end = top.line + count;
-      if (count > LONG && end < document.lineCount && !starts.has(end)) {
+      const end = item.start + item.count;
+      if (item.count > LONG && end < document.lineCount && !starts.has(end)) {
         // The top is out of sight by the time a long block has been read.
         const below = new vscode.Range(end, 0, end, 0);
         lenses.push(...arrows(below, block.id), ...(status === 'ok' ? [] : [lens(below, 'Ok', 'racoon.block.ok', block.id)]));
