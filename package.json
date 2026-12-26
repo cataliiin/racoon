@@ -396,6 +396,16 @@
         "category": "Racoon"
       },
       {
+        "command": "racoon.hideRaccoon",
+        "title": "Hide the Raccoon",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.showRaccoon",
+        "title": "Show the Raccoon",
+        "category": "Racoon"
+      },
+      {
         "command": "racoon.ignore",
         "title": "Ignore",
         "category": "Racoon"
@@ -537,6 +547,16 @@
           "command": "racoon.shortcuts",
           "when": "view =~ /^racoon\\.(changes|raccoon)$/",
           "group": "9_settings@2"
+        },
+        {
+          "command": "racoon.hideRaccoon",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && config.racoon.showRaccoon",
+          "group": "9_settings@3"
+        },
+        {
+          "command": "racoon.showRaccoon",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && !config.racoon.showRaccoon",
+          "group": "9_settings@3"
         },
         {
           "command": "racoon.editIgnoreRules",
@@ -822,6 +842,14 @@
         {
           "command": "racoon.viewAsList",
           "when": "racoon.layout == tree"
+        },
+        {
+          "command": "racoon.hideRaccoon",
+          "when": "config.racoon.showRaccoon"
+        },
+        {
+          "command": "racoon.showRaccoon",
+          "when": "!config.racoon.showRaccoon"
         },
         {
           "command": "racoon.block.revert",
@@ -1319,7 +1347,7 @@
           "order": 7,
           "type": "boolean",
           "default": true,
-          "description": "Show the raccoon in the place of the list when there is nothing to review."
+          "description": "Show the raccoon and its animations in the place of the list. Turn off to always see the list at once."
         },
         "racoon.shortcuts.showHints": {
           "order": 8,

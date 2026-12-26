@@ -78,6 +78,7 @@ export class ChangesProvider {
     open: { paths: new Set(), roots: [] }, ok: { paths: new Set(), roots: [] }, ignored: { paths: new Set(), roots: [] },
   };
   readonly #parents = new Map<string, Node>();
+  #held = false;
 
   constructor(layout: Layout) {
     this.#layout = layout;
@@ -87,7 +88,7 @@ export class ChangesProvider {
   list(part: Part): vscode.TreeDataProvider<Node> {
     return {
       onDidChangeTreeData: this.#changed.event,
-      getChildren: (node) => (node ? this.#childrenOf(node) : [...this.#lists[part].roots]),
+      getChildren: (node) => (node ? this.#childrenOf(node) : part === 'open' && this.#held ? [] : [...this.#lists[part].roots]),
       getParent: (node) => this.#parentOf(node),
       getTreeItem: (node) => this.#itemOf(node),
     };
@@ -96,6 +97,13 @@ export class ChangesProvider {
   /** Nothing is left to be listed for review. */
   get isEmpty(): boolean {
     return this.#lists.open.roots.length === 0;
+  }
+
+  /** Keeps the rows to review off the screen, until they are let go. */
+  hold(on: boolean): void {
+    if (on === this.#held) return;
+    this.#held = on;
+    this.#changed.fire();
   }
 
   setLayout(layout: Layout): void {

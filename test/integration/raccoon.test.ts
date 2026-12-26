@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RefreshStep } from '../../src/session/session.ts';
-import { Nose, restOf, stepText } from '../../src/session/view/raccoonState.ts';
+import { Nose, restOf, stepView } from '../../src/session/view/raccoonState.ts';
 import { block, blocks, fn, Project } from './project.ts';
 
 test('the raccoon tells what a refresh brought, with the real numbers', async (t) => {
@@ -74,18 +74,35 @@ test('the raccoon sleeps only when nothing is left', async (t) => {
   assert.equal(new Nose().sniff(session, true), null, 'no jokes about errors');
 });
 
-test('a refresh tells its steps', async (t) => {
+test('a refresh tells what it does, with the real files and functions', async (t) => {
   const project = new Project(t);
-  project.write('a.ts', fn('one'));
+  project.write('a.ts', fn('one') + fn('two'));
   project.commit('start');
-  project.edit('a.ts', 'step3', 'x');
+  project.edit('a.ts', 'step3("one")', 'x("one")');
+  project.edit('a.ts', 'step3("two")', 'x("two")');
   const session = await project.open();
   const steps: RefreshStep[] = [];
   session.onStep = (step) => steps.push(step);
   await session.refresh();
-  assert.deepEqual(steps.map(stepText), ['Rummaging through your diff…', 'Sniffing 1 file…']);
+  const views = steps.map((step) => stepView(step));
+  const head = project.git('rev-parse', 'HEAD').slice(0, 7);
+  assert.deepEqual(views.map(({ text }) => text), ['Rummaging through your diff…', 'Sniffing 1 file…', 'Digging out what changed…']);
+  assert.deepEqual(views.map(({ details }) => details), [[`Comparing with commit ${head}`], ['a.ts'], ['one()', 'two()']]);
+  assert.equal(stepView(steps[1]!, 1).text, 'Turning 1 file upside down…', 'other words the next time');
+
   session.approve(blocks(session)[0]!.id);
   steps.length = 0;
   await session.refresh();
-  assert.equal(stepText(steps.at(-1)!), 'Washing what you already checked…');
+  assert.equal(stepView(steps.at(-1)!).text, 'Washing what you already checked…');
+});
+
+test('of many files, only some are named, from all over the project', async (t) => {
+  const project = new Project(t);
+  project.write('a.ts', fn('one'));
+  project.commit('start');
+  for (let index = 100; index < 300; index++) project.write(`f${index}.txt`, 'x\n');
+  const { snapshot } = await project.open();
+  const { text, details } = stepView({ kind: 'files', snapshot });
+  assert.equal(text, 'Sniffing 200 files…');
+  assert.deepEqual([details.length, details[0], details.at(-1)], [40, 'f100.txt', 'f295.txt']);
 });

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { ago, dayOf } from '../../core/util/time.ts';
 import { type Commit, countCommits, headCommit, recentCommits, unpushedBase } from '../../git/history.ts';
 import type { ReviewSession } from '../../session/session.ts';
+import type { Scope } from '../../session/store.ts';
 
 interface ScopeItem extends vscode.QuickPickItem {
   /** Null stands for uncommitted changes only. */
@@ -64,7 +65,7 @@ function rows(commits: readonly Commit[], emptyTree: string, selected: string | 
 }
 
 /** Asks where the review should start from. */
-export async function pickScope(session: ReviewSession): Promise<void> {
+export async function pickScope(session: ReviewSession, choose: (scope: Scope) => Promise<void>): Promise<void> {
   const { root, emptyTree } = session.repository;
   const { scope } = session;
   const selected = scope.kind === 'since' ? scope.base : null;
@@ -95,7 +96,7 @@ export async function pickScope(session: ReviewSession): Promise<void> {
     const choice = await chosen;
     if (choice?.base === undefined) return;
     pick.hide();
-    await session.setScope(choice.base === null ? { kind: 'uncommitted' } : { kind: 'since', base: choice.base });
+    await choose(choice.base === null ? { kind: 'uncommitted' } : { kind: 'since', base: choice.base });
   } finally {
     pick.dispose();
   }

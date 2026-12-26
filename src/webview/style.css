@@ -664,15 +664,15 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
 .rc-spark { opacity: 0; transform-origin: 50% 50%; animation: rc-spark 1.5s ease-out; }
 .rc-spark.rc-later { animation-delay: 0.2s; }
 @keyframes rc-spark { 0%, 8% { opacity: 0; transform: scale(0.2); } 28% { opacity: 1; transform: scale(1.1); } 60%, 100% { opacity: 0; transform: scale(0.6); } }
-.rc-dive { transform-origin: 50% 100%; animation: rc-dive 0.75s forwards; }
+.rc-dive { transform-origin: 50% 100%; animation: rc-dive 0.6s forwards; }
 @keyframes rc-dive { 15% { transform: translateY(-9px); animation-timing-function: ease-in; } 50%, 100% { transform: translateY(52px) scale(0.7); } }
-.rc-let-go { animation: rc-let-go 0.75s forwards; }
+.rc-let-go { animation: rc-let-go 0.6s forwards; }
 @keyframes rc-let-go { 28% { opacity: 1; } 40%, 100% { opacity: 0; } }
-.rc-tuck { transform-origin: 0% 100%; animation: rc-tuck 0.75s forwards; }
+.rc-tuck { transform-origin: 0% 100%; animation: rc-tuck 0.6s forwards; }
 @keyframes rc-tuck { 25% { transform: none; } 50%, 100% { transform: translate(-30px, 6px) scale(0.1); } }
-.rc-lid { transform-origin: 50% 50%; animation: rc-lid 0.75s ease-out forwards; }
+.rc-lid { transform-origin: 50% 50%; animation: rc-lid 0.6s ease-out forwards; }
 @keyframes rc-lid { 0%, 30% { transform: translate(-60px, 47px) rotate(-68deg); } 45% { transform: translate(-20px, -30px) rotate(-25deg); } 58% { transform: none; } 65% { transform: translateY(-4px); } 72%, 100% { transform: none; } }
-.rc-gone { animation: rc-gone 0.75s forwards; }
+.rc-gone { animation: rc-gone 0.6s forwards; }
 @keyframes rc-gone { 82% { opacity: 1; } 100% { opacity: 0; } }
 .rc-breathe { transform-origin: 50% 100%; animation: rc-breathe 4.5s ease-in-out infinite; }
 @keyframes rc-breathe { 50% { transform: scale(1.02, 1.07); } }
@@ -683,10 +683,10 @@ button.rule:hover { color: var(--vscode-textLink-foreground); text-decoration: u
 .rc-z { opacity: 0; animation: rc-z 4.5s linear infinite; }
 .rc-z.rc-later { animation-delay: 2.25s; }
 @keyframes rc-z { 0% { opacity: 0; transform: scale(0.6); } 20% { opacity: 1; } 75% { opacity: 0.9; } 100% { opacity: 0; transform: translate(16px, -34px) scale(1.25); } }
-.vscode-reduce-motion .rc * { animation: none; }
+.vscode-reduce-motion :is(.rc *, .den-dones > div) { animation: none; }
 .vscode-reduce-motion .rc-z:not(.rc-later) { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .rc * { animation: none; }
+  .rc *, .den-dones > div { animation: none; }
   .rc-z:not(.rc-later) { opacity: 1; }
 }
 
@@ -696,5 +696,14 @@ body:has(.den) { background: transparent; }
 .den .rc { width: min(180px, 70vw); }
 .den-text { font-weight: 600; }
 .den-more { display: grid; justify-items: center; gap: 14px; }
+.den-detail { width: 100%; min-height: 1.45em; margin-top: -8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.den-detail:empty:has(~ .den-more:not([hidden])) { display: none; }
+.den-dones { display: grid; gap: 3px; justify-items: start; }
+.den-dones:empty { display: none; }
+.den-dones > div { animation: den-done 0.25s ease-out; }
+@keyframes den-done { from { opacity: 0; transform: translateY(-4px); } }
+.den-hint { position: fixed; inset: auto 0 8px; font-size: 0.85em; opacity: 0.7; }
+.den-hint[hidden] { display: none; }
+@media (max-height: 260px) { .den-dones, .den-hint { display: none; } }
 .den-more[hidden] { display: none; }
 @media (max-height: 260px) { .den { gap: 6px; padding-block: 8px; } .den .rc { width: min(110px, 60vw); } }

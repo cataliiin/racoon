@@ -76,8 +76,12 @@ export interface News {
 /** `partly`: the changes made elsewhere in the file with it are still there. */
 type UndoResult = 'restored' | 'partly' | 'changed';
 
-/** Where a refresh is; `count` is of the changed files. */
-export type RefreshStep = { readonly kind: 'compare' | 'approvals' } | { readonly kind: 'files'; readonly count: number };
+/** What a refresh is doing or has just done. */
+export type RefreshStep =
+  /** `base`: the commit the files are compared with; null when it is not known yet. */
+  | { readonly kind: 'compare'; readonly base: string | null }
+  | { readonly kind: 'files' | 'blocks'; readonly snapshot: Snapshot }
+  | { readonly kind: 'approvals' };
 
 export class ReviewSession {
   readonly repository: Repository;
@@ -193,9 +197,12 @@ export class ReviewSession {
       if (scope.kind === 'since' && base !== emptyTree && !(await objectExists(root, base))) {
         throw new Error('The commit this review starts from no longer exists. Choose another starting point.');
       }
-      this.onStep?.({ kind: 'compare' });
+      this.onStep?.({ kind: 'compare', base: base === emptyTree ? '' : base });
       const snapshot = await readSnapshot(this.repository, base);
-      if (snapshot.files.length > 0) this.onStep?.({ kind: 'files', count: snapshot.files.length });
+      if (snapshot.files.length > 0) {
+        this.onStep?.({ kind: 'files', snapshot });
+        this.onStep?.({ kind: 'blocks', snapshot });
+      }
       const scopeLabel = await this.#describeScope(scope, head);
       const [found] = await Promise.all([this.#look(snapshot), this.#match(snapshot), this.#sort(snapshot)]);
       if (this.#state.approvals.size > 0) this.onStep?.({ kind: 'approvals' });

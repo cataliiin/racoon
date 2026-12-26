@@ -1,14 +1,43 @@
 import { allBlocks, type Block } from '../../core/types.ts';
-import type { RaccoonRest } from '../../shared/protocol.ts';
+import type { RaccoonRest, RaccoonStep } from '../../shared/protocol.ts';
 import type { RefreshStep, ReviewSession } from '../session.ts';
 import type { Scope } from '../store.ts';
-import { amountOf, finishedText, plural } from './words.ts';
+import { amountOf, finishedText, plural, titleOf } from './words.ts';
 
-/** What Racoon is doing, the way the raccoon would say it. The numbers are never a joke. */
-export function stepText(step: RefreshStep | null): string {
-  if (step?.kind === 'files') return `Sniffing ${plural(step.count, 'file')}…`;
-  if (step?.kind === 'approvals') return 'Washing what you already checked…';
-  return 'Rummaging through your diff…';
+/** More names than this cannot be read in passing. */
+const MAX_NAMES = 40;
+
+/** Each refresh is told in other words. */
+const WORDS = {
+  compare: ['Rummaging through your diff…', 'Tipping over the bin…', 'Following the agent’s footprints…'],
+  files: ['Sniffing # …', 'Turning # upside down…', 'Poking # with a stick…'],
+  blocks: ['Digging out what changed…', 'Sorting the shiny bits…', 'Untangling the functions…'],
+  approvals: ['Washing what you already checked…', 'Making sure nobody touched your Oks…', 'Polishing your Oks…'],
+} as const;
+
+function some(names: readonly string[]): string[] {
+  const unique = [...new Set(names)];
+  const step = Math.max(1, unique.length / MAX_NAMES);
+  return Array.from({ length: Math.min(unique.length, MAX_NAMES) }, (_, index) => unique[Math.floor(index * step)]!);
+}
+
+/** What a refresh did, the way the raccoon would say it. Names and numbers are never a joke. */
+export function stepView(step: RefreshStep, turn = 0): RaccoonStep {
+  const { kind } = step;
+  const words = WORDS[kind][turn % WORDS[kind].length]!;
+  switch (step.kind) {
+    case 'compare': {
+      const from = step.base ? `Compared with commit ${step.base.slice(0, 7)}` : 'Compared with Git';
+      return { kind, text: words, details: step.base ? [`Comparing with commit ${step.base.slice(0, 7)}`] : [], done: from };
+    }
+    case 'files': {
+      const { files } = step.snapshot;
+      const count = plural(files.length, 'file');
+      return { kind, text: words.replace('# …', `${count}…`).replace('#', count), details: some(files.map((file) => file.path)), done: `Read ${count}` };
+    }
+    case 'blocks': return { kind, text: words, details: some(allBlocks(step.snapshot).map(titleOf)), done: 'Found what changed in each' };
+    case 'approvals': return { kind, text: words, details: ['Comparing them with the code as it is now'], done: 'Checked your Oks' };
+  }
 }
 
 /** What is said when nothing is left to do; null while something is. */
@@ -23,7 +52,7 @@ export function restOf(session: ReviewSession): RaccoonRest | null {
     : { text: 'Nothing to review. The raccoon can nap.', detail: `${later} Already committed? Choose where the review starts from.`, action: 'Review Recent Commits' };
 }
 
-const NOTHING_NEW = 'Nothing new in the bin.';
+export const NOTHING_NEW = 'Nothing new in the bin.';
 
 /** Notices what a refresh brought. */
 export class Nose {

@@ -21,7 +21,7 @@ import { CHANGES_VIEW_ID, ChangesProvider, IGNORED_VIEW_ID, type Layout, type No
 import { pickScope } from './list/scopePicker.ts';
 import { CategoriesPage } from './pages/categoriesPage.ts';
 import { ReviewPanel } from './pages/panel.ts';
-import { RACCOON_VIEW_ID, RaccoonView } from './pages/raccoonView.ts';
+import { RACCOON_VIEW_ID, RaccoonView, setRaccoon } from './pages/raccoonView.ts';
 import { RecapPage } from './pages/recapPage.ts';
 import { Shortcuts } from './shortcuts.ts';
 import { keyOf, watch } from './watch.ts';
@@ -834,7 +834,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     },
 
     async pickScope(): Promise<void> {
-      if (current) await pickScope(current);
+      const session = current;
+      if (session) await pickScope(session, (scope) => search(() => session.setScope(scope), true));
     },
 
     pickFilter(): void {
@@ -848,13 +849,19 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   const categoriesPage = new CategoriesPage(context.extensionUri, categories, () => current, (file) => panel.open(file));
   const recap = new RecapPage(context.extensionUri, () => current, actions, shortcuts);
 
-  const raccoon = new RaccoonView(context.extensionUri, () => current, () => actions.pickScope());
+  const raccoon = new RaccoonView(context.extensionUri, {
+    session: () => current,
+    seesList: () => view.visible,
+    emptyList: (on) => provider.hold(on),
+    refresh: () => search(async () => current?.refresh()),
+    pickScope: () => actions.pickScope(),
+  });
 
-  /** For a refresh the user waits for: the list has its bar, or the raccoon searches in its place. */
-  function search(work: () => Promise<void>): Promise<void> {
+  /** For what the user asked for: the raccoon shows the work in the place of the list, or the list has its bar. */
+  function search(work: () => Promise<void>, other = false): Promise<void> {
     return raccoon.search(async () => {
       await vscode.window.withProgress({ location: { viewId: raccoon.here ? RACCOON_VIEW_ID : CHANGES_VIEW_ID } }, work);
-    });
+    }, other);
   }
 
   function render(): void {
@@ -1069,7 +1076,10 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     vscode.window.registerFileDecorationProvider(rowColors),
     view.onDidChangeVisibility(({ visible }) => {
       revealed = '';
-      if (visible) follow();
+      if (visible) {
+        follow();
+        raccoon.look();
+      }
       tellFailure();
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => void start()),
@@ -1231,6 +1241,8 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       const file = current?.ignored.find((each) => each.path === node.path);
       if (file) await editors.showChanges(file);
     }),
+    command('racoon.showRaccoon', () => setRaccoon(true)),
+    command('racoon.hideRaccoon', () => setRaccoon(false)),
     command('racoon.viewAsTree', () => setLayout('tree')),
     command('racoon.viewAsList', () => setLayout('list')),
     command('racoon.send', () => (recap.focused ? recap.press('send') : actions.send())),

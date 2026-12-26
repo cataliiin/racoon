@@ -220,12 +220,15 @@ const RACCOON_SHIM = `
 const send = (message, after = 0) => setTimeout(() => window.postMessage(message, '*'), after);
 const rest = { text: 'Nothing to review. The raccoon can nap.', detail: 'New changes show up here on their own. Already committed? Choose where the review starts from.', action: 'Review Recent Commits' };
 window.nap = (news = null) => send({ type: 'rest', rest, news });
-window.play = () => {
-  send({ type: 'step', text: 'Rummaging through your diff…' });
-  send({ type: 'step', text: 'Sniffing 24 files…' }, 150);
-  leave(200);
+const step = (kind, text, details, done, after) => send({ type: 'step', step: { kind, text, details, done } }, after);
+window.play = (pace = 'full') => {
+  send({ type: 'start', pace });
+  step('compare', 'Rummaging through your diff…', ['Comparing with commit a1b2c3d'], 'Compared with commit a1b2c3d', 5);
+  step('files', 'Sniffing 24 files…', Array.from({ length: 24 }, (_, i) => 'src/orders/part' + i + '.ts'), 'Read 24 files', 150);
+  step('blocks', 'Digging out what changed…', Array.from({ length: 40 }, (_, i) => 'function' + i + '()'), 'Found what changed in each', 160);
+  step('approvals', 'Washing what you already checked…', ['Comparing them with the code as it is now'], 'Checked your Oks', 200);
 };
-window.leave = (after = 0) => send({ type: 'leave', text: 'Found 3 fresh blocks. 41 still Ok.' }, after);
+window.leave = (after = 0) => send({ type: 'leave', text: 'Found 3 fresh blocks. 41 still Ok.', detail: '41 of 44 Ok', found: true }, after);
 window.acquireVsCodeApi = () => ({ postMessage: ({ type }) => { console.log(type); if (type === 'ready') nap(); if (type === 'left') document.title = 'left'; } });
 `;
 

@@ -231,12 +231,26 @@ export interface RaccoonRest {
   readonly action: string | null;
 }
 
+/** Something Racoon did while it read the project. */
+export interface RaccoonStep {
+  readonly kind: 'compare' | 'files' | 'blocks' | 'approvals';
+  readonly text: string;
+  /** What it was about, by name. */
+  readonly details: readonly string[];
+  readonly done: string;
+}
+
+/** `full` for what is done once in a while, `quick` for a refresh, `news` for changes that came by themselves. */
+export type RaccoonPace = 'full' | 'quick' | 'news';
+
 export type ToRaccoon =
-  | { readonly type: 'step'; readonly text: string }
+  /** A new show begins; its steps follow, also while the work goes on. */
+  | { readonly type: 'start'; readonly pace: RaccoonPace }
+  | { readonly type: 'step'; readonly step: RaccoonStep }
   /** `news` is told first, for a while. */
   | { readonly type: 'rest'; readonly rest: RaccoonRest; readonly news: string | null }
   /** The list has something again: tells what, and makes room for it. */
-  | { readonly type: 'leave'; readonly text: string };
+  | { readonly type: 'leave'; readonly text: string; readonly detail: string; readonly found: boolean };
 
 /** `left`: the place is free for the list. */
 export interface FromRaccoon { readonly type: 'ready' | 'left' | 'pickScope' }

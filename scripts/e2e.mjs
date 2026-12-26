@@ -56,6 +56,10 @@ try {
   await writeFile(order, code.replaceAll('{\n  step();', '{\n  changed();'));
   await writeFile(path.join(workspace, 'validate.ts'), 'export function validate() {\n  return true;\n}\n');
 
+  // Its show covers the list for a few seconds; the test about it turns it on.
+  await mkdir(path.join(temp, 'user', 'User'), { recursive: true });
+  await writeFile(path.join(temp, 'user', 'User', 'settings.json'), JSON.stringify({ 'racoon.showRaccoon': false }));
+
   // An inherited value would make Code.exe start as plain Node.
   const env = { ...process.env, RACOON_E2E_RESULT: resultFile };
   for (const key of Object.keys(env)) {

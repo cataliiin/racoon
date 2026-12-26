@@ -1,45 +1,72 @@
 import * as vscode from 'vscode';
 import type { RefreshStep, ReviewSession } from '../../session/session.ts';
-import { Nose, restOf, stepText } from '../../session/view/raccoonState.ts';
-import type { FromRaccoon, ToRaccoon } from '../../shared/protocol.ts';
+import { Nose, NOTHING_NEW, restOf, stepView } from '../../session/view/raccoonState.ts';
+import type { FromRaccoon, RaccoonPace, RaccoonStep, ToRaccoon } from '../../shared/protocol.ts';
 import { fillPage } from './page.ts';
 
 export const RACCOON_VIEW_ID = 'racoon.raccoon';
 
-/** A project that is read faster than this shows its list at once, without the raccoon passing by. */
-const PATIENCE = 400;
-/** A hidden list keeps its rows, and would show them again for a moment, so it is hidden only once it is empty. */
+/** A hidden list keeps its rows, and would show them again for a moment, so an emptied one is hidden only after this. */
 const EMPTIES_WITHIN = 300;
-/** The list comes even if the page never says that the raccoon has left. */
-const LEAVES_WITHIN = 5000;
+/** The list comes even if the page does not start, or never says that the raccoon has left. */
+const STARTS_WITHIN = 3000;
+const LEAVES_WITHIN = 20_000;
+
+interface Surroundings {
+  session(): ReviewSession | null;
+  /** The list is on screen. */
+  seesList(): boolean;
+  /** Takes the rows out of the list, or puts them back. */
+  emptyList(on: boolean): void;
+  refresh(): Promise<void>;
+  pickScope(): Promise<void>;
+}
 
 function showsRaccoon(): boolean {
   return vscode.workspace.getConfiguration('racoon').get('showRaccoon') !== false;
 }
 
-/** The raccoon that takes the place of the list while there is nothing in it. */
+/** Where the setting is already changed for this project, it is changed there. */
+export async function setRaccoon(on: boolean): Promise<void> {
+  const settings = vscode.workspace.getConfiguration('racoon');
+  const { Global, Workspace } = vscode.ConfigurationTarget;
+  await settings.update('showRaccoon', on, settings.inspect('showRaccoon')?.workspaceValue === undefined ? Global : Workspace);
+}
+
+/**
+ * The raccoon in the place of the list: it sleeps there while the list is empty, and shows the
+ * work when the user asks for it. The work itself takes a moment, and showing it takes longer on
+ * purpose: it tells what was done. Everything else has the new changes at once, and a click ends the show.
+ */
 export class RaccoonView implements vscode.WebviewViewProvider {
   readonly #extensionUri: vscode.Uri;
-  readonly #session: () => ReviewSession | null;
-  readonly #pickScope: () => Promise<void>;
+  readonly #around: Surroundings;
   readonly #nose = new Nose();
   #view: vscode.WebviewView | null = null;
   #ready = false;
   /** The raccoon is there instead of the list. */
   #here = false;
+  /** It shows some work, until it leaves or goes back to sleep. */
+  #showing = false;
+  /** The user saw the work of this window once. */
+  #seen = false;
+  #pace: RaccoonPace = 'full';
   #coming: NodeJS.Timeout | undefined;
-  #leaving: NodeJS.Timeout | null = null;
+  #waiting: NodeJS.Timeout | undefined;
   #listIsEmpty = false;
   #description = '';
   /** Refreshes the user is waiting for. */
   #searches = 0;
-  #step: RefreshStep | null = null;
-  #news: string | null = null;
+  /** What the last refresh did, in order. */
+  readonly #steps = new Map<RefreshStep['kind'], RaccoonStep>();
+  /** How the show ends; null while the work goes on. */
+  #end: ToRaccoon | null = null;
+  /** Counts the refreshes, for other words each time. */
+  #turn = 0;
 
-  constructor(extensionUri: vscode.Uri, session: () => ReviewSession | null, pickScope: () => Promise<void>) {
+  constructor(extensionUri: vscode.Uri, around: Surroundings) {
     this.#extensionUri = extensionUri;
-    this.#session = session;
-    this.#pickScope = pickScope;
+    this.#around = around;
   }
 
   /** True once the page has loaded and asked for its content. */
@@ -57,16 +84,17 @@ export class RaccoonView implements vscode.WebviewViewProvider {
     view.description = this.#description;
     view.webview.onDidReceiveMessage((message: FromRaccoon) => {
       if (message.type === 'left') return this.#leave();
-      if (message.type === 'pickScope') return void this.#pickScope();
+      if (message.type === 'pickScope') return void this.#around.pickScope();
       this.#ready = true;
-      if (this.#searches > 0) this.#showStep();
-      else this.#follow();
+      this.look();
+      if (!this.#showing) return this.#follow(null);
+      this.#tellAll();
     });
     // A hidden page is thrown away, and asks again when it is back.
     view.onDidChangeVisibility(() => {
       if (view.visible) return;
       this.#ready = false;
-      if (this.#leaving) this.#leave();
+      if (this.#showing && this.#end) this.#leave();
     });
     view.onDidDispose(() => {
       this.#view = null;
@@ -75,28 +103,33 @@ export class RaccoonView implements vscode.WebviewViewProvider {
     fillPage(view.webview, this.#extensionUri, 'Changes', 'raccoon');
   }
 
-  /** For a refresh the user waits for: if the raccoon is there, it searches as long as the work takes. */
-  async search(work: () => Promise<void>): Promise<void> {
+  /** The list is on screen. The first time, the project is read again in front of the user. */
+  look(): void {
+    if (this.#seen || !this.#around.session() || !showsRaccoon()) return;
+    if (this.#searches > 0) this.#begin('full');
+    else if (this.#around.session()!.loaded) void this.#around.refresh();
+  }
+
+  /** For work the user asked for. `other`: the list will have other changes, so the old ones are not shown again. */
+  async search(work: () => Promise<void>, other = false): Promise<void> {
     this.#searches += 1;
-    this.#step = null;
-    this.#showStep();
+    this.#record({ kind: 'compare', base: null });
+    // Without a session there may be nothing to read in the folder; the first step tells.
+    if (this.#around.session()) this.#beginIfSeen(other);
     try {
       await work();
     } finally {
       this.#searches -= 1;
-      if (this.#searches === 0) this.#sniff(true);
+      if (this.#searches === 0) this.#follow(this.#sniff(true));
     }
   }
 
   step(step: RefreshStep): void {
-    if (this.#searches === 0) return;
-    this.#step = step;
-    this.#showStep();
-    const session = this.#session();
-    if (step.kind !== 'compare' || !session || session.loaded) return;
-    setTimeout(() => {
-      if (!session.loaded && session === this.#session() && showsRaccoon()) this.#come();
-    }, PATIENCE);
+    // What is being shown now is about the refresh before.
+    if (this.#showing && this.#searches === 0) return;
+    this.#record(step);
+    if (this.#searches > 0 && !this.#showing) this.#beginIfSeen(false);
+    else if (this.#showing) this.#post({ type: 'step', step: this.#steps.get(step.kind)! });
   }
 
   /** Follows the list. `isEmpty`: it has nothing to show, not even a message. */
@@ -104,52 +137,85 @@ export class RaccoonView implements vscode.WebviewViewProvider {
     this.#listIsEmpty = isEmpty;
     this.#description = description;
     if (this.#view) this.#view.description = description;
-    if (this.#searches === 0) this.#sniff(false);
+    if (this.#searches === 0) this.#follow(this.#sniff(false));
   }
 
-  #sniff(asked: boolean): void {
-    const session = this.#session();
-    this.#news = session && this.#nose.sniff(session, asked);
-    this.#follow();
-  }
-
-  #follow(): void {
-    const session = this.#session();
-    const rest = session?.loaded && this.#listIsEmpty && showsRaccoon() ? restOf(session) : null;
-    const news = this.#news;
-    this.#news = null;
-    if (rest) {
-      this.#stay();
-      this.#come();
-      this.#post({ type: 'rest', rest, news });
-    } else if (this.#here && !this.#leaving) {
-      // Only what came by itself is worth a show: after a click, the list is there at once.
-      if (!news || !this.#ready) return this.#leave();
-      this.#post({ type: 'leave', text: news });
-      this.#leaving = setTimeout(() => this.#leave(), LEAVES_WITHIN);
+  #record(step: RefreshStep): void {
+    if (step.kind === 'compare') {
+      this.#steps.clear();
+      if (step.base === null) this.#turn += 1;
     }
+    this.#steps.set(step.kind, stepView(step, this.#turn));
   }
 
-  #come(): void {
+  #sniff(asked: boolean): string | null {
+    const session = this.#around.session();
+    return session && this.#nose.sniff(session, asked);
+  }
+
+  #follow(news: string | null): void {
+    const session = this.#around.session();
+    const rest = session?.loaded && this.#listIsEmpty && showsRaccoon() ? restOf(session) : null;
+    if (rest) {
+      this.#come(true);
+      this.#finish({ type: 'rest', rest, news });
+      return;
+    }
+    if (!this.#here) return;
+    const working = this.#showing && !this.#end;
+    if (this.#showing && !working && this.#end?.type === 'leave' && showsRaccoon()) return;
+    // After a click elsewhere, or when something failed, the list is there at once.
+    if (!session || session.error || !showsRaccoon() || (!working && (!news || !this.#ready))) return this.#leave();
+    if (!working) this.#begin('news');
+    const { done, total } = session.progress();
+    this.#finish({ type: 'leave', text: news ?? NOTHING_NEW, detail: `${done} of ${total} Ok`, found: news !== null && news !== NOTHING_NEW });
+  }
+
+  #beginIfSeen(other: boolean): void {
+    if (showsRaccoon() && (this.#view?.visible || this.#around.seesList())) this.#begin(other || !this.#seen ? 'full' : 'quick', other);
+  }
+
+  #begin(pace: RaccoonPace, other = false): void {
+    this.#pace = pace;
+    this.#seen = true;
+    this.#showing = true;
+    this.#end = null;
+    clearTimeout(this.#waiting);
+    if (other) this.#around.emptyList(true);
+    this.#come(other);
+    this.#tellAll();
+  }
+
+  #finish(end: ToRaccoon): void {
+    clearTimeout(this.#waiting);
+    this.#end = end;
+    this.#post(end);
+    if (end.type === 'rest') this.#showing = this.#showing && !this.#ready;
+    else this.#waiting = setTimeout(() => this.#leave(), this.#ready ? LEAVES_WITHIN : STARTS_WITHIN);
+  }
+
+  /** For a page that has just started, or for a new show. */
+  #tellAll(): void {
+    if (!this.#ready) return;
+    this.#post({ type: 'start', pace: this.#pace });
+    if (this.#pace !== 'news') for (const step of this.#steps.values()) this.#post({ type: 'step', step });
+    if (this.#end) this.#finish(this.#end);
+  }
+
+  #come(isEmptied: boolean): void {
     if (this.#here) return;
     this.#here = true;
-    this.#coming = setTimeout(() => void vscode.commands.executeCommand('setContext', 'racoon.napping', true), EMPTIES_WITHIN);
-  }
-
-  #stay(): void {
-    if (this.#leaving) clearTimeout(this.#leaving);
-    this.#leaving = null;
+    this.#coming = setTimeout(() => void vscode.commands.executeCommand('setContext', 'racoon.napping', true), isEmptied ? EMPTIES_WITHIN : 0);
   }
 
   #leave(): void {
-    this.#stay();
+    clearTimeout(this.#waiting);
     clearTimeout(this.#coming);
+    this.#showing = false;
+    this.#end = null;
     this.#here = false;
+    this.#around.emptyList(false);
     void vscode.commands.executeCommand('setContext', 'racoon.napping', false);
-  }
-
-  #showStep(): void {
-    this.#post({ type: 'step', text: stepText(this.#step) });
   }
 
   #post(message: ToRaccoon): void {
