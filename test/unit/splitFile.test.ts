@@ -113,6 +113,11 @@ test('macros in C and C++', () => {
   for (const [code, name] of [
     ['SHOP_API int total(int a)', 'total()'],
     ['void Cart::save() const SHOP_NOEXCEPT', 'Cart::save()'],
+    ['SHOP_API static const Cart *find(int a)', 'find()'],
+    ['static SHOP_INLINE unsigned\nsize(int a)', 'size()'],
+    ['static SHOP_INLINE size_t\nsize(int a)', 'size()'],
+    ['int Cart :: find(int a)', 'Cart::find()'],
+    ['static int SHOP_NOINLINE(save)(int a)', 'save()'],
     ['TEST(Cart, Adds)', 'TEST(Cart, Adds)'],
     ['TEST_CASE("adds", "[cart]")', 'TEST_CASE("adds", "[cart]")'],
   ] as const) assert.equal(named('a.cpp', code + body), name, code);
@@ -123,6 +128,7 @@ test('macros in C and C++', () => {
     assert.equal(named('a.h', cart(head)), 'Cart.save()', head);
   }
   assert.equal(named('a.h', cart('CART final')), 'CART.save()', 'a name in capitals is not a macro');
+  for (const name of ['Cart', '~Cart']) assert.equal(named('a.h', `class Cart {\n  int a;\n  SHOP_INLINE ${name}() {\n    go();<<\n  }\n};\n`), `Cart.${name}()`);
   assert.equal(named('a.h', 'class URL {\n  URL(int a) {\n    go();<<\n  }\n};\n'), 'URL.URL()');
   assert.equal(named('a.c', 'void run() {\n  int a = 1;\n  each(b, list) {\n    go();<<\n  }\n}\n'), 'run()');
 });

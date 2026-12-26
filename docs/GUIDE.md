@@ -35,6 +35,7 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 - Functions of one or two lines.
 - Deleted functions, each on its own.
 - Languages other than JavaScript, TypeScript, Python, Go, Java, C, C++, C#, Rust, PHP and Ruby.
+- The few C and C++ files with so many macros that their functions cannot be told apart.
 
 Functions stay together in one block only when it is not clear which became which: one was renamed and others are next to it, or most of its code moved to a new one. Then you see what Git shows.
 
@@ -54,7 +55,7 @@ Renames, binary files and permission changes concern the file as a whole: the fi
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
-Inside it, each function is a block of its own. A class of more than 60 lines has a block for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single block. Racoon recognizes functions in most popular languages; where it does not, the block is only longer or has no name.
+Inside it, each function is a block of its own. A class of more than 60 lines has a block for each method. In tests it is each `describe` or `it`, in C++ each `TEST`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single block. Racoon recognizes functions in most popular languages; where it does not, the block is only longer or has no name.
 
 Comments here are mostly about lines: click a line to choose it, then press the **+** or `Alt+C`. [More about lines](#comments-on-lines)
 

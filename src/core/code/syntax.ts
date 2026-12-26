@@ -218,13 +218,18 @@ function describeInC(node: SyntaxNode, declarator: SyntaxNode, kind: Kind): { na
   if (kind === 'function' && MACRO.test(inner.text) && !node.childForFieldName('type') && statementOf(node).parent?.type !== 'field_declaration_list') {
     return { name: shortened(declarator.text), kind: 'part' };
   }
+  // `static int SHOP_NOINLINE(save)(int a) {`: the macro is around the name.
+  const wrapped = MACRO.test(inner.text) && inner.parent?.parent?.type === 'function_declarator' && /^\(\s*(\w+)\s*\)$/.exec(inner.parent.childForFieldName('parameters')?.text ?? '');
+  if (wrapped) return { name: wrapped[1]!, kind };
   // `operator bool() const` has what follows the name in it too.
   const text = inner.text.replace(/\s+/g, ' ').replace(/(\boperator [^(]+)\(.*$/, '$1');
   const own = text.search(/\boperator\b/);
   let scope = own < 0 ? text : text.slice(0, own);
   while (/<[^<>]*>/.test(scope)) scope = scope.replace(/<[^<>]*>/g, '');
-  // After a macro, more than the name may be in it: `const Cart *find(int id)`.
-  const name = (/([\w:~]+) ?\(/.exec(scope)?.[1] ?? scope.replaceAll(' ', '')) + (own < 0 ? '' : text.slice(own).trim());
+  // After a macro, more than the name may be in it: `const Cart *find(int id)`, or `size_t length`.
+  const last = scope.replace(/ ?(::|~) ?/g, '$1').replace(/ ?\(.*$/, '').trim().split(/[ *&]+/).at(-1)!;
+  const isDestructor = own < 0 && node.text[inner.startIndex - node.startIndex - 1] === '~';
+  const name = (isDestructor ? '~' : '') + last + (own < 0 ? '' : text.slice(own).trim());
   return STATEMENT.test(name) || (own < 0 && !/^[\p{L}\p{N}_:~$]+$/u.test(name)) ? null : { name, kind };
 }
 

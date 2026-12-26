@@ -8,7 +8,7 @@
 
 **Changed**
 
-- Blocks in C and C++ files that start or end somewhere else now have to be marked Ok again, once.
+- Blocks in C and C++ files that start or end somewhere else now have to be marked Ok again, once. Requests you already sent about short functions there may say **Changed after your comment** once, even if the agent changed nothing.
 - In new C, C++ and C# files, an `#if` is in the same block as the function after it, and an `#endif` as the one before it.
 
 ## 0.1.2
