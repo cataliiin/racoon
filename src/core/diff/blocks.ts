@@ -68,7 +68,7 @@ function hunkBlock(hunk: RawHunk, context: Context, nameOf: NameOf): Block {
 function pieceBlocks(pieces: readonly Piece[], context: Context, nameOf: NameOf): Block[] {
   const seen = new Map<string, number>();
   return pieces.map((piece) => {
-    const block = { ...hunkBlock(piece, context, nameOf), ...(piece.isFunction && { isFunction: true as const }), ...(piece.frame && { frame: piece.frame }) };
+    const block = { ...hunkBlock(piece, context, nameOf), ...(piece.isFunction && { isFunction: true as const }), ...(piece.frame && { frame: piece.frame }), ...(piece.part && { part: piece.part }) };
     // The same new function twice in one place: an Ok for one must not count for the other.
     const occurrence = seen.get(block.id) ?? 0;
     seen.set(block.id, occurrence + 1);

@@ -8,7 +8,7 @@ import { readBlob } from '../../git/snapshot.ts';
 import type { ReviewSession } from '../../session/session.ts';
 import type { Shortcuts } from '../shortcuts.ts';
 import { filterView, listedPaths } from '../../session/view/files.ts';
-import { newsAbout, newsText, pieceWords, plural, restHidden, revertWords, sentence, titleCase, titleOf } from '../../session/view/words.ts';
+import { newsAbout, newsText, partOf, pieceWords, plural, restHidden, revertWords, sentence, titleCase, titleOf } from '../../session/view/words.ts';
 
 const BASE_SCHEME = 'racoon-base';
 /** Lines after which a block gets actions at its end too. */
@@ -474,7 +474,7 @@ export class EditorReview {
     const index = files.indexOf(file.path);
     position.text = `${filter ? '$(filter-filled) ' : ''}${place} · ${index < 0 ? 'Hidden by the filter' : `File ${index + 1}/${files.length}`}`;
     position.tooltip = [
-      block && `${titleOf(block)}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
+      block && `${[titleOf(block), partOf(block)].filter(Boolean).join(', ')}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
       piece ? `${partsOk} of ${plural(file.blocks.length, 'section')} Ok` : `${done} of ${plural(total, 'block')} Ok in this file`,
       filter && `Only these files: ${filter.label}, ${restHidden(filter.hidden)}`,
       'Click to go to another one',

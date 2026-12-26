@@ -34,6 +34,8 @@ Each feature in detail. To install Racoon and learn how to use it, start with th
 - Deleted functions, and changes over several functions that cannot be told apart.
 - Languages other than JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
 
+**The parts of a long function** say so next to its name, for example **change 1 of 3** and **lines 91-99 of a 156-line function**. Each part is marked Ok on its own.
+
 **The lines around stop where the title does.** A block named after a function, class or type never starts or ends with the code next to it. If the start of the function is in sight, so is the comment right above it. What was deleted as a whole has no lines around at all. Code that is in no function keeps its three lines, and so do the languages not listed above.
 
 A function that grows over 64 lines, or gets back under them, changes its block and has to be read again. In Python and Ruby, so do the functions of a file saved with a syntax error.

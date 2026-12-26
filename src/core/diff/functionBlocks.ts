@@ -1,7 +1,7 @@
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './sections.ts';
 import { TRIVIA } from './symbols.ts';
-import { type Outline, outlineOf } from './syntax.ts';
+import { type Declaration, type Outline, outlineOf } from './syntax.ts';
 import type { Block, DiffLine } from '../types.ts';
 
 /** Lines around a change that is not in a function, and how far apart two of them are read together; as in Git. */
@@ -11,6 +11,7 @@ const CONTEXT = 3;
 export interface Piece extends RawHunk {
   readonly isFunction: boolean;
   readonly frame?: Block['frame'];
+  readonly part?: Block['part'];
 }
 
 /** From one place in a list to another, the last one not included. */
@@ -187,7 +188,7 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
   const isTaken = new Uint8Array(lines.length);
   const take = ({ start, end }: Span) => isTaken.fill(1, start, end);
   taken.forEach(take);
-  const rest: (Span & { frame?: Block['frame'] })[] = [];
+  const rest: (Span & { frame?: Block['frame']; part?: Block['part']; named?: readonly Declaration[]; isOne?: boolean })[] = [];
   for (const run of runsOf(lines.map((line, index) => (isTaken[index] ? { ...line, kind: 'context' } : line)))) {
     // Blank lines and braces go with the function next to them. In new code that starts with
     // a function they come after each, or else before.
@@ -226,6 +227,7 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
       if (above) above.end = Math.min(above.end, span.start);
     }
     if (frame.end !== undefined) while (span.end > end && rows[span.end - 1]! >= frame.end) span.end--;
+    [span.named, span.isOne] = [frame.named, frame.isOne];
     if (frame.start === undefined && frame.end === undefined) continue;
     const following = rows[span.end] ?? file.length;
     span.frame = {
@@ -234,19 +236,27 @@ export function functionPieces(path: string, raw: RawFile, oldText: string): Pie
     };
   }
   if (taken.length === 0 && rest.every((span) => !span.frame)) return null;
+  for (const span of rest) {
+    const [declaration] = span.named ?? [];
+    if (!span.isOne || !declaration) continue;
+    const parts = rest.filter(({ named }) => named?.includes(declaration));
+    const isLonger = declaration.kind === 'function' && (span.frame!.above! > 0 || span.frame!.below! > 0);
+    if (parts.length === 1 && !isLonger) continue;
+    span.part = { index: parts.indexOf(span) + 1, count: parts.length, ...(isLonger && { lines: declaration.end - declaration.start + 1 }) };
+  }
 
-  const pieces = [...taken.map((span) => ({ ...span, isFunction: true, frame: undefined })), ...rest.map((span) => ({ ...span, isFunction: false, frame: span.frame }))]
+  const pieces = [...taken.map((span) => ({ ...span, isFunction: true, frame: undefined, part: undefined })), ...rest.map((span) => ({ ...span, isFunction: false, frame: span.frame, part: span.part }))]
     .sort((a, b) => a.start - b.start);
   let [at, oldLine, newLine] = [0, 0, 0];
   const count = (some: readonly RawLine[], other: RawLine['kind']) => some.filter(({ kind }) => kind !== other).length;
-  return pieces.map(({ start, end, isFunction, frame }) => {
+  return pieces.map(({ start, end, isFunction, frame, part }) => {
     const [skipped, inside] = [lines.slice(at, start), lines.slice(start, end)];
     const [oldCount, newCount] = [count(inside, 'added'), count(inside, 'removed')];
     oldLine += count(skipped, 'added');
     newLine += count(skipped, 'removed');
     const piece: Piece = {
       oldStart: oldCount > 0 ? oldLine + 1 : oldLine, oldCount,
-      newStart: newCount > 0 ? newLine + 1 : newLine, newCount, lines: inside, isFunction, ...(frame && { frame }),
+      newStart: newCount > 0 ? newLine + 1 : newLine, newCount, lines: inside, isFunction, ...(frame && { frame }), ...(part && { part }),
     };
     [at, oldLine, newLine] = [end, oldLine + oldCount, newLine + newCount];
     return piece;

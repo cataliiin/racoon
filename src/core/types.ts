@@ -42,6 +42,11 @@ export interface Block {
    * `comment`: how many lines of a comment that function or class starts with.
    */
   readonly frame?: { readonly above?: number; readonly comment?: number; readonly below?: number };
+  /**
+   * It shows only a part of the function or class it is named after, or is not its only change.
+   * `lines`: how long the function is; missing when it is something else.
+   */
+  readonly part?: { readonly index: number; readonly count: number; readonly lines?: number };
   /** The lines around depend on it, so it cannot be put back alone. */
   readonly isBound?: true;
 }

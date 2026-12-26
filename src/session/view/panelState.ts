@@ -14,7 +14,7 @@ import { fileNextTo, filterView, listedPaths } from './files.ts';
 import type { Highlighter } from './highlighter.ts';
 import { linesOf, proposalLines, readableCode, shorten, withoutCarriageReturns } from './lines.ts';
 import { versionsOf } from './media.ts';
-import { changeOf, finishedText, newsText, pieceWords, placeOf, revertWords, sentence, titleOf } from './words.ts';
+import { changeOf, finishedText, newsText, partOf, pieceWords, placeOf, revertWords, sentence, titleOf } from './words.ts';
 import type { CodeView } from '../../shared/codeView.ts';
 import type { BlockView, FileView, PanelState, ThreadView } from '../../shared/protocol.ts';
 
@@ -129,7 +129,7 @@ async function fileView(
     id: block.id,
     news: newsView(block),
     title: titleOf(block),
-    place: block.label ? placeOf(block) : '',
+    place: block.label ? [partOf(block), placeOf(block)].filter(Boolean).join(' · ') : '',
     change: changeOf(block),
     status: session.status(block),
     // The preview tells more than that it is a binary file.

@@ -11,7 +11,7 @@ import { type Ignorable, IgnoreRules } from '../session/rules/ignoreRules.ts';
 import { type Adopted, ReviewSession } from '../session/session.ts';
 import { type OwnBlock, Store } from '../session/store.ts';
 import { filterView, listedPaths } from '../session/view/files.ts';
-import { amountOf, finishedText, pieceWords, requestsText, revertWords, titleOf } from '../session/view/words.ts';
+import { amountOf, finishedText, partOf, pieceWords, requestsText, revertWords, titleOf } from '../session/view/words.ts';
 import { type KeyAction, SHORTCUTS } from '../shared/shortcuts.ts';
 import { CodeEdits } from './editor/codeEdits.ts';
 import { EditorComments, type ShownComment } from './editor/editorComments.ts';
@@ -412,7 +412,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         { label: file, kind: vscode.QuickPickItemKind.Separator },
         ...blocks.map((block) => {
           const { icon, text } = STATUS[session.status(block)];
-          return { label: `$(${icon}) ${titleOf(block)}`, description: session.isOwn(block) ? `${text}, edited by you` : text, block };
+          return { label: `$(${icon}) ${titleOf(block)}`, description: [partOf(block), session.isOwn(block) ? `${text}, edited by you` : text].filter(Boolean).join(' · '), block };
         }),
       ];
     });

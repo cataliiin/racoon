@@ -247,7 +247,13 @@ export interface Frame {
   readonly header?: number;
   /** The first row that is not included. */
   readonly end?: number;
+  /** What was changed, each once. */
+  readonly named: readonly Declaration[];
+  /** All the changes are in the same declaration. */
+  readonly isOne: boolean;
 }
+
+type Edges = Required<Pick<Frame, 'start' | 'header' | 'end'>>;
 
 /**
  * How far the lines around some changes can go without showing code that the title does not name.
@@ -255,8 +261,10 @@ export interface Frame {
  * @param first the row in the file of the first of the lines
  */
 export function frameOf(outline: Outline, before: Outline, lines: readonly DiffLine[], first: number): Frame {
-  const frames = runStarts(lines).flatMap((index): (Required<Frame> | null)[] => {
+  const named = new Set<Declaration>();
+  const frames = runStarts(lines).flatMap((index): (Edges | null)[] => {
     const { declarations, gone, run, next } = placeOfRun(outline, lines, index, first);
+    declarations.forEach((declaration) => declaration && named.add(declaration));
     if (declarations.length === 0) {
       // Only what was deleted as a whole has clear ends. Nothing around it belongs to it.
       const isWhole = gone.length > 0 && run.every(({ kind }) => kind === 'removed') && wereWhole(before, run);
@@ -266,10 +274,11 @@ export function frameOf(outline: Outline, before: Outline, lines: readonly DiffL
       declaration ? { start: startWithComment(outline, declaration), header: declaration.start, end: declaration.end + 1 } : null);
   });
   const known = frames.filter((frame) => frame !== null);
-  const top = known.reduce<Required<Frame> | null>((least, frame) => (least && least.start <= frame.start ? least : frame), null);
+  const top = known.reduce<Edges | null>((least, frame) => (least && least.start <= frame.start ? least : frame), null);
   return {
     ...(frames[0] && top && { start: top.start, header: top.header }),
     ...(frames.at(-1) && { end: Math.max(...known.map(({ end }) => end)) }),
+    named: [...named], isOne: named.size === 1 && known.length === frames.length,
   };
 }
 

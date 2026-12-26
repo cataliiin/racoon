@@ -217,6 +217,28 @@ test('a block with two names goes from the start of the first to the end of the 
   assert.deepEqual([lines![0], lines!.at(-1)], ['   aStep74();', '   bStep3();']);
 });
 
+test('blocks of one long function tell which part of it they are', async (t) => {
+  const old = `${fn('one')}${DOCS}${long('big', 80)}${long('next', 90)}`;
+  const places = async (...from: string[]) => {
+    const { session } = await changed(t, old, from.reduce((text, item) => text.replace(item, 'x()'), old));
+    return (await panelState(session, new Highlighter(), 'a.ts')).file!.blocks.map(({ title, place }) => `${title} ${place}`);
+  };
+  assert.deepEqual(await places('bigStep0()', 'bigStep30()', 'bigStep60()', 'nextStep50()'), [
+    'big() change 1 of 3 · lines 13-23 of an 80-line function',
+    'big() change 2 of 3 · lines 47-53 of an 80-line function',
+    'big() change 3 of 3 · lines 77-83 of an 80-line function',
+    'next() lines 148-154 of a 90-line function',
+  ]);
+  // A block about two functions counts for both, but does not say which one it is a part of.
+  assert.deepEqual(await places('bigStep30()', 'bigStep77()', 'nextStep0()'), [
+    'big() change 1 of 2 · lines 47-53 of an 80-line function', 'big(), next() lines 94-104',
+  ]);
+  // Whole functions, and what is new or deleted as a whole, are not parts.
+  assert.deepEqual(await places('step3("one")'), ['one() lines 1-11']);
+  const { session } = await changed(t, fn('one'), old);
+  assert.ok(blocks(session).every(({ part }) => part === undefined));
+});
+
 test('code without a name keeps the lines around it', async (t) => {
   const old = `${long('a', 80)}const LIMIT = 1;\n\n${long('b', 80)}`;
   const [lines] = read((await changed(t, old, old.replace('LIMIT = 1', 'LIMIT = 2'))).session);

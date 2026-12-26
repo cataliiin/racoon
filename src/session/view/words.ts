@@ -8,12 +8,20 @@ const CHANGE = { added: 'new code', modified: 'modified', removed: 'deleted code
 
 export function placeOf(block: Block): string {
   if (block.kind === 'meta') return '';
+  const length = block.part?.lines;
+  // An 80-line function, an 11-line one.
+  const whole = length === undefined ? '' : ` of ${/^8|^1[18]$/.test(String(length)) ? 'an' : 'a'} ${length}-line function`;
   return block.newCount > 0
-    ? lineRange(block.newStart, block.newCount)
+    ? `${lineRange(block.newStart, block.newCount)}${whole}`
     : `${lineRange(block.oldStart, block.oldCount)} of the old version`;
 }
 
 const MEDIA_TITLES: Record<MediaKind | 'other', string> = { image: 'Image', audio: 'Audio', video: 'Video', font: 'Font', archive: 'Archive', other: 'File' };
+
+/** Tells apart the blocks of one long function, which all have its name; empty for all others. */
+export function partOf({ part }: Block): string {
+  return part && part.count > 1 ? `change ${part.index} of ${part.count}` : '';
+}
 
 export function titleOf(block: Block): string {
   if (block.kind === 'meta' && !block.label) return MEDIA_TITLES[mediaType(block.path)?.kind ?? 'other'];

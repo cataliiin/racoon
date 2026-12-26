@@ -5,7 +5,7 @@ import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../../session/session.ts';
 import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
-import { changeOf, fileChangeOf, newsAbout, newsText, placeOf, plural, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
+import { changeOf, fileChangeOf, newsAbout, newsText, partOf, placeOf, plural, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -345,9 +345,9 @@ export class ChangesProvider {
     item.id = `block:${block.id}`;
     // The icon tells the status, and most blocks are modified ones.
     // Why it is back says more than what kind of change it is, and there is little room.
-    item.description = [news || (change !== 'modified' && change), edited].filter(Boolean).join(' · ');
-    item.tooltip = [block.label ?? block.note, placeOf(block), change, text, news, edited].filter(Boolean).join('\n');
-    item.accessibilityInformation = { label: `${titleOf(block)}, ${[change, text, news, edited].filter(Boolean).join(', ')}` };
+    item.description = [partOf(block), news || (change !== 'modified' && change), edited].filter(Boolean).join(' · ');
+    item.tooltip = [block.label ?? block.note, partOf(block), placeOf(block), change, text, news, edited].filter(Boolean).join('\n');
+    item.accessibilityInformation = { label: `${titleOf(block)}, ${[partOf(block), change, text, news, edited].filter(Boolean).join(', ')}` };
     item.iconPath = icon(status, change);
     item.contextValue = status === 'ok' ? 'block.ok' : `block.open${session.canRevert(block) ? `.${session.isOwn(block) ? 'own' : 'change'}` : ''}`;
     item.command = this.#open(file, block.id);

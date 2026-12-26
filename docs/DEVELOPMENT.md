@@ -122,7 +122,7 @@ Changes without lines, such as renames, get a block too, and so do files that ca
 
 If not, it stays the hunk it was. A file without a parser has only hunks.
 
-**Context lines stop where the title does.** `frameOf` in `src/core/diff/sections.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
+**Context lines stop where the title does.** `frameOf` in `src/core/diff/sections.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
 
 **New files** are split at function level (`src/core/diff/sections.ts`), Markdown at its headings, and every line belongs to exactly one block.
 
