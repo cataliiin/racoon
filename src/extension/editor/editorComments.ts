@@ -25,6 +25,7 @@ type Target = { readonly blockId: string } | { readonly first: number; readonly 
 /**
  * The range of a box ends at this column, and its number in the list of targets is added. No line is that
  * long, and VS Code hands the column back as it is. A box opened with the + ends at a real one.
+ * On a single row it starts there too: VS Code colors every row where a range has some length.
  */
 const TARGET_COLUMN = 1_000_000;
 /** How long VS Code takes to put the ranges it was given in the editor. */
@@ -128,7 +129,7 @@ export class EditorComments {
     const range = lines
       ? (this.#editors.rangeOfLines(thread.track.path, block, lines) ?? shown?.view.range ?? new vscode.Range(lines.start - 1, 0, lines.start - 1, 0))
       : block?.kind === 'code'
-      ? (this.#editors.rangeOf(block) ?? shown?.view.range ?? this.#editors.savedRangeOf(block))
+      ? (this.#editors.endOf(block) ?? shown?.view.range ?? this.#editors.savedEndOf(block))
       : undefined;
     if (shown && shown.view.uri.toString() !== uri.toString()) {
       shown.view.dispose();
@@ -217,7 +218,7 @@ export class EditorComments {
     }
     if (this.#session()?.status(block) === 'ok') await this.#invite(block);
     else await this.#ready(block.path);
-    const range = this.#editors.rangeOf(block);
+    const range = this.#editors.endOf(block);
     this.#editors.reach(block);
     if (range) await this.#startNew(this.#editors.uriOf(block.path), range, { blockId: block.id });
   }
@@ -278,11 +279,10 @@ export class EditorComments {
     let row = end.line;
     while (taken.has(row) && row < lines - 1) row++;
     while (taken.has(row) && row > 0) row--;
+    const first = Math.min(start.line, row);
+    const endColumn = TARGET_COLUMN + this.#targets.push(target);
     await vscode.commands.executeCommand('workbench.action.addComment', {
-      range: {
-        startLineNumber: Math.min(start.line, row) + 1, startColumn: 1,
-        endLineNumber: row + 1, endColumn: TARGET_COLUMN + this.#targets.push(target),
-      },
+      range: { startLineNumber: first + 1, startColumn: first === row ? endColumn : 1, endLineNumber: row + 1, endColumn },
     });
   }
 

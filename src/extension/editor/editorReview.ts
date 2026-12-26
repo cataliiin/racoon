@@ -277,6 +277,26 @@ export class EditorReview {
     return new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0);
   }
 
+  /**
+   * Where a comment about a whole block is: under its last row. VS Code colors all the rows of a longer
+   * range, but the line on the left tells already which ones they are. Null while unsaved edits hide the block.
+   */
+  endOf(block: Block): vscode.Range | null {
+    const target = this.uriOf(block.path).toString();
+    const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === target);
+    if (!document) return this.savedEndOf(block);
+    const item = this.placed(document).find((other) => other.block.id === block.id);
+    if (!item) return null;
+    const row = Math.min(item.start + Math.max(item.count - 1, 0), document.lineCount - 1);
+    return new vscode.Range(row, 0, row, 0);
+  }
+
+  /** The same in the file on disk. */
+  savedEndOf(block: Block): vscode.Range {
+    const row = Math.max(firstRow(block), 0) + Math.max(block.newCount - 1, 0);
+    return new vscode.Range(row, 0, row, 0);
+  }
+
   #changedRange(document: vscode.TextDocument, item: PlacedBlock): vscode.Range {
     const { start, count } = changedPart(item);
     // After a deletion at the end of the file there may be no line.
