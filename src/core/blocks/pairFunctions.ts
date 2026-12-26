@@ -202,6 +202,18 @@ function compareAgain({ moved }: Tie, groups: readonly Group[], groupOf: (row: R
   return isWorth ? parts : null;
 }
 
+/**
+ * Whether a function came or went between blank lines that Git kept, so that they are now below another one.
+ * They can stay with it only as the last lines of the function above; anywhere else the order would change.
+ */
+function isAroundBlankLines({ first, last, moved }: Tie, groups: readonly Group[], old: Side): boolean {
+  const [above, below] = [groups[first]!, groups[last]!];
+  const isGone = below.now.length === 0;
+  if (last !== first + 1 || (!isGone && below.old.length > 0) || moved.some(([oldRow]) => old.texts[oldRow]!.trim() !== '')) return false;
+  const end = (isGone ? above.now : above.old).at(-1)?.end;
+  return end !== undefined && moved.every(([oldRow, newRow], index) => (isGone ? newRow : oldRow) === end - moved.length + index);
+}
+
 /** Below the last function of a file or a class, one that is new, or gone, has the blank line above it. */
 function moveBlankLines(parts: readonly RawLine[][]): void {
   const filled = parts.filter(({ length }) => length > 0);
@@ -245,15 +257,26 @@ export function pairFunctions(lines: readonly RawLine[], outline: Outline, befor
   const again = new Map<number, RawLine[]>();
   /** For each group, the first of those it has to stay with. */
   const together = groups.map((_, index) => index);
+  /** The groups of lines that stay as Git shows them, by their old row. */
+  const stays = new Map<number, number>();
+  const changes = groups.map(() => 0);
+  eachRow(lines, ({ kind }, oldRow, newRow) => {
+    if (kind !== 'context') changes[kind === 'added' ? newGroups[newRow]! : oldGroups[oldRow]!]!++;
+  });
   for (const tie of tiesOf(kept, groupOf)) {
     const parts = compareAgain(tie, groups, groupOf, old, now);
-    if (parts) parts.forEach((part, index) => again.set(index, part));
+    const changed = parts && [...parts.values()].flat().filter(({ kind }) => kind !== 'context').length;
+    // Comparing again would take a blank line out and put it back.
+    if (changed !== null && changed > changes[tie.first]! + changes[tie.last]! && isAroundBlankLines(tie, groups, old)) {
+      tie.moved.forEach(([oldRow]) => stays.set(oldRow, tie.last));
+    } else if (parts) parts.forEach((part, index) => again.set(index, part));
     else together.fill(tie.first, tie.first, tie.last + 1);
   }
 
   const sorted = groups.map((_, index) => again.get(index) ?? []);
   eachRow(lines, (line, oldRow, newRow) => {
-    const index = together[line.kind === 'added' ? newGroups[newRow]! : oldGroups[oldRow]!]!;
+    const own = line.kind === 'added' ? newGroups[newRow]! : (line.kind === 'context' ? stays.get(oldRow) : undefined) ?? oldGroups[oldRow]!;
+    const index = together[own]!;
     if (!again.has(index)) sorted[index]!.push(line);
   });
   moveBlankLines(sorted);

@@ -147,7 +147,7 @@ If not, it stays the hunk it was. A file without a parser has only hunks, taken 
 
 - by class and name, and the code between functions by the lines that stayed; where old and new ones are left between two pairs, nobody knows which became which, so they stay together;
 - each line goes to its own function, which puts a changed first line next to its old version;
-- functions tied by a line that Git kept in the wrong one are compared again, each with its old version. If more than `FEW_MOVED` lines, and more than those that stay, only moved from one to the other, they are left as Git shows them: code that moved is not a change to read again.
+- functions tied by a line that Git kept in the wrong one are compared again, each with its old version. If more than `FEW_MOVED` lines, and more than those that stay, only moved from one to the other, they are left as Git shows them: code that moved is not a change to read again. Nor are blank lines around a function that came or went: they stay where Git keeps them.
 
 The blocks may then differ from what `git diff` prints, but put back or in, they still turn one version into the other. A test checks this on random changes.
 
@@ -159,7 +159,7 @@ The blocks may then differ from what `git diff` prints, but put back or in, they
 
 To the user such a file is one piece (`src/core/blocks/onePiece.ts`): one row, one card, one Ok. The blocks inside carry their own comments and come back one by one when they change.
 
-**Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/code/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/code/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. Names are only a display aid: a wrong one never affects what counts as reviewed.
+**Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/code/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/code/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. What was deleted is named from the old version of the file, read in the same way. Names are only a display aid: a wrong one never affects what counts as reviewed.
 
 To add a language, add its parser and query to `LANGUAGES` in `src/core/code/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/splitFile.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
 

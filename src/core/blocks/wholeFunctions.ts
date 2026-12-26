@@ -40,7 +40,7 @@ function touchedBy(diff: FileDiff, run: Span): Candidate[] {
   const added = rows.slice(run.start, run.end).filter((_, index) => lines[run.start + index]!.kind === 'added');
   if (added.length === 0) {
     const found = aroundDeletion(diff, run);
-    return found ? [candidateOf(diff, [found])] : [];
+    return found ? [candidateOf(diff, [found], run)] : [];
   }
   const fresh = { start: added[0]!, end: added.at(-1)! + 1 };
   const found = new Map<number, Found>();

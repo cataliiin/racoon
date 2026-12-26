@@ -20,13 +20,38 @@ function namedAround(chain: readonly Declaration[], isNew: (declaration: Declara
 
 const indentOf = (text: string) => text.search(/\S/);
 
-/** The declarations that a run of removed lines had, as far as the text tells. */
-function goneNames(removed: readonly DiffLine[], container: Declaration | undefined): string[] {
+/** The outermost declarations that start between two rows; the last one is not included. */
+function startingIn(declarations: readonly Declaration[], first: number, end: number): Declaration[] {
+  return declarations.flatMap((declaration) =>
+    (first <= declaration.start && declaration.start < end ? [declaration] : startingIn(declaration.children, first, end)));
+}
+
+/**
+ * The declarations that a run of removed lines had.
+ * @param before the old version of the file; without it, only the text tells
+ */
+function goneNames(removed: readonly DiffLine[], before: Outline | null, container: Declaration | undefined): string[] {
   const texts = removed.map(({ text }) => text).filter((text) => !TRIVIA.test(text.trim()) && !isOnlyCloser(text));
+  if (texts.length === 0) return [];
+  if (before) {
+    const rows = new Map(removed.map(({ text, oldNo }) => [oldNo! - 1, text]));
+    return startingIn(before.declarations, removed[0]!.oldNo! - 1, removed.at(-1)!.oldNo!)
+      .filter(({ start }) => indentOf(rows.get(start) ?? '') === indentOf(texts[0]!)).flatMap((declaration) => nameOf(declaration) ?? []);
+  }
   return texts.filter((text) => indentOf(text) === indentOf(texts[0]!)).flatMap((text) => {
     const gone = declaredIn(text);
     return gone ? [display(gone, container?.kind === 'class' ? container.name : null)] : [];
   });
+}
+
+const isOnlyComment = (lines: readonly DiffLine[]) => lines.every(({ text }) => text.trim() !== '' && TRIVIA.test(text.trim()));
+
+/** What starts at a row, with its comment: a comment that was there was about it. */
+function commentedAt({ declarations, trivia }: Outline, row: number): Declaration[] | null {
+  let start = row;
+  while (trivia.has(start)) start++;
+  const chain = around(declarations, start, start);
+  return chain.at(-1)?.start === start ? chain : null;
 }
 
 /** What a run of changed lines belongs to. */
@@ -41,18 +66,25 @@ interface RunPlace {
 }
 
 /**
+ * @param before the old version of the file, when it is known
  * @param index where the run starts
  * @param first the row in the file of the first of the lines
  */
-function placeOfRun(outline: Outline, lines: readonly DiffLine[], index: number, first: number): RunPlace {
+function placeOfRun(outline: Outline, before: Outline | null, lines: readonly DiffLine[], index: number, first: number): RunPlace {
   const after = lines.slice(index);
   const length = after.findIndex(({ kind }) => kind === 'context');
   const run = length < 0 ? after : after.slice(0, length);
   const added = run.filter(({ kind }) => kind === 'added');
   const next = first + lines.slice(0, index).filter(({ kind }) => kind !== 'removed').length;
   const place = around(outline.declarations, next - 1, next + added.length);
-  const gone = place.some(isUnit) ? [] : goneNames(run.filter(({ kind }) => kind === 'removed'), place.at(-1));
-  if (added.length === 0) return { declarations: gone.length > 0 ? [] : [namedAround(place)], gone, run, next };
+  const gone = place.some(isUnit) ? [] : goneNames(run.filter(({ kind }) => kind === 'removed'), before, place.at(-1));
+  if (added.length === 0) {
+    if (gone.length > 0) return { declarations: [], gone, run, next };
+    return { declarations: [namedAround(isOnlyComment(run) ? commentedAt(outline, next) ?? place : place)], gone, run, next };
+  }
+
+  // The blank lines left behind are not a part of the code below them.
+  if (gone.length > 0 && added.every(({ text }) => text.trim() === '')) return { declarations: [], gone, run, next };
 
   const isCode = ({ text, newNo }: DiffLine) => text.trim() !== '' && !outline.trivia.has(newNo! - 1);
   // A brace may come from the function above: Git cannot tell them apart.
@@ -111,11 +143,12 @@ type Edges = Required<Pick<Frame, 'start' | 'header' | 'end'>>;
 export function frameOf(outline: Outline, before: Outline, lines: readonly DiffLine[], first: number): Frame {
   const named = new Set<Declaration>();
   const frames = runStarts(lines).flatMap((index): (Edges | null)[] => {
-    const { declarations, gone, run, next } = placeOfRun(outline, lines, index, first);
+    const { declarations, gone, run, next } = placeOfRun(outline, before, lines, index, first);
     declarations.forEach((declaration) => declaration && named.add(declaration));
     if (declarations.length === 0) {
       // Only what was deleted as a whole has clear ends. Nothing around it belongs to it.
-      const isWhole = gone.length > 0 && run.every(({ kind }) => kind === 'removed') && wereWhole(before, run);
+      const [removed, added] = [run.filter(({ kind }) => kind === 'removed'), run.filter(({ kind }) => kind === 'added')];
+      const isWhole = gone.length > 0 && added.every(({ text }) => text.trim() === '') && wereWhole(before, removed);
       return [isWhole ? { start: next, header: next, end: next } : null];
     }
     return declarations.map((declaration) =>
@@ -139,19 +172,23 @@ export function listNames(names: readonly (string | null)[]): string | null {
 /**
  * Names every declaration changed in a hunk; nearby ones can share it.
  * @param file the current lines of the file, when they are known
+ * @param old its old lines, which tell the names of what is gone
  * @returns takes the lines of the hunk, and the row in the file of the first one
  */
-export function hunkNamer(path: string, file: readonly string[] | null): (lines: readonly DiffLine[], first: number) => string | null {
+export function hunkNamer(
+  path: string, file: readonly string[] | null, old: readonly string[] | null = null,
+): (lines: readonly DiffLine[], first: number) => string | null {
   const outline = file && outlineOf(path, file);
+  const before = old && outlineOf(path, old);
   return (lines, first) => {
     const above = !outline && file ? file.slice(0, first) : [];
     const names = runStarts(lines).flatMap((index): readonly (string | null)[] => {
       if (outline) {
-        const { declarations, gone } = placeOfRun(outline, lines, index, first);
+        const { declarations, gone } = placeOfRun(outline, before, lines, index, first);
         return declarations.length > 0 ? declarations.map(nameOf) : gone;
       }
-      const before = lines.slice(0, index).filter(({ kind }) => kind !== 'removed');
-      return [enclosingLabel(path, [...above, ...before.map(({ text }) => text)], lines.slice(index).map(({ text }) => text))];
+      const shown = lines.slice(0, index).filter(({ kind }) => kind !== 'removed');
+      return [enclosingLabel(path, [...above, ...shown.map(({ text }) => text)], lines.slice(index).map(({ text }) => text))];
     });
     return listNames([...new Set(names.filter((name) => name !== null))]);
   };

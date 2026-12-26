@@ -84,6 +84,35 @@ test('tests, components and code in one line', () => {
   assert.deepEqual(labels('a.js', 'function a() {} function b() {}\nfunction c() {}\n'), ['a()', 'c()']);
 });
 
+test('a function has a name however it is given one', () => {
+  const body = ' {\n    go();<<\n  }';
+  for (const [file, code, name] of [
+    ['a.js', `class Cart {\n  load = async (id) =>${body};\n}\n`, 'Cart.load()'],
+    ['a.js', `class Cart {\n  #load = function ()${body};\n}\n`, 'Cart.#load()'],
+    ['a.js', `let later;\nlater = () =>${body};\n`, 'later()'],
+    ['a.js', `const load = (function ()${body});\n`, 'load()'],
+    ['a.ts', `const load = function (this: Cart)${body} as unknown as Loader;\n`, 'load()'],
+    ['a.ts', `const load = ((id: string) =>${body}) satisfies Loader;\n`, 'load()'],
+    ['a.ts', `class Cart {\n  load = (() =>${body}) as Loader;\n}\n`, 'Cart.load()'],
+    ['a.ts', `const tests = {\n  'saves the file, twice': async () =>${body},\n};\n`, "'saves the file, twice'"],
+    ['a.ts', `const on = {\n  'user:created': async () =>${body},\n};\n`, 'user:created()'],
+    // Called right away, it is not a function that has this name.
+    ['a.js', `const page = (function ()${body})();\n`, null],
+  ] as const) assert.equal(named(file, code), name, code);
+});
+
+test('what was deleted is named from the old version, where only a parser knows it', () => {
+  const removed = (file: string, before: string, gone: string, after: string) => {
+    const [above, middle] = [before.split('\n').slice(0, -1), gone.split('\n').slice(0, -1)];
+    const lines = middle.map((text, index): DiffLine => ({ kind: 'removed', text, oldNo: above.length + index + 1 }));
+    return hunkNamer(file, (before + after).split('\n'), (before + gone + after).split('\n'))(lines, above.length);
+  };
+  assert.equal(removed('a.ts', 'class Cart {\n', '  async load(\n    id: string,\n  ): Promise<void> {\n    go();\n  }\n', '}\n'), 'Cart.load()');
+  assert.equal(removed('a.js', 'a();\n', 'exports.load = function (id) {\n  go();\n};\n', 'b();\n'), 'load()');
+  assert.equal(removed('a.ts', 'a();\n', 'const load = (options: {\n  id: string;\n}) => {\n  go();\n};\n', 'b();\n'), 'load()');
+  assert.equal(removed('a.ts', 'import {\n', '  type Cart, load,\n', "  save,\n} from './a.ts';\n"), null);
+});
+
 test('a change is named by the innermost declaration', () => {
   const cart = (inside: string) => `class Cart {\n  total() {\n    const x = 1;\n${inside}\n    return x;\n  }\n\n  save() {}\n}\n`;
   assert.equal(named('a.ts', cart('    go();<<')), 'Cart.total()');

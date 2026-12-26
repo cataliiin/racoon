@@ -39,27 +39,33 @@ export interface Outline {
   readonly trivia: ReadonlySet<number>;
 }
 
-const JAVASCRIPT = `
+const FUNCTIONS = '(arrow_function) (function_expression) (generator_function)';
+const VALUES = `${FUNCTIONS} (parenthesized_expression [${FUNCTIONS}])`;
+/** `function () {…} as Handler`, and `as unknown as Handler`. */
+const CAST_VALUES = `${VALUES} (as_expression [${VALUES}]) (as_expression (as_expression [${VALUES}])) (satisfies_expression [${VALUES}])`;
+
+/** @param values what a function may look like where it is given a name */
+const javascript = (values: string) => `
   [(comment) (decorator)] @trivia
   [(function_declaration) (generator_function_declaration) (method_definition)] @function
   (class_declaration) @class
-  (variable_declarator value: [(arrow_function) (function_expression) (generator_function)]) @function
+  (variable_declarator value: [${values}]) @function
   (variable_declarator value: (class)) @class
   (variable_declarator value: (call_expression arguments: (arguments [(arrow_function) (function_expression)]))) @wrapped
   (variable_declarator value: (call_expression arguments: (arguments (call_expression arguments: (arguments [(arrow_function) (function_expression)]))))) @wrapped
-  (assignment_expression left: (member_expression) right: [(arrow_function) (function_expression) (generator_function)]) @function
+  (assignment_expression left: [(member_expression) (identifier)] right: [${values}]) @function
   (assignment_expression left: (member_expression) right: (class)) @class
-  (export_statement value: [(arrow_function) (function_expression)]) @function
+  (export_statement value: [${values}]) @function
   (export_statement value: (class)) @class
-  (pair value: [(arrow_function) (function_expression) (generator_function)]) @function
+  (pair value: [${values}]) @function
   (call_expression arguments: (arguments . [(string) (template_string)] [(arrow_function) (function_expression)])) @test
 `;
 
 const TYPESCRIPT = `
-  ${JAVASCRIPT}
+  ${javascript(CAST_VALUES)}
   [(function_signature) (export_statement (function_signature))] @trivia
   (abstract_class_declaration) @class
-  (public_field_definition value: [(arrow_function) (function_expression)]) @function
+  (public_field_definition value: [${CAST_VALUES}]) @function
   [(interface_declaration) (enum_declaration) (type_alias_declaration)] @type
   [(internal_module) (module)] @namespace
 `;
@@ -76,7 +82,7 @@ interface Language {
 export const LANGUAGES: Readonly<Record<string, Language>> = {
   javascript: {
     files: /\.(?:[cm]?js|jsx)$/i,
-    query: `${JAVASCRIPT} (field_definition value: [(arrow_function) (function_expression)]) @function`,
+    query: `${javascript(VALUES)} (field_definition value: [${VALUES}]) @function`,
   },
   typescript: { files: /\.[cm]?ts$/i, query: TYPESCRIPT },
   tsx: { files: /\.tsx$/i, query: TYPESCRIPT },
@@ -139,6 +145,14 @@ export function languageOf(path: string): string | null {
 }
 
 const TEST = /^(describe|context|suite|it|test)\b/;
+const LONGEST_TITLE = 60;
+
+/** The text of a string, on one line and not too long. */
+function titleOf(text: string): string {
+  const title = text.slice(1, -1).replaceAll('`', "'").replace(/\s+/g, ' ');
+  return title.length > LONGEST_TITLE ? `${title.slice(0, LONGEST_TITLE - 1)}…` : title;
+}
+
 const COMPONENT = /^[A-Z][\w$]*[a-z][\w$]*$/;
 
 /** What may be around a declaration: they start and end together. */
@@ -161,16 +175,18 @@ function describe(node: SyntaxNode, capture: string): { name: string; kind: Kind
   if (capture === 'test') {
     const called = TEST.exec(node.childForFieldName('function')?.text ?? '');
     if (!called) return null;
-    const title = (node.childForFieldName('arguments')?.namedChildren[0]?.text ?? '').slice(1, -1).replaceAll('`', "'").replace(/\s+/g, ' ');
-    const name = `${called[1]}('${title.length > 60 ? `${title.slice(0, 59)}…` : title}')`;
+    const name = `${called[1]}('${titleOf(node.childForFieldName('arguments')?.namedChildren[0]?.text ?? '')}')`;
     return { name, kind: /^(?:it|test)$/.test(called[1]!) ? 'part' : 'suite' };
   }
   const kind = capture === 'wrapped' ? 'function' : capture as Kind;
-  // `type` is what a Rust `impl` is for.
+  const left = node.childForFieldName('left');
+  // `type` is what a Rust `impl` is for, and `property` a field of a class in JavaScript.
   const named = node.type === 'assignment_expression'
     // In `module.exports = class Cart` the second name says more.
-    ? node.childForFieldName('right')?.childForFieldName('name') ?? node.childForFieldName('left')?.childForFieldName('property')
-    : node.childForFieldName('name') ?? node.childForFieldName('key') ?? node.childForFieldName('type');
+    ? node.childForFieldName('right')?.childForFieldName('name') ?? left?.childForFieldName('property') ?? left
+    : node.childForFieldName('name') ?? node.childForFieldName('key') ?? node.childForFieldName('property') ?? node.childForFieldName('type');
+  // `'saves the file': async () => {…}` is called by a sentence, like a test.
+  if (named?.type === 'string' && /\s/.test(named.text)) return { name: `'${titleOf(named.text)}'`, kind: kind === 'function' ? 'part' : kind };
   const text = named?.text.replace(/<[^]*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim() ??
     (node.type === 'export_statement' ? 'default' : '');
   if (text === '' || /\s/.test(text)) return null;

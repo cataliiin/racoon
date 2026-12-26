@@ -170,6 +170,36 @@ test('a deleted function is only its own lines, and can be put back', async (t) 
   assert.equal(again.project.read('a.ts'), old);
 });
 
+test('blank lines left behind by a deleted function do not give it the name of the next one', async (t) => {
+  for (const [name, one] of [['a.ts', (x: string) => `function ${x}() {\n  ${x}Go();\n}\n`], ['a.py', (x: string) => `def ${x}():\n    ${x}Go()\n    return 1\n`]] as const) {
+    const [a, b, c] = ['a', 'b', 'c'].map(one);
+    for (const left of ['\n\n\n\n\n']) {
+      const { session } = await changed(t, `${a}\n${b}\n${c}`, `${a}${left}${c}`, name);
+      assert.deepEqual(blocks(session).map(({ label }) => label), ['b()'], JSON.stringify(left));
+    }
+    const { project, session } = await changed(t, `${a}\n${b}\n${c}`, `${a}\n\n${c}`, name);
+    assert.deepEqual(read(session), [b!.trimEnd().split('\n').map((line) => `-${line}`)], 'no blank line is taken out and put back');
+    assert.equal(await session.revert(blocks(session)[0]!.id), 'reverted');
+    assert.equal(project.read(name), `${a}\n${b}\n${c}`);
+  }
+});
+
+test('a function whose comment was deleted is one block, with that change in it', async (t) => {
+  const body = 'function one() {\n  go();\n}\n';
+  for (const kept of ['', '// New.\n']) {
+    const { session } = await changed(t, `a();\n\n// Old.\n${kept}${body}`, `a();\n\n${kept}${body}`);
+    assert.deepEqual(blocks(session).map(({ label }) => label), ['one()']);
+    assert.equal(read(session)[0]![0], '-// Old.');
+  }
+});
+
+test('functions called by a sentence are read whole, like tests', async (t) => {
+  const one = (name: string) => `  '${name}': async () => {\n    a();\n    b();\n    c();\n    d();\n    e();\n  },\n`;
+  const old = `const tests = {\n${one('adds one')}${one('adds two')}};\n`;
+  const { session } = await changed(t, old, old.replace('e();\n  },\n};', 'x();\n  },\n};'));
+  assert.deepEqual(shape(session), ["'adds two' 7 whole"]);
+});
+
 test('a deleted method keeps the name of its class', async (t) => {
   const method = (name: string) => `  ${name}() {\n    ${name}Go();\n    return 1;\n  }\n`;
   const cart = (...names: string[]) => `class Cart {\n${names.map(method).join('')}}\n`;

@@ -72,7 +72,7 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   if (cells ?? rewritten) blocks.push(...(cells ?? rewritten)!);
   else if (raw.added) blocks.push(...raw.hunks.flatMap((hunk) => newFileBlocks(hunk, context)));
   else if (raw.hunks.length > 0) {
-    const nameOf = hunkNamer(path, raw.deleted ? null : disk.text?.split('\n') ?? null);
+    const nameOf = hunkNamer(path, raw.deleted ? null : disk.text?.split('\n') ?? null, oldText?.split('\n').map(decodeBytes) ?? null);
     const maker = new BlockMaker(context, false);
     const inFunctions = oldText === null || raw.deleted || isNotebook(path) ? null : functionPieces(path, raw, oldText);
     const pieces: readonly (RawHunk & Partial<Piece>)[] = inFunctions ?? raw.hunks.flatMap(splitHunk);
