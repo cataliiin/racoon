@@ -55,7 +55,7 @@ export class EditorComments {
     });
     this.#controller.options = {
       prompt: 'Comment for the agent',
-      placeHolder: 'What should the agent change?',
+      placeHolder: 'Comment for the agent: what should it change?',
     };
   }
 
