@@ -756,17 +756,23 @@ const tests: Record<string, () => Promise<string | void>> = {
 /** Entry point called by VS Code through --extensionTestsPath. */
 export async function run(): Promise<void> {
   const results: { name: string; error?: string; skipped?: string }[] = [];
+  /** @param running the test that starts now, to know where it stopped if it never ends */
+  const report = (running?: string) =>
+    writeFileSync(process.env['RACOON_E2E_RESULT']!, JSON.stringify({ version: vscode.version, running, results }));
   for (const [name, body] of Object.entries(tests)) {
+    report(name);
     try {
       const skipped = await body();
       results.push({ name, ...(skipped && { skipped }) });
     } catch (error) {
       results.push({ name, error: error instanceof Error ? String(error.stack) : String(error) });
+      // What it left unsaved would make the next tests wait for an answer that nobody gives.
+      for (const document of vscode.workspace.textDocuments.filter(({ isDirty, uri }) => isDirty && uri.scheme === 'file')) {
+        await vscode.window.showTextDocument(document);
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+      }
     }
   }
-  writeFileSync(
-    process.env['RACOON_E2E_RESULT']!,
-    JSON.stringify({ version: vscode.version, results }),
-  );
+  report();
   if (results.some((result) => result.error)) throw new Error('e2e tests failed');
 }

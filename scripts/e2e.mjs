@@ -2,13 +2,14 @@
 // With --link the project is opened through a symbolic link.
 // Set VSCODE_PATH to choose the executable; otherwise the installed one is used.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listFiles, PackageManager } from '@vscode/vsce';
 
-const TIMEOUT_MS = 90_000;
+/** A whole run takes over a minute. */
+const TIMEOUT_MS = 180_000;
 
 function findVSCode() {
   if (process.env.VSCODE_PATH) return process.env.VSCODE_PATH;
@@ -23,6 +24,31 @@ function findVSCode() {
     if (existsSync(executable)) return executable;
   }
   throw new Error('VS Code not found. Set VSCODE_PATH to its executable.');
+}
+
+/**
+ * Makes the pages of VS Code behave as if their window had the focus. While somebody works in another
+ * window the system leaves this one in the background, and what the tests type in a comment box
+ * would go to the code.
+ */
+function keepFocused(address) {
+  const browser = new WebSocket(address);
+  let id = 0;
+  const send = (method, params, sessionId) => browser.send(JSON.stringify({ id: ++id, method, params, sessionId }));
+  browser.addEventListener('open', () => send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }));
+  browser.addEventListener('message', ({ data }) => {
+    const { method, params } = JSON.parse(data);
+    if (method === 'Target.attachedToTarget' && params.targetInfo.type === 'page') {
+      send('Emulation.setFocusEmulationEnabled', { enabled: true }, params.sessionId);
+    }
+  });
+}
+
+function show(results) {
+  for (const { name, error, skipped } of results) {
+    if (error) console.log(`✖ ${name}\n${error}`);
+    else console.log(skipped ? `- ${name} (skipped: ${skipped})` : `✔ ${name}`);
+  }
 }
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -81,17 +107,26 @@ try {
       '--skip-welcome',
       '--skip-release-notes',
       '--verbose',
+      '--remote-debugging-port=0',
     ],
     { env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
+  let isFocused = false;
   const exitCode = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error(`VS Code did not finish within ${TIMEOUT_MS / 1000}s.`));
+      const { running, results = [] } = existsSync(resultFile) ? JSON.parse(readFileSync(resultFile, 'utf8')) : {};
+      show(results);
+      reject(new Error(`VS Code did not finish within ${TIMEOUT_MS / 1000}s. ${running ? `It stopped at: ${running}` : 'No test has started.'}`));
     }, TIMEOUT_MS);
     const collect = (chunk) => {
       output += chunk;
+      const address = isFocused ? null : /DevTools listening on (ws:\S+)\s/.exec(output);
+      if (address) {
+        isFocused = true;
+        keepFocused(address[1]);
+      }
       // VS Code would wait 30s for its installer before giving up.
       if (output.includes('vscode-updating is held')) {
         clearTimeout(timer);
@@ -112,13 +147,11 @@ try {
   if (!existsSync(resultFile)) {
     throw new Error(`No test result (exit code ${exitCode}).\n${output.slice(-3000)}`);
   }
-  const { version, results } = JSON.parse(await readFile(resultFile, 'utf8'));
+  const { version, running, results } = JSON.parse(await readFile(resultFile, 'utf8'));
   console.log(`VS Code ${version}`);
-  for (const { name, error, skipped } of results) {
-    if (error) console.log(`✖ ${name}\n${error}`);
-    else console.log(skipped ? `- ${name} (skipped: ${skipped})` : `✔ ${name}`);
-  }
-  failed = exitCode !== 0 || results.length === 0 || results.some((result) => result.error);
+  show(results);
+  if (running) console.log(`✖ VS Code closed during: ${running}`);
+  failed = running !== undefined || exitCode !== 0 || results.length === 0 || results.some((result) => result.error);
 } finally {
   await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(
     (error) => console.warn(`Could not remove ${temp}: ${error.message}`),

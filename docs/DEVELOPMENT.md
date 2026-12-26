@@ -31,7 +31,7 @@ To try your changes, open the folder in VS Code and press `F5` (**Run Racoon**).
 | `npm run ui` | Opens the panel in a browser, on a sample project |
 | `npm run package` | Creates the `.vsix` file |
 
-The end-to-end tests find VS Code on their own on Windows and macOS. Elsewhere, set `VSCODE_PATH` to its executable. `node scripts/e2e.mjs --link` runs them on a project opened through a symbolic link, after `npm run test:e2e` has built the files. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
+The end-to-end tests find VS Code on their own on Windows and macOS. Elsewhere, set `VSCODE_PATH` to its executable. `node scripts/e2e.mjs --link` runs them on a project opened through a symbolic link, after `npm run test:e2e` has built the files. You can work in another window meanwhile: VS Code behaves as if it had the focus. If a run never ends, it is stopped after three minutes and says at which test. The clipboard test is skipped when your clipboard holds something other than text, so that it is not lost.
 
 In the package, the links and images of the README point to the `main` branch on GitHub. Push before publishing, or the page of the extension shows the old ones.
 
