@@ -135,6 +135,8 @@ async function receive(message: ToExtension | { type: 'agent' }): Promise<ToPane
       else session.withdrawApproval(message.blockId);
       break;
     case 'draft': session.saveComment(message.blockId, message.comment, message.threadId ?? undefined); break;
+    case 'lineDraft': session.saveLineDraft(message.blockId, message.lines, message.comment, message.threadId); break;
+    case 'comment': session.editDraft(message.threadId, message.comment); break;
     case 'propose': {
       console.log('opens the editor');
       break;

@@ -27,7 +27,7 @@ async function afterSending(t: TestContext) {
 
 test('one full round: comment, send, agent edits, review again', async (t) => {
   const { project, session, clipboard } = await afterSending(t);
-  assert.match(clipboard, /^These are my review comments[^\n]*\n\n## 1\. `a\.ts` · two\(\) · line \d+\n\n\*\*Comment:\*\* separă validarea\n\n\*\*Change under review:\*\*\n```diff\n/);
+  assert.match(clipboard, /^These are my review comments[^\n]*\n\n## 1\. `a\.ts` · two\(\) · whole block, line \d+\n\n\*\*Comment:\*\* separă validarea\n\n\*\*Change under review:\*\*\n```diff\n/);
   assert.match(clipboard, /\n-  step3\("two"\);\n\+  x\("two"\);\n/, 'the agent sees what was there before');
   assert.match(clipboard, /## Already verified\n\nLeave these as they are\.[^\n]*\n\n- `a\.ts`: one\(\)/);
   assert.match(clipboard, /For each number, say briefly what you changed, or why you did not\.\n$/);

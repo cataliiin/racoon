@@ -48,7 +48,7 @@ export class ReviewPanel {
   readonly #highlighter = new Highlighter();
   #panel: vscode.WebviewPanel | null = null;
   #path: string | null = null;
-  #focus: string | null = null;
+  #focus: { readonly blockId: string; readonly threadId?: string } | null = null;
   #commentFile = false;
   #write: string | null = null;
   #active: string | null = null;
@@ -117,9 +117,10 @@ export class ReviewPanel {
     await this.open(path, blockId);
   }
 
-  async open(path: string, blockId?: string): Promise<void> {
+  /** @param threadId the comment to show, when it is not under its block */
+  async open(path: string, blockId?: string, threadId?: string): Promise<void> {
     this.#path = path;
-    this.#focus = blockId ?? null;
+    this.#focus = blockId === undefined ? null : { blockId, ...(threadId !== undefined && { threadId }) };
     if (this.#panel) this.#panel.reveal(undefined, false);
     else this.#create();
     await this.update();
@@ -172,7 +173,7 @@ export class ReviewPanel {
     if (this.#oldOf !== null) state = { ...state, view: 'old' };
     this.#panel.title = state.file ? `Racoon: ${state.file.path.split('/').at(-1)}` : 'Racoon';
     this.#post({ type: 'state', state });
-    if (this.#focus) this.#post({ type: 'focus', blockId: this.#focus });
+    if (this.#focus) this.#post({ type: 'focus', ...this.#focus });
     this.#focus = null;
     if (this.#commentFile) this.#post({ type: 'commentFile' });
     this.#commentFile = false;
@@ -261,7 +262,7 @@ export class ReviewPanel {
         session.saveCode(message.blockId, message.code, message.threadId ?? undefined, message.outside, message.version);
         const block = session.findBlock(message.blockId);
         const draft = session.drafts.find((thread) => thread.id === message.threadId) ??
-          (block && session.threadsOf(block).find((thread) => thread.state === 'draft'));
+          (block && session.draftOf(block));
         if (draft?.code !== undefined) return this.#actions.apply(draft.id);
         void vscode.window.showInformationMessage('Nothing to write: the code is the same as in the file.');
         return;
@@ -269,6 +270,9 @@ export class ReviewPanel {
       case 'open': return this.#actions.openFile(message.blockId);
       case 'draft':
         session.saveComment(message.blockId, message.comment, message.threadId ?? undefined);
+        return;
+      case 'lineDraft':
+        session.saveLineDraft(message.blockId, message.lines, message.comment, message.threadId);
         return;
       case 'comment': return session.editDraft(message.threadId, message.comment);
       case 'goToCode': return this.#actions.goToCode(message.threadId);

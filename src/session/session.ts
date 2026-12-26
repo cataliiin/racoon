@@ -3,16 +3,18 @@ import { lstat, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { applyChanges, applyProposal } from '../core/edits/applyCode.ts';
 import { reconcile, setApproved } from '../core/review/approvals.ts';
-import { type OutsideChange, placesAfter } from '../core/edits/proposal.ts';
+import { linesOf as linesOfText, type OutsideChange, placesAfter } from '../core/edits/proposal.ts';
 import { findSwap, growth, isRevertable, revertBlock, undoSwap } from '../core/edits/revert.ts';
 import { decidedAnchor } from '../core/review/since.ts';
 import { composeMessage, DEFAULT_FORM, type MessageForm, type MessagePart, messageParts, type OutgoingComment } from '../core/review/message.ts';
+import { blockOn, blockOverLines, followLines, isSamePlace, lineInOther, linesFrom, type LinesNow, overlap } from '../core/review/lines.ts';
+import { hunkNamer } from '../core/diff/splitFile.ts';
 import { isOnePiece, joined } from '../core/diff/onePiece.ts';
 import { locate } from '../core/review/tracking.ts';
 import { NOT_IN_REVIEW, type Whereabouts, whereabouts } from '../core/review/whereabouts.ts';
 import {
-  allBlocks, type Anchor, anchorOf, type Block, type BlockStatus, currentCode, fileAnchor, type FileChange,
-  type Snapshot, type Thread,
+  allBlocks, type Anchor, anchorOf, type Block, type BlockStatus, type CommentedLines, currentCode, fileAnchor, type FileChange,
+  type LineRange, type Snapshot, type Thread,
 } from '../core/types.ts';
 import {
   countCommits, headCommit, isAncestor, objectExists, type Repository,
@@ -31,6 +33,8 @@ interface DraftInput {
   outside?: readonly OutsideChange[] | undefined;
   /** The content of the file that the lines of `outside` are about; the current one when missing. */
   version?: string | undefined;
+  /** For a new comment, the lines it is about; missing for the whole block. */
+  lines?: LineRange | undefined;
   /** The block the code was written over, when the file may hold the new code already. */
   base?: Block | undefined;
 }
@@ -111,7 +115,7 @@ export class ReviewSession {
   readonly #listeners = new Set<() => void>();
   readonly #places = new Map<string, string>();
   /** For the comments without a block, what became of their code. */
-  #whereabouts: ReadonlyMap<string, Whereabouts> = new Map();
+  #whereabouts = new Map<string, Whereabouts>();
   /** Blocks of the previous list, still on screen while a new one arrives. */
   #recent = new Map<string, Block>();
   #approved = new Set<string>();
@@ -261,13 +265,39 @@ export class ReviewSession {
         if (file) thread.track = fileAnchor(file);
         continue;
       }
-      const block = locate(thread.track, this.#everything);
-      if (!block) continue;
-      this.#places.set(thread.id, block.id);
-      thread.track = anchorOf(block);
+      const block = this.#blockFor(thread, this.#everything);
+      if (block) {
+        this.#places.set(thread.id, block.id);
+        thread.track = anchorOf(block);
+      } else if (thread.origin.kind === 'lines') this.#moveLines(thread);
     }
     this.#locateSeen();
     this.#leaveOutIgnored();
+  }
+
+  /** The block a comment belongs to now. One on lines that had not changed can get a block only later. */
+  #blockFor({ id, track, origin, lines }: Thread, snapshot: Snapshot): Block | null {
+    const located = track.kind === 'lines' ? null : locate(track, snapshot);
+    if (located || origin.kind !== 'lines' || !lines) return located;
+    const file = snapshot.files.find(({ path }) => path === origin.path);
+    const over = blockOverLines(origin, file);
+    if (over || !file || file.oldBlob === origin.oldBlob) return over;
+    // Compared with another version, only what the lines say tells where they are.
+    const start = this.#whereabouts.get(id)?.start;
+    return start ? blockOn(file, start, lines.code.length) : null;
+  }
+
+  /** Unchanged lines keep the numbers they have now, to be found from there the next time. */
+  #moveLines(thread: Thread): void {
+    const start = this.#whereabouts.get(thread.id)?.start;
+    const file = this.#everything.files.find(({ path }) => path === thread.origin.path);
+    if (!start || !thread.lines) return;
+    thread.origin = {
+      ...thread.origin, newStart: start,
+      ...(file && { oldStart: lineInOther(file, start, 'new'), oldBlob: file.oldBlob, newBlob: file.newBlob }),
+    };
+    thread.track = thread.origin;
+    thread.lines = { ...thread.lines, start };
   }
 
   /** Finds the blocks that changed after they were Ok. */
@@ -305,13 +335,18 @@ export class ReviewSession {
 
   /** Looks in the files for the code of the comments that have no block. */
   async #look(snapshot: Snapshot): Promise<Map<string, Whereabouts>> {
-    const loose = this.#state.threads.filter(({ track }) => track.kind !== 'file' && !locate(track, snapshot));
+    // For lines without a block, where they are also tells whether they have one now.
+    const loose = this.#state.threads.filter((thread) => thread.track.kind !== 'file' &&
+      (thread.origin.kind === 'lines' || !this.#blockFor(thread, snapshot)));
     const files = new Map<string, Promise<string | null>>();
     const found = new Map<string, Whereabouts>();
     for (const thread of loose) {
       const name = thread.track.path;
       if (!files.has(name)) files.set(name, readFile(path.join(this.repository.root, name), 'utf8').catch(() => null));
-      found.set(thread.id, whereabouts(thread, await files.get(name)!));
+      const file = snapshot.files.find(({ path }) => path === name);
+      const { origin } = thread;
+      const exact = origin.kind === 'lines' && file?.oldBlob === origin.oldBlob ? lineInOther(file, origin.oldStart, 'old') : null;
+      found.set(thread.id, whereabouts(thread, await files.get(name)!, exact));
     }
     return found;
   }
@@ -413,7 +448,27 @@ export class ReviewSession {
     return this.#state.threads.filter((thread) => this.#places.get(thread.id) === block.id);
   }
 
-  /** Comments that are no longer tied to a block, by the file they were made in. */
+  /** The draft about a whole block, which also holds the code proposed for it. */
+  draftOf(block: Block): Thread | undefined {
+    return this.threadsOf(block).find((thread) => thread.state === 'draft' && !thread.lines);
+  }
+
+  /** The draft about exactly these lines of a block. */
+  draftOn(block: Block, lines: LineRange): Thread | undefined {
+    return this.threadsOf(block).find((thread) => thread.state === 'draft' && thread.lines && isSamePlace(this.linesOf(thread), lines));
+  }
+
+  /** Where the lines of a comment are now; null when it has none, or when they cannot be told apart anymore. */
+  linesOf(thread: Thread): LinesNow | null {
+    const { lines, origin } = thread;
+    if (!lines) return null;
+    const block = this.blockOf(thread);
+    if (block) return followLines(lines, origin, block);
+    const start = this.whereabouts(thread)?.start;
+    return start && lines.side === 'new' ? { side: 'new', start, count: lines.code.length, changed: false } : null;
+  }
+
+  /** Comments that are not tied to a block, by the file they were made in. */
   looseThreads(path?: string): Thread[] {
     return this.#state.threads.filter(
       (thread) =>
@@ -495,12 +550,19 @@ export class ReviewSession {
     return this.blockOf(thread)?.fingerprint !== thread.origin.fingerprint;
   }
 
+  /** The same for the lines of the comment, when it has any: the rest of the block may have changed without them. */
+  isTouched(thread: Thread): boolean {
+    if (!thread.lines || !this.blockOf(thread)) return this.changedSince(thread);
+    return this.linesOf(thread)?.changed ?? true;
+  }
+
   /** What happened to a block since the user last decided about it; null when it did not change, or was never read. */
   newsOf(block: Block): News | null {
     if (this.#approved.has(block.id)) return null;
     const threads = this.threadsOf(block);
     if (threads.some((thread) => thread.state === 'sent' && !this.changedSince(thread))) return null;
-    const last = threads.findLast((thread) => this.changedSince(thread));
+    // Lines without a block can get one because of a change next to them, which is no answer.
+    const last = threads.findLast((thread) => this.changedSince(thread) && (thread.origin.kind !== 'lines' || this.isTouched(thread)));
     if (last) return { after: 'comment', from: last.origin };
     const seen = this.#seen.get(block.id);
     return seen && seen.from.fingerprint !== block.fingerprint ? { after: 'ok', from: seen.short ? null : seen.from } : null;
@@ -519,7 +581,7 @@ export class ReviewSession {
       total: open.length,
       changed: open.filter((thread) => {
         const where = this.whereabouts(thread);
-        return where ? !where.present : this.changedSince(thread);
+        return where ? !where.present : this.isTouched(thread);
       }).length,
     };
   }
@@ -576,7 +638,7 @@ export class ReviewSession {
         thread.state === 'sent' &&
         !thread.own &&
         (thread.track.kind === 'file' ? this.findFile(thread.track.path) : this.blockOf(thread)) &&
-        !this.changedSince(thread),
+        !this.isTouched(thread),
     );
   }
 
@@ -734,8 +796,10 @@ export class ReviewSession {
     if (!existing) {
       if (!written) return false;
       block = locate(anchorOf(written), this.snapshot) ?? undefined;
-      existing = block && this.threadsOf(block).find((thread) => thread.state === 'draft');
+      existing = block && !input.lines ? this.draftOf(block) : undefined;
     }
+    const lines = existing || !input.lines ? null : linesFrom(written!, input.lines);
+    if (input.lines && !existing && !lines) return false;
     const anchor = existing?.origin ?? this.#anchor(written!);
     const target = input.base ?? block;
     const current = (target ? currentCode(target) : anchor.code).join('\n').replaceAll('\r', '');
@@ -747,7 +811,9 @@ export class ReviewSession {
       return true;
     }
     const thread: Thread = existing ?? {
-      id: randomUUID(), state: 'draft', comment: '', origin: anchor, track: anchor,
+      // The page may already know a comment on some lines by a name of its own.
+      id: lines && threadId !== undefined && !known ? threadId : randomUUID(),
+      state: 'draft', comment: '', ...(lines && { lines }), origin: anchor, track: anchor,
     };
     // New code is written on top of the version now in the file.
     if (proposes && target && input.outside) {
@@ -783,9 +849,50 @@ export class ReviewSession {
   saveComment(blockId: string, comment: string, threadId?: string): boolean {
     const block = this.findBlock(blockId);
     const draft =
-      this.drafts.find((thread) => thread.id === threadId) ??
-      (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
+      this.drafts.find((thread) => thread.id === threadId) ?? (block && this.draftOf(block));
     return this.saveDraft(blockId, { comment, code: draft?.code }, draft?.id ?? threadId);
+  }
+
+  /**
+   * Like `saveDraft`, for a comment on some lines of a block.
+   * @param threadId of the draft to change, or the one a new draft gets
+   */
+  saveLineDraft(blockId: string, lines: LineRange, comment: string, threadId?: string): boolean {
+    return this.saveDraft(blockId, { comment, lines }, threadId);
+  }
+
+  /**
+   * A new comment on lines that did not change, and so are in no block.
+   * @param start where they are in the text the user sees, which may not be saved yet
+   */
+  async commentUnchanged(name: string, start: number, code: readonly string[], comment: string): Promise<boolean> {
+    if (comment.trim() === '' || code.length === 0) return false;
+    const content = await readFile(path.join(this.repository.root, name), 'utf8').catch(() => null);
+    const file = this.findFile(name);
+    if (content === null || !file) return false;
+    const lines = linesOfText(content);
+    const fits = (at: number) => code.every((text, index) => lines[at - 1 + index] === text.replace(/\r$/, ''));
+    const places = lines.map((_, index) => index + 1).filter(fits);
+    const at = places.sort((a, b) => Math.abs(a - start) - Math.abs(b - start))[0];
+    if (at === undefined || blockOn(file, at, code.length)) return false;
+    const text = lines.slice(at - 1, at - 1 + code.length);
+    const oldStart = lineInOther(file, at, 'new');
+    const origin: Anchor = {
+      path: name, kind: 'lines', inNewFile: false, oldBlob: file.oldBlob, newBlob: file.newBlob,
+      label: hunkNamer(name, lines)(text.map((line, index) => ({ kind: 'added', text: line, newNo: at + index })), at - 1),
+      fingerprint: createHash('sha256').update(text.join('\n')).digest('hex'),
+      oldStart, oldCount: text.length, newStart: at, newCount: text.length,
+      code: text, removed: [], around: [lines[at - 2] ?? '', lines[at - 1 + text.length] ?? ''],
+    };
+    const thread: Thread = { id: randomUUID(), state: 'draft', comment, lines: { side: 'new', start: at, code: text }, origin, track: origin };
+    this.#whereabouts.set(thread.id, whereabouts(thread, content, at));
+    const next = this.looseThreads(name).find((other) => other.state === 'draft' && isSamePlace(this.linesOf(other), { side: 'new', start: at, count: text.length }));
+    // A second comment on the same lines joins the first.
+    if (next) next.comment = `${next.comment}\n\n${comment}`;
+    else this.#state.threads.push(thread);
+    this.#leaveOutIgnored();
+    this.#changed();
+    return true;
   }
 
   /** Like `saveDraft`, for the code alone. Written over the current code, it proposes nothing. */
@@ -794,8 +901,7 @@ export class ReviewSession {
   ): boolean {
     const block = this.findBlock(blockId);
     const draft =
-      this.drafts.find((thread) => thread.id === threadId) ??
-      (block && this.threadsOf(block).find((thread) => thread.state === 'draft'));
+      this.drafts.find((thread) => thread.id === threadId) ?? (block && this.draftOf(block));
     return this.saveDraft(
       blockId, { comment: draft?.comment ?? '', code, outside, version }, draft?.id ?? threadId,
     );
@@ -869,43 +975,65 @@ export class ReviewSession {
     const thread = this.#thread(threadId);
     const block = thread && this.blockOf(thread);
     if (!thread || !block) return;
-    thread.origin = this.#anchor(block);
+    this.#writeAnew(thread, block);
+    this.#join(thread);
     this.#changed();
+  }
+
+  /** From now on the comment is about the block, or its lines, as they are now. */
+  #writeAnew(thread: Thread, block: Block, origin = this.#anchor(block)): void {
+    const lines = this.#linesNow(thread);
+    thread.origin = origin;
+    if (lines) thread.lines = lines;
+    else delete thread.lines;
+  }
+
+  /** The lines of a comment with the code they have now; null when it is about all of the block. */
+  #linesNow(thread: Thread): CommentedLines | null {
+    const place = this.linesOf(thread);
+    const block = this.blockOf(thread);
+    if (!block) return thread.lines ? { ...thread.lines, start: place?.start ?? thread.lines.start } : null;
+    return place && place.count > 0 ? linesFrom(block, place) : null;
   }
 
   #anchor(block: Block): Anchor {
     return decidedAnchor(block, this.findFile(block.path));
   }
 
-  /** The draft about the same block or file. */
+  /** The draft about the same lines, block or file. */
   #draftNextTo(thread: Thread): Thread | undefined {
     const block = this.blockOf(thread);
     const nearby =
       thread.track.kind === 'file' ? this.fileThreads(thread.track.path)
       : block ? this.threadsOf(block)
       : [];
-    return nearby.find((other) => other !== thread && other.state === 'draft');
+    return nearby.find((other) => other !== thread && other.state === 'draft' &&
+      !other.lines === !thread.lines && isSamePlace(this.linesOf(other), this.linesOf(thread)));
+  }
+
+  /** One draft for each place: the older comment joins the one being written. False when there is none. */
+  #join(thread: Thread): boolean {
+    const draft = this.#draftNextTo(thread);
+    if (!draft) return false;
+    draft.comment = [thread.comment, draft.comment].filter(Boolean).join('\n\n');
+    if (draft.code === undefined && thread.code !== undefined) {
+      draft.code = thread.code;
+      if (thread.outside) draft.outside = thread.outside;
+    }
+    delete draft.held;
+    if (thread.earlier) draft.earlier = [...thread.earlier, ...(draft.earlier ?? [])];
+    this.#remove(thread);
+    return true;
   }
 
   resend(threadId: string): void {
     const thread = this.#thread(threadId);
     if (!thread || thread.state !== 'sent') return;
     const block = this.blockOf(thread);
-    const draft = this.#draftNextTo(thread);
-    if (draft) {
-      // One draft per block or file: the old comment joins the one being written.
-      draft.comment = [thread.comment, draft.comment].filter(Boolean).join('\n\n');
-      if (draft.code === undefined && thread.code !== undefined) {
-        draft.code = thread.code;
-        if (thread.outside) draft.outside = thread.outside;
-      }
-      delete draft.held;
-      if (thread.earlier) draft.earlier = [...thread.earlier, ...(draft.earlier ?? [])];
-      this.#remove(thread);
-    } else {
+    if (block) this.#writeAnew(thread, block);
+    if (!this.#join(thread)) {
       thread.state = 'draft';
       if (block) {
-        thread.origin = this.#anchor(block);
         if (!this.isOwn(block)) this.#setApproved(block, false);
       }
     }
@@ -922,25 +1050,47 @@ export class ReviewSession {
       const first = this.findFile(thread.track.path)?.blocks[0];
       return first ? order.get(first.id)! - 0.5 : Infinity;
     };
+    // In a block, first what is about all of it, then from its first line to the last.
+    const line = (thread: Thread) => (thread.lines ? this.linesOf(thread)?.start ?? thread.lines.start : 0);
     return [...threads]
-      .sort((a, b) => (position(a) === position(b) ? 0 : position(a) - position(b)))
+      .sort((a, b) => (position(a) !== position(b) ? position(a) - position(b)
+        : !this.#places.has(a.id) || a.track.kind === 'file' ? 0 : line(a) - line(b)))
       .map((thread) => {
         const block = this.blockOf(thread) ?? null;
         const own = thread.own === true && (!block || this.isOwn(block));
         const where = this.whereabouts(thread);
         // The same code may be on other lines by now.
-        const last = where?.start ? { ...thread.origin, newStart: where.start } : thread.origin;
+        const { origin } = thread;
+        const last = where?.start ? { ...origin, newStart: where.start - (thread.lines ? thread.lines.start - origin.newStart : 0) } : origin;
+        const place = this.linesOf(thread);
+        const now = place && place.count > 0 ? this.#linesNow(thread) : null;
+        const lines = thread.lines ? { place: now && place, code: (now ?? thread.lines).code } : null;
         const earlier = [...(thread.earlier ?? []), ...this.#answeredNextTo(thread).flatMap((other) =>
           [...(other.earlier ?? []), other.comment.trim() || 'Use the code I proposed.'])];
-        return { thread, block, own, where, earlier, anchor: block ? this.#anchor(block) : thread.track.kind === 'file' ? thread.track : last };
+        return { thread, block, own, where, earlier, lines, anchor: block ? this.#anchor(block) : thread.track.kind === 'file' ? thread.track : last };
       });
   }
 
   /** Requests about the same code that a new comment goes on with: the code changed, and there is still something to say. */
   #answeredNextTo(thread: Thread): Thread[] {
+    return this.#nextTo(thread).filter((other) => other !== thread && other.state === 'sent' && !other.own && this.isTouched(other) &&
+      (thread.state === 'sent' || this.continuedBy(other) === thread));
+  }
+
+  #nextTo(thread: Thread): Thread[] {
     const block = this.blockOf(thread);
-    const nearby = thread.track.kind === 'file' ? this.fileThreads(thread.track.path) : block ? this.threadsOf(block) : [];
-    return nearby.filter((other) => other !== thread && other.state === 'sent' && !other.own && this.changedSince(other));
+    return thread.track.kind === 'file' ? this.fileThreads(thread.track.path) : block ? this.threadsOf(block) : [];
+  }
+
+  /** The draft that goes on with a request whose code has changed: on the same lines, or else on the whole block. */
+  continuedBy(request: Thread): Thread | undefined {
+    const drafts = this.#nextTo(request).filter(({ state }) => state === 'draft');
+    const place = this.linesOf(request);
+    const same = place && drafts.find((draft) => {
+      const other = this.linesOf(draft);
+      return other !== null && overlap(other, place);
+    });
+    return same || drafts.find((draft) => !draft.lines) || (request.lines ? undefined : drafts[0]);
   }
 
   get form(): MessageForm {
@@ -1036,16 +1186,20 @@ export class ReviewSession {
     await deliver(message);
 
     const sent = new Set<Thread>();
-    const before = new Map(leaving.map((thread) => [thread, { state: thread.state, origin: thread.origin, number: thread.number, earlier: thread.earlier }]));
+    const before = new Map(leaving.map((thread) => [thread, { state: thread.state, origin: thread.origin, lines: thread.lines, number: thread.number, earlier: thread.earlier }]));
     // The numbers are those of the last message; an older one would name another comment.
     const numbers = new Map(this.#state.threads.filter((thread) => !before.has(thread)).map((thread) => [thread, thread.number]));
     for (const thread of numbers.keys()) delete thread.number;
     const passed = new Map<string, Seen>();
+    const places = new Map(leaving.map((thread) => [thread, this.#linesNow(thread)]));
     for (const [index, { thread, anchor, block, earlier = [] }] of outgoing.entries()) {
       // Edited while the message was being delivered: that version did not leave.
       if (textOf(thread) !== written.get(thread)) continue;
       thread.state = 'sent';
       thread.origin = anchor;
+      const lines = places.get(thread);
+      if (lines) thread.lines = lines;
+      else delete thread.lines;
       thread.number = index + 1;
       if (earlier.length > 0) thread.earlier = earlier;
       sent.add(thread);
@@ -1074,13 +1228,14 @@ export class ReviewSession {
       for (const thread of sent) {
         // Approved or dismissed since: that was decided later.
         if (!this.#state.threads.includes(thread) || thread.state !== 'sent') continue;
-        const { state, origin, number, earlier } = before.get(thread)!;
+        const { state, origin, lines, number, earlier } = before.get(thread)!;
         if (state === 'draft' && this.#draftNextTo(thread)) {
           this.resend(thread.id);
           continue;
         }
         thread.state = state;
         thread.origin = origin;
+        if (lines) thread.lines = lines;
         if (number === undefined) delete thread.number;
         else thread.number = number;
         if (earlier) thread.earlier = earlier;
@@ -1433,9 +1588,9 @@ export class ReviewSession {
     for (const thread of comments) {
       if (!edit.own) delete thread.own;
       if (!restored) continue;
-      thread.origin = anchorOf(restored);
-      thread.track = thread.origin;
       this.#places.set(thread.id, restored.id);
+      this.#writeAnew(thread, restored, anchorOf(restored));
+      thread.track = thread.origin;
     }
     this.#changed();
     return same || edit.outside.length === 0 ? 'restored' : 'partly';

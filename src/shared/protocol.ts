@@ -5,6 +5,7 @@ import type { ArchivedFile } from '../core/formats/archives.ts';
 import type { FontFacts, MediaKind } from '../core/formats/media.ts';
 import type { FilePart } from '../core/edits/extend.ts';
 import type { OutsideChange } from '../core/edits/proposal.ts';
+import type { LineRange } from '../core/types.ts';
 import type { CodeView } from './codeView.ts';
 import type { Hints, KeyAction } from './shortcuts.ts';
 
@@ -37,14 +38,22 @@ export interface ThreadView {
   readonly outsideFits: boolean;
   /** About code the user wrote. */
   readonly own: boolean;
-  /** The block is no longer as it was when this was written or sent. */
+  /** What it is about, its block or its lines, is no longer as it was when this was written or sent. */
   readonly changed: boolean;
+  /** It is about some lines, not the whole block. */
+  readonly onLines: boolean;
+  /** Where they are now; null when they are gone, or when it is about the whole block. */
+  readonly lines: LineRange | null;
+  /** The block changed, even if its lines did not. */
+  readonly blockChanged: boolean;
+  /** A new comment goes on with this one. */
+  readonly continued: boolean;
   /** Its number in the last message. */
   readonly number: number | null;
   /** What was asked about the same code before, from the first request on. */
   readonly earlier: readonly string[];
   readonly oldCode: string;
-  /** What it is about: the whole file, or a whole block with its name. */
+  /** What it is about: the whole file, a whole block with its name, or some lines. */
   readonly subject: string;
   /** Without a block: what became of the code, and whether there is something to open. */
   readonly where: { readonly text: string; readonly canOpen: boolean } | null;
@@ -104,6 +113,8 @@ export interface BlockView {
   /** The old code was put back: what happened, and what Undo is called. */
   readonly reverted: { readonly done: string; readonly undo: string } | null;
   readonly canPropose: boolean;
+  /** The lines of the file that are in the block, for comments on lines; the others are only shown around it. */
+  readonly commentable: { readonly first: number; readonly last: number } | null;
   readonly canOpen: boolean;
   readonly threads: readonly ThreadView[];
 }
@@ -182,8 +193,8 @@ export type ToPanel =
   /** A shortcut was pressed while the page had the focus. */
   | { readonly type: 'key'; readonly action: KeyAction }
   | { readonly type: 'state'; readonly state: PanelState }
-  /** Moves the focus to a block of the file shown last. */
-  | { readonly type: 'focus'; readonly blockId: string }
+  /** Moves the focus to a block of the file shown last, or to one of its comments. */
+  | { readonly type: 'focus'; readonly blockId: string; readonly threadId?: string }
   /** Opens the comment about the whole file. */
   | { readonly type: 'commentFile' }
   /** Opens the code of a block for writing. */
@@ -219,6 +230,8 @@ export type ToExtension =
       readonly threadId: string | null;
       readonly comment: string;
     }
+  /** The page names the draft before it is saved, since a block can have more of them. */
+  | { readonly type: 'lineDraft'; readonly blockId: string; readonly threadId: string; readonly lines: LineRange; readonly comment: string }
   | {
       readonly type: 'discard' | 'acknowledge' | 'resend' | 'apply' | 'goToCode';
       readonly threadId: string;
@@ -296,7 +309,7 @@ export type FromCategories =
 export interface RecapItem {
   readonly id: string;
   readonly path: string;
-  /** What it is about: the whole file, or a whole block with its name. */
+  /** What it is about: the whole file, a whole block with its name, or some lines. */
   readonly subject: string;
   /** The lines, when the subject does not have them. */
   readonly place: string;

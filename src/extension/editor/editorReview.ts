@@ -4,7 +4,7 @@ import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { pathKey } from '../../core/util/pathKey.ts';
 import { plural } from '../../core/util/plural.ts';
 import { changedPart, firstRow, type PlacedBlock, placeBlocks, removedRuns } from '../../core/edits/placeBlocks.ts';
-import type { Block, BlockStatus, FileChange, Snapshot } from '../../core/types.ts';
+import type { Block, BlockStatus, FileChange, LineRange, Snapshot } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
 import type { ReviewSession } from '../../session/session.ts';
 import type { Shortcuts } from '../shortcuts.ts';
@@ -282,10 +282,48 @@ export class EditorReview {
     return new vscode.Range(first, 0, first + Math.max(count - 1, 0), 0);
   }
 
-  /** All the lines of the blocks that can be commented on, those around the changes too. */
+  /** The lines that can be commented on: all those of a changed file, except in the blocks that are not open. */
   commentable(document: vscode.TextDocument, isOpen: (block: Block) => boolean): vscode.Range[] {
-    return this.placed(document).filter(({ block }) => isOpen(block))
-      .map(({ start, count }) => new vscode.Range(start, 0, start + Math.max(count - 1, 0), 0));
+    const placed = this.placed(document);
+    const rows = (open: boolean) => new Set(placed.filter(({ block }) => isOpen(block) === open)
+      .flatMap(({ start, count }) => Array.from({ length: count }, (_, index) => start + index)));
+    const [open, closed] = [rows(true), rows(false)];
+    const ranges: vscode.Range[] = [];
+    for (let first = 0; first < document.lineCount;) {
+      let end = first;
+      while (end < document.lineCount && (open.has(end) || !closed.has(end))) end++;
+      if (end > first) ranges.push(new vscode.Range(first, 0, end - 1, 0));
+      first = end + 1;
+    }
+    return ranges;
+  }
+
+  /** What some rows are in the review: lines of the block that has most of them, or lines that did not change. */
+  linesAt(document: vscode.TextDocument, first: number, last: number): { block: Block; first: number; lines: LineRange } | null {
+    let best: ReturnType<EditorReview['linesAt']> = null;
+    for (const { block, start, count } of this.placed(document)) {
+      const from = Math.max(first, start);
+      const length = Math.min(last, start + count - 1) - from + 1;
+      if (length > (best?.lines.count ?? 0)) best = { block, first: from, lines: { side: 'new', start: block.newStart + from - start, count: length } };
+    }
+    return best;
+  }
+
+  /** Where commented lines are in the document; null while unsaved edits hide it. Deleted ones are where they were. */
+  rangeOfLines(file: string, block: Block | undefined, { side, start, count }: LineRange): vscode.Range | null {
+    const target = this.uriOf(file).toString();
+    const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === target);
+    if (!block) return document?.isDirty ? null : new vscode.Range(start - 1, 0, start + count - 2, 0);
+    const item = document ? this.placed(document).find((other) => other.block.id === block.id) : { start: firstRow(block), count: block.newCount };
+    if (!item) return null;
+    if (side === 'new') {
+      const row = item.start + start - block.newStart;
+      return new vscode.Range(row, 0, row + count - 1, 0);
+    }
+    const index = block.lines.findIndex(({ kind, oldNo }) => kind === 'removed' && oldNo === start);
+    const offset = block.lines.slice(0, index).filter(({ kind }) => kind !== 'removed').length;
+    const row = item.start + Math.min(offset, Math.max(item.count - 1, 0));
+    return new vscode.Range(row, 0, row, 0);
   }
 
   #blocksAt(document: vscode.TextDocument, line: number): PlacedBlock[] {
@@ -323,7 +361,7 @@ export class EditorReview {
     }
   }
 
-  async open(block: Block, viewColumn = vscode.ViewColumn.Active): Promise<vscode.TextEditor> {
+  async open(block: Block, viewColumn = vscode.ViewColumn.Active, lines: vscode.Range | null = null): Promise<vscode.TextEditor> {
     const uri = this.uriOf(block.path);
     const active = vscode.window.activeTextEditor;
     // Reading may go on in a comparison; a new tab would leave it.
@@ -332,7 +370,7 @@ export class EditorReview {
         ? active
         : await this.show(uri, () => vscode.window.showTextDocument(uri, { viewColumn, preview: true }));
     this.mark(uri);
-    const range = this.rangeOf(block);
+    const range = lines ?? this.rangeOf(block);
     if (!range) return editor;
     this.reach(block);
     editor.selection = new vscode.Selection(range.start, range.start);
@@ -579,15 +617,15 @@ export class EditorReview {
     if (canOk) lenses.push(lens(top, ok, 'racoon.block.ok', id));
     if (file.blocks.some((block) => session.canRevert(block))) lenses.push(lens(top, titleCase(pieceWords(file).action), 'racoon.block.revert', id));
     for (const { block, start } of open) {
-      const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
-      const commented = drafts.some((thread) => thread.comment.trim() !== '');
+      const draft = session.draftOf(block);
+      const commented = draft !== undefined && draft.comment.trim() !== '';
       const own = session.status(block);
       const state = own !== 'needs_review' ? STATUS[own].text : sentence(newsText(session.newsOf(block)));
       lenses.push(
         ...(several && state !== '' ? [lens(at(start), state)] : []),
         lens(at(start), several ? `${commented ? 'Edit Comment' : 'Comment'} on ${titleOf(block)}` : commented ? 'Edit Comment' : 'Comment on Block', 'racoon.block.comment', block.id),
         ...(file.editable && block.kind === 'code'
-          ? [lens(at(start), drafts.some((thread) => thread.code !== undefined) ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
+          ? [lens(at(start), draft?.code !== undefined ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
         ...(session.ownOf(block)?.edit ? [lens(at(start), 'Undo Edit', 'racoon.block.undo', block.id)] : []),
       );
     }
@@ -642,9 +680,9 @@ export class EditorReview {
         lenses.push(lens(start, 'Undo', 'racoon.block.undo', block.id));
         continue;
       }
-      const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
-      const commented = drafts.some((thread) => thread.comment.trim() !== '');
-      const proposed = drafts.some((thread) => thread.code !== undefined);
+      const draft = session.draftOf(block);
+      const commented = draft !== undefined && draft.comment.trim() !== '';
+      const proposed = draft?.code !== undefined;
       // Short, and always in the same place: the row starts at the indentation of the code.
       lenses.push(
         lens(start, 'Ok', 'racoon.block.ok', block.id),

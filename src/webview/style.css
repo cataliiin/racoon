@@ -173,26 +173,30 @@ kbd {
 .file-part > .diff > .lines { padding: 0; }
 .file-part > .diff:focus-visible, .file-part > .prose:focus-visible { outline: none; }
 .file-part:has(> .prose) { width: 100%; }
-/* Every line is new. */
+/* Every line is new. The + needs some room of its own. */
 .piece.new .diff:not(.news-lines) .sign { display: none; }
+.piece.new .diff:not(.news-lines) .number { width: calc(5ch + 14px); padding-right: 22px; }
 .file-part:has(> .split) { width: 100%; }
-/* Only the block the shortcuts are about has a bar: here every line is new anyway. */
+/* The code stays as it is: only the bar on the side tells which block the mouse is over, and which one the shortcuts are about. */
 .file-part { position: relative; }
 .file-part .single .line.added, .piece.new .prose .added { box-shadow: none; }
-.piece.active .file-part.active:not(.only) { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 var(--accent); }
-.piece.active .file-part.active:not(.only) .number { color: var(--vscode-editorLineNumber-activeForeground, var(--vscode-foreground)); }
-.file-part:not(.active, .only):hover { background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); }
-.part-tools { display: flow-root; position: sticky; left: 0; z-index: 1; width: 100cqw; height: 34px; }
-.file-part:not(.active) > .part-tools { display: none; }
-.part-tools > .row { flex-wrap: nowrap; gap: 6px; box-sizing: border-box; width: fit-content; min-width: 100%; max-width: 100%; height: 34px; padding: 0 11px; }
-.part-tools > .row > .quiet { flex: 1; min-width: 0; overflow: hidden; padding-right: 6px; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.92em; text-overflow: ellipsis; white-space: nowrap; }
-.part-tools button { flex: none; padding: 1px 8px; font-size: 0.92em; white-space: nowrap; }
-/* Over the code only while its row is out of sight; the buttons keep their place. */
-.part-tools.floating > .row {
-  min-width: 0; max-width: calc(100% - 16px); height: 32px; margin: 3px 8px 0 auto; padding: 0 2px 0 10px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--vscode-editor-background);
+.file-part:not(.only)::before { position: absolute; inset: 0 auto 0 0; z-index: 1; width: 3px; background: var(--accent); content: ''; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.file-part:not(.only):hover::before { opacity: 0.5; }
+.piece.active .file-part.active::before { opacity: 1; }
+/* Over the corner of the block, so that the code does not move; faded until the mouse gets to them. */
+.part-tools { position: sticky; left: 0; z-index: 2; width: 100cqw; height: 0; }
+.file-part:not(.active, :hover) > .part-tools:not(:focus-within) { display: none; }
+.part-tools > .row {
+  position: absolute; top: 3px; right: 8px; flex-wrap: nowrap; gap: 4px; max-width: calc(100% - 16px); padding: 1px;
+  border-radius: 6px; background: var(--vscode-editor-background);
 }
-@container (max-width: 560px) { .part-tools kbd, .part-tools.floating > .row > .quiet { display: none; } }
+.part-tools > .row > * { opacity: 0.5; transition: opacity 0.12s; }
+.part-tools > .row:is(:hover, :focus-within) > * { opacity: 1; }
+.part-tools > .row > .quiet { padding: 0 6px; }
+/* The shortcuts are about the active block only. */
+.file-part:not(.active) > .part-tools kbd { display: none; }
+.part-tools button { flex: none; padding: 1px 8px; font-size: 0.92em; white-space: nowrap; }
+@container (max-width: 560px) { .part-tools kbd { display: none; } }
 .notes { border-block: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--vscode-sideBarSectionHeader-background, transparent); }
 .notes > :first-child { border-top: 0; }
 .skipped { padding: 2px 12px; border-block: 1px solid var(--line); color: var(--quiet); text-align: center; line-height: 1.2; }
@@ -296,6 +300,23 @@ button.view.compact { display: none; }
 .number, .sign { flex: none; color: var(--vscode-editorLineNumber-foreground); user-select: none; }
 .number { width: 5ch; padding-right: 1ch; text-align: right; }
 .sign { width: 2ch; text-align: center; }
+/* The + of the line under the mouse, or of those chosen. */
+.number { position: relative; }
+button.add {
+  position: absolute; top: 50%; right: -15px; z-index: 1; justify-content: center; width: 18px; height: 18px; padding: 0; translate: 0 -50%;
+  border-radius: 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); font: 600 14px / 1 var(--vscode-font-family);
+}
+button.add:hover { background: var(--vscode-button-hoverBackground); }
+.piece.new .diff:not(.news-lines) button.add { right: 2px; }
+/* Over the color of added and deleted lines, which stays in sight. */
+.lines > .line:is(.commented, .chosen):not(.gap) { background-image: linear-gradient(var(--over), var(--over)); }
+.line.commented { --over: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 12%, transparent); }
+.line.chosen { --over: color-mix(in srgb, var(--vscode-focusBorder) 28%, transparent); }
+/* Between two lines of code, as wide as what is in sight of them. */
+.block:not(.piece) > .diff, .split > .diff { container-type: inline-size; }
+.line-note { border-block: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editor-background)); font: var(--vscode-font-size, 13px) / 1.45 var(--vscode-font-family, sans-serif); }
+.lines > .line-note { position: sticky; left: 0; width: 100cqw; }
+.line-note > :first-child { border-top: 0; }
 code {
   padding: 0 16px 0 0;
   /* VS Code gives inline code in webviews its own colors. */

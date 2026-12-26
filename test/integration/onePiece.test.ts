@@ -59,7 +59,7 @@ test('Ok leaves the commented parts open until nothing else is left to read', as
   const [first, second] = parts(session);
   session.saveComment(first!.id, 'use a map');
   session.saveComment(second!.id, 'rename it');
-  assert.match(session.preview(), /`a\.ts` · one\(\) · lines 1-[^]*`a\.ts` · two\(\)/);
+  assert.match(session.preview(), /`a\.ts` · one\(\) · whole block, lines 1-[^]*`a\.ts` · two\(\)/);
   session.approveAll(session.toApprove(first!));
   assert.deepEqual(statuses(session), ['draft', 'draft', 'ok', 'ok', 'ok']);
   assert.deepEqual(session.toApprove(first!), [], 'a draft is never dropped by it');

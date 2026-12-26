@@ -122,7 +122,7 @@ test('the message leaves out what did not change in a function, never the change
   const { session } = await changed(t, old, old.replace('aStep10()', 'x()').replace('aStep30()', 'y()'));
   session.saveComment(blocks(session)[0]!.id, 'why?');
   const message = session.preview();
-  assert.match(message, /## 1\. `a\.ts` · a\(\) · lines 12-32/);
+  assert.match(message, /## 1\. `a\.ts` · a\(\) · whole block, lines 12-32/);
   assert.match(message, /\n-  aStep10\(\);\n\+  x\(\);\n/);
   assert.match(message, /\n-  aStep30\(\);\n\+  y\(\);\n/);
   assert.match(message, /@@ \d+ lines left out, see the file @@/);
@@ -157,7 +157,7 @@ test('a deleted function is only its own lines, and can be put back', async (t) 
   assert.deepEqual([gone!.label, gone!.newCount, gone!.lines.length], ['gone()', 0, 18]);
   assert.ok(gone!.lines.every(({ kind }) => kind === 'removed'));
   session.saveComment(gone!.id, 'why?');
-  assert.match(session.preview(), /· gone\(\) · after line 12\n/);
+  assert.match(session.preview(), /· gone\(\) · whole block, after line 12\n/);
 
   project.commit('agent');
   await session.refresh();
@@ -271,7 +271,7 @@ const seen = async (t: TestContext, old: string, now: string, name = 'a.txt') =>
   const { start, count } = changedPart(placeBlocks(blocks(session), now.split('\n'))[0]!);
   const place = placeOf(only!);
   const heading = session.preview().split('\n').find((line) => line.startsWith('## 1.'))!;
-  assert.ok(heading.endsWith(`· ${place}`), `${heading} | ${place}`);
+  assert.ok(heading.endsWith(`· whole block, ${place}`), `${heading} | ${place}`);
   return [place, start + 1, count];
 };
 const rows = (count: number) => Array.from({ length: count }, (_, index) => `row ${index + 1}\n`).join('');

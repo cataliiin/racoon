@@ -130,12 +130,14 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
   }
 
   /** Shows a block; what an editor cannot show, such as a deleted file, goes to the panel. */
-  async function show(block: Block, where = surface): Promise<void> {
+  /** @param thread a comment on some lines of the block, to go to them */
+  async function show(block: Block, where = surface, thread?: Thread): Promise<void> {
     current?.visit(block.id);
+    const lines = thread?.lines ? current?.linesOf(thread) ?? null : null;
     if (where === 'editor' && block.kind === 'code' && fitsEditor(current?.findFile(block.path))) {
-      await editors.open(block);
+      await editors.open(block, undefined, lines && lines.count > 0 ? editors.rangeOfLines(block.path, block, lines) : null);
     } else {
-      await panel.open(block.path, block.id);
+      await panel.open(block.path, block.id, thread?.lines && thread.id);
     }
   }
 
@@ -575,7 +577,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
           if (!session.restoreDraft(thread)) continue;
           const about = session.blockOf(thread);
           undone(`${thread.track.label ?? path.posix.basename(file)}: ${thread.state === 'draft' ? 'your draft is back' : 'your request is open again'}.`);
-          if (about) await show(about, where);
+          if (about) await show(about, where, thread);
           else await panel.open(thread.track.path, thread.id);
           return;
         }
@@ -639,7 +641,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       if (!session || !thread) return;
       const block = session.blockOf(thread);
       if (block) {
-        await show(block);
+        await show(block, surface, thread);
         return;
       }
       const where = session.whereabouts(thread);
@@ -955,6 +957,24 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     });
   }
 
+  const commentOnBlock = onOpen(async (block) => {
+    if (editors.isWriting(block)) {
+      void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
+      return;
+    }
+    await editors.open(block);
+    await comments.write(block);
+  });
+
+  async function commentOnLines({ document, selection: { start, end } }: vscode.TextEditor): Promise<void> {
+    // A selection of whole lines ends at the start of the next one.
+    const last = end.line > start.line && end.character === 0 ? end.line - 1 : end.line;
+    const block = editors.linesAt(document, start.line, last)?.block;
+    if (block && editors.isWriting(block)) void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
+    else if (block && current?.status(block) === 'ok') void vscode.window.setStatusBarMessage('This code is Ok. Undo the Ok first.', 4000);
+    else await comments.writeOnLines(document, start.line, last);
+  }
+
   type CommentItem = vscode.CommentThread | ShownComment;
   function onThread(run: (threadId: string) => unknown) {
     return async (item: CommentItem) => {
@@ -1104,7 +1124,9 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     }),
     command('racoon.open', async (file: string, blockId?: string) => {
       const block = blockId === undefined ? undefined : current?.findBlock(blockId);
+      const thread = blockId === undefined ? undefined : current?.findThread(blockId);
       if (block) await show(block);
+      else if (thread && current?.blockOf(thread)) await actions.goToCode(thread.id);
       else await panel.open(file, blockId);
     }),
     command('racoon.useEditor', () => setSurface('editor')),
@@ -1139,17 +1161,16 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
       await onFinished((block) => actions.undo(block.id))(argument);
     }),
     shared('deleteDraft', onFinished((block, session) => {
-      const draft = session.threadsOf(block).find((thread) => thread.state === 'draft');
+      const draft = session.draftOf(block) ?? session.threadsOf(block).find((thread) => thread.state === 'draft');
       if (draft) actions.discard(draft.id);
     })),
-    shared('comment', onOpen(async (block) => {
-      if (editors.isWriting(block)) {
-        void vscode.window.setStatusBarMessage(UNFINISHED, 4000);
-        return;
-      }
-      await editors.open(block);
-      await comments.write(block);
-    })),
+    shared('comment', async (argument?: unknown) => {
+      const editor = vscode.window.activeTextEditor;
+      const here = typeof argument === 'string' || !editor || !editors.isMarked(editor.document.uri) || !editors.fileOf(editor.document.uri) ? null : editor;
+      // What is selected is what the comment is about; between blocks, the line of the cursor.
+      if (here && (!here.selection.isEmpty || !editors.target(undefined))) await commentOnLines(here);
+      else await commentOnBlock(argument);
+    }),
     shared('propose', onOpen((block) => edits.start(block))),
     shared('done', () => edits.propose()),
     shared('write', () => edits.write()),

@@ -86,6 +86,7 @@ test/
 | How functions are recognized | `src/core/diff/syntax.ts`, and `src/core/diff/symbols.ts` where there is no parser |
 | When Ok still holds | `src/core/review/approvals.ts` |
 | How a comment finds its block again | `src/core/review/tracking.ts` |
+| How a comment follows its lines | `src/core/review/lines.ts` |
 | What became of code that left the review | `src/core/review/whereabouts.ts` |
 | The text the agent gets | `src/core/review/message.ts` |
 | What a user action does | `src/session/session.ts` |
@@ -153,6 +154,10 @@ A comment remembers its block as it was, and is matched again after every change
 2. The same place, with changed text.
 3. A nearly identical block elsewhere, only when there is one clear match.
 4. Otherwise, the comment stays with the file.
+
+A comment on lines also has `Thread.lines`: their numbers and their code in the version of the block that `origin` holds. Where they are now is never saved, but found by comparing `origin` with the block (`followLines`). So the lines survive any number of changes, and they are only written anew together with `origin`: when the comment is sent, sent again or kept. `ReviewSession.isTouched` tells whether the lines changed, or something right next to them; `changedSince` is about the whole block, whose status depends on it.
+
+Lines that did not change have no block. Their `origin` is of the kind `lines`, and holds only them. While the file is compared with the same old version, the changes above them give their exact place (`lineInOther`). After a commit they are looked for by their text and by the lines next to them (`whereabouts`). When a block covers them, the comment moves to it (`blockOverLines`).
 
 ### What is new since a decision
 
@@ -222,6 +227,7 @@ These shaped the interface, and are worth knowing before you try to change it:
 - **No buttons on the title of a sidebar with several lists.** `viewContainer/title` is also a proposed API, so the buttons are on the **Changes** row.
 - **No way to read the user's shortcuts.** Racoon reads `keybindings.json` just to display them. On remote machines and in separate profiles, buttons show the defaults.
 - **No events while typing in a native comment box.** That is why comments in the editor need **Save Draft**.
+- **No way to say what a new comment box is about.** Racoon opens it with a range that ends at a column no line has, and recognizes the box by it. On a line where a comment ends already, VS Code folds that one instead, so the box opens on the next free line.
 
 ## Differences between systems
 

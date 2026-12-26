@@ -356,7 +356,7 @@ export class ChangesProvider {
     const block = this.#session!.blockOf(thread);
     const subject = commentSubject(this.#session!, thread);
     const news = !block ? this.#session!.whereabouts(thread)?.shown ?? ''
-      : thread.state === 'sent' && this.#session!.changedSince(thread) ? 'changed after your comment' : '';
+      : thread.state === 'sent' && this.#session!.isTouched(thread) ? 'changed after your comment' : '';
     const about = [subject, news].filter(Boolean).join(' · ');
     const [first = ''] = comment.split('\n');
     const item = new vscode.TreeItem(first.length > 28 ? `${first.slice(0, 28).trimEnd()}…` : first);
@@ -367,7 +367,7 @@ export class ChangesProvider {
     item.accessibilityInformation = { label: `Comment, ${text}: ${first}, ${about}` };
     item.iconPath = new vscode.ThemeIcon(name, new vscode.ThemeColor(color));
     item.contextValue = `comment.${thread.state}`;
-    item.command = this.#open(file, block?.id ?? thread.id);
+    item.command = this.#open(file, block && !thread.lines ? block.id : thread.id);
     return item;
   }
 

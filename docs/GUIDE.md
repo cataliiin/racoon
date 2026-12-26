@@ -52,7 +52,9 @@ A new file is read from top to bottom, so it is one row in the list and one card
 
 Inside it, each function is a block of its own. A class of more than 60 lines has a block for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single block. Racoon recognizes functions in most popular languages; where it does not, the block is only longer or has no name.
 
-Click a block to select it: a row with its name, **Comment on block** and **Propose code** opens above it, and follows you when you scroll through a long one. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next block, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each block. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
+Comments here are mostly about lines: click a line to choose it, then press the **+** or `Alt+C`. [More about lines](#comments-on-lines)
+
+Point at a block to see where it starts and ends: the bar on its side gets wider, and **Comment on block** and **Propose code** show up faded in its corner. They follow you when you scroll through a long block. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next block, and with no line chosen, `Alt+C` and `Alt+P` are about the block with the full bar. In the editor, the same actions are above each block. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
 
 - With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the blocks with a comment stay open until the agent has changed them.
 - When the agent changes a file that was Ok, only the blocks that changed come back. The others stay folded in a single row, and **Show** opens them.
@@ -191,11 +193,28 @@ With two versions, **Changes** lists only the files that were added, deleted or 
 
 ## Commenting
 
-Press `Alt+C` to comment on a block, or `Alt+W` to comment on the whole file. Say what should change, in your own words. Every comment says what it is about, for example **Whole block · validateOrder()** or **Whole file**.
+Press `Alt+C` to comment on a block, or `Alt+W` to comment on the whole file. Say what should change, in your own words. Every comment says what it is about, for example **Whole block · validateOrder()**, **Line 42 · validateOrder()** or **Whole file**.
 
 In the panel, comments are saved as you type. In the editor, choose **Save Draft**, because VS Code does not tell extensions about text still in a comment box.
 
 If the code changes while your comment is still a draft, Racoon warns you. If its block leaves the review, the comment [stays in the list](#comments-without-a-block). It is never dropped.
+
+### Comments on lines
+
+Point at a line and press the **+** next to its number. To comment on more lines, drag the **+** over them. The comment stays right under its lines, and a block can have as many as you like, next to the one about the whole block.
+
+| | In the panel | In the editor |
+| --- | --- | --- |
+| Which lines | Those of a block, deleted ones too | Any line of a changed file, also between blocks |
+| From the keyboard | `Enter` in the code chooses a line, the arrows move it and `Shift` adds more. `Enter` or `Alt+C` opens the comment, `Esc` lets go | Select the lines, then `Alt+C`. Between blocks, `Alt+C` is about the line of the cursor |
+| Without the **+** | Click a line number, then `Shift`+click another one. In a new or rewritten file, click anywhere on the line | |
+
+- `Alt+C` is about the selected lines when there are any, and about the block otherwise.
+- Ok, proposed code and the status stay with the block: one draft on a line makes the whole block a draft.
+- A comment covers the lines of a single block. If you select lines from two, it keeps those in the block with most of them, and says so.
+- A comment on lines that did not change has a row of its own under the file, marked **not changed**. It adds nothing to review. If the agent then changes those lines, it moves to their new block.
+- When the code around changes, the comment goes along with its lines. If they are gone, it is about the whole block and says **was on line 42**.
+- There is no **+** in formatted previews and in notebook cells, or on a block that is Ok.
 
 ## Proposing code
 
@@ -270,6 +289,7 @@ Racoon never overwrites code that changed in the meantime. If it cannot undo saf
 **What the agent gets**
 
 - Each comment comes before the code it is about. Changed code is written as a diff, so the agent sees what was there before.
+- A comment on lines quotes exactly those lines, then a few around them.
 - When your proposed code keeps most of the block, only the difference is sent. Otherwise your version is sent whole.
 - Code of more than 30 lines is shortened, because the agent can read the file. Deleted lines are always there.
 - What you marked Ok should stay as it is. If the agent has to change it anyway, it is asked to tell you.
@@ -300,6 +320,8 @@ On such a block there is no **Ask again** and no **Done**, because the usual act
 - **Ok** closes the request. `Alt+U` takes the Ok back and opens the request again.
 - **Comment on block** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment. On the block, the older ones are under **earlier requests**, below the last one.
 
+A request about some lines follows only those. When the block changed somewhere else, it says **the block changed, but not here**, and keeps **Ask again** and **Done**.
+
 A request about a whole file closes with **Done**, or with your next message.
 
 The line above the list, for example "4 of 6 open requests changed", counts requests you have not closed. It does not say that they were met. If the agent solved a request somewhere else, choose **Done** on it. In the editor you see the same labels, but always the whole change.
@@ -314,6 +336,7 @@ The code you commented on can leave the review: it was committed, you chose anot
 | --- | --- |
 | still in the file, line 42 | The code is as it was, only not among the changes you are reviewing |
 | changed since, now at line 42 | It was rewritten, and the new version is not in the review either |
+| not changed | A comment on lines, which are as they were |
 | no longer in the file | It was rewritten or removed, and Racoon cannot tell where |
 
 Click the row to see your comment and the code you wrote it about. **Go to code** opens the file at that line, when there is one. Choose **Done** if a request is settled, or **Ask again** if it is not. Racoon does not decide this for you: that the code changed does not mean it changed the way you asked.

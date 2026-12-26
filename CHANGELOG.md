@@ -7,8 +7,13 @@
 - A change inside a function of up to 64 lines is one block with the whole function, so you read it in its context and only once. In longer functions, and everywhere else, a block is still the changed lines with a few around them. This works in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby.
 - A raccoon shows the work when you refresh, choose where the review starts or open the list for the first time: what it compares, which files and functions it goes through and what it found. When nothing is left to review, it sleeps in the place of the list. Click it to skip, or choose **Hide the Raccoon** from the `…` menu.
 
+- Comment on one line or on several, not only on a block or a file: press the **+** next to a line, or drag it over more lines. Every block can have as many of these as you like, each shown right under its lines. The agent gets exactly those lines, with a few around them, and the message says **whole block** where that is meant.
+- In the editor, the **+** also works on lines that did not change, anywhere in a changed file. `Alt+C` is about the selected lines.
+- Each comment on lines follows its own lines when the code changes, so you can see which of your requests were handled.
+
 **Changed**
 
+- In a new or rewritten file, pointing at a block only makes the bar on its side wider. Its actions show faded in the corner, without moving the code, and a click chooses a line.
 - Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks that start or end somewhere else now have to be marked Ok again, once.
 - A block names every function it changes, not only the first of those next to each other.
 - The lines around a change stop at the start and end of its function, class or type, so a block no longer shows the end of the function above under the name of another. The comment right above a function comes along whole.
@@ -25,6 +30,7 @@
 - On Windows, a `git.exe` in the project no longer runs instead of Git.
 - New files with hundreds of blocks no longer slow down the list and the writing of comments.
 - With `racoon.contextLines` above 3, the panel no longer starts Git after every letter of a comment.
+- A comment opened right after its file no longer fails to show up in the editor sometimes.
 - When Git fails right after your code was written to the file, Racoon says so, instead of saying that the block has other changes.
 
 ## 0.1.1

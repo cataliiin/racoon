@@ -18,7 +18,13 @@ function codeLine(line: LineView, side?: 'new' | 'old'): HTMLElement {
   const sign = line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ' ';
   return h(
     'div',
-    { class: `line ${line.kind}` },
+    {
+      class: `line ${line.kind}`,
+      attributes: {
+        ...(side !== 'new' && line.oldNo !== null && { 'data-old': String(line.oldNo) }),
+        ...(side !== 'old' && line.newNo !== null && { 'data-new': String(line.newNo) }),
+      },
+    },
     side !== 'new' && h('span', { class: 'number' }, String(line.oldNo ?? '')),
     side !== 'old' && h('span', { class: 'number' }, String(line.newNo ?? '')),
     h('span', { class: 'sign' }, sign),

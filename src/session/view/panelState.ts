@@ -29,6 +29,7 @@ function oldCode({ lines }: Block): string | null {
 function threadView(session: ReviewSession, thread: Thread): ThreadView {
   const { origin } = thread;
   const where = session.whereabouts(thread);
+  const place = session.linesOf(thread);
   return {
     id: thread.id,
     state: thread.state,
@@ -38,10 +39,14 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     outside: thread.outside ?? [],
     outsideFits: session.outsideOf(thread.id).length === (thread.outside?.length ?? 0),
     own: thread.own ?? false,
-    changed: session.changedSince(thread),
+    changed: session.isTouched(thread),
+    onLines: thread.lines !== undefined,
+    lines: place && place.count > 0 ? { side: place.side, start: place.start, count: place.count } : null,
+    blockChanged: session.changedSince(thread),
+    continued: session.continuedBy(thread) !== undefined,
     number: thread.state === 'sent' ? thread.number ?? null : null,
     earlier: thread.earlier ?? [],
-    oldCode: withoutCarriageReturns(readableCode(origin)),
+    oldCode: withoutCarriageReturns(thread.lines?.code ?? readableCode(origin)),
     subject: commentSubject(session, thread),
     where: where && { text: where.shown, canOpen: where.present },
   };
@@ -57,7 +62,7 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
     added: lines.filter((line) => line.kind === 'added').length,
     removed: lines.filter((line) => line.kind === 'removed').length,
     lines: linesOf(lines, null, null), preview: null, cell, code: '', oldCode: null, firstLine: 0, version: '',
-    revert: null, reverted: { done, undo }, canPropose: false, canOpen: kind !== 'deleted', threads: [],
+    revert: null, reverted: { done, undo }, canPropose: false, commentable: null, canOpen: kind !== 'deleted', threads: [],
   };
 }
 
@@ -143,6 +148,7 @@ async function fileView(
     revert: session.canRevert(block) ? (isOnePiece(file) ? pieceWords(file).action : revertWords(session.isOwn(block)).action) : null,
     reverted: null,
     canPropose: file.editable && block.kind === 'code' && !cell,
+    commentable: block.kind === 'code' && !cell ? { first: block.newStart, last: block.newStart + block.newCount - 1 } : null,
     canOpen: file.status !== 'deleted',
     threads: session.threadsOf(block).map((thread) => threadView(session, thread)),
     };

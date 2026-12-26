@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Block, Thread } from '../../core/types.ts';
+import { chosenLines } from '../../core/review/message.ts';
 import type { ReviewSession } from '../../session/session.ts';
 import type { LineView } from '../../shared/protocol.ts';
 import { proposalLines } from '../../session/view/lines.ts';
@@ -18,6 +19,17 @@ interface Shown {
   drawn: string;
 }
 
+/** What a new comment box opened by Racoon is about: a block, or some rows. */
+type Target = { readonly blockId: string } | { readonly first: number; readonly last: number };
+
+/**
+ * The range of a box ends at this column, and its number in the list of targets is added. No line is that
+ * long, and VS Code hands the column back as it is. A box opened with the + ends at a real one.
+ */
+const TARGET_COLUMN = 1_000_000;
+/** How long VS Code takes to put the ranges it was given in the editor. */
+const SETTLING_MS = 300;
+
 /** Shows comments in the editor and saves the ones written there. */
 export class EditorComments {
   readonly #session: () => ReviewSession | null;
@@ -25,8 +37,9 @@ export class EditorComments {
   readonly #controller = vscode.comments.createCommentController('racoon', 'Racoon');
   readonly #shown = new Map<string, Shown>();
   #blocks = '';
-  /** Files where VS Code knows which lines can be commented on. */
-  readonly #answered = new Set<string>();
+  /** Files where VS Code knows which lines can be commented on, and since when. */
+  readonly #answered = new Map<string, number>();
+  readonly #targets: Target[] = [];
   /** A block that is OK and may still be commented on: the user has just written it. */
   #invited: string | null = null;
   #rangesAsked: (() => void) | null = null;
@@ -65,7 +78,7 @@ export class EditorComments {
         provideCommentingRanges: (document) => {
           const file = this.#editors.isMarked(document.uri) ? this.#editors.fileOf(document.uri) : undefined;
           if (!file) return null;
-          this.#answered.add(document.uri.toString());
+          this.#answered.set(document.uri.toString(), Date.now());
           this.#rangesAsked?.();
           const ranges = this.#editors.commentable(document, open);
           return { enableFileComments: file.blocks.length === 0 || file.blocks.some(open), ranges };
@@ -109,8 +122,12 @@ export class EditorComments {
     const block = session.blockOf(thread);
     const uri = this.#editors.uriOf(thread.track.path);
     let shown = this.#shown.get(thread.id);
+    const place = session.linesOf(thread);
+    const lines = place && place.count > 0 ? place : null;
     // While the block itself is being edited, its comment stays where it was.
-    const range = block?.kind === 'code'
+    const range = lines
+      ? (this.#editors.rangeOfLines(thread.track.path, block, lines) ?? shown?.view.range ?? new vscode.Range(lines.start - 1, 0, lines.start - 1, 0))
+      : block?.kind === 'code'
       ? (this.#editors.rangeOf(block) ?? shown?.view.range ?? this.#editors.savedRangeOf(block))
       : undefined;
     if (shown && shown.view.uri.toString() !== uri.toString()) {
@@ -128,21 +145,23 @@ export class EditorComments {
     const { view } = shown;
     if (this.#editing(view) && !force) return;
     const { state, comment, code, outside = [], own = false } = thread;
-    const changed = session.changedSince(thread);
-    const drawn = JSON.stringify([state, comment, code, outside, own, thread.number, vscode.window.activeColorTheme.kind, changed, range?.start.line, range?.end.line, !block]);
+    const changed = session.isTouched(thread);
+    const isOnLines = thread.lines !== undefined;
+    const drawn = JSON.stringify([state, comment, code, outside, own, thread.number, vscode.window.activeColorTheme.kind, changed, session.changedSince(thread), range?.start.line, range?.end.line, !block]);
     if (drawn === shown.drawn) return;
     shown.drawn = drawn;
 
     if (!view.range !== !range || (range && !view.range?.isEqual(range))) view.range = range;
     const news =
       own && !changed ? 'about code you wrote'
-      : state === 'sent' ? (changed ? (block ? 'changed after your comment' : thread.track.kind === 'file' ? 'the file has changed since' : '') : 'the code has not changed yet')
+      : state === 'sent' ? (changed ? (block ? 'changed after your comment' : thread.track.kind === 'file' ? 'the file has changed since' : '')
+        : isOnLines && block && session.changedSince(thread) ? 'the block changed, but not here' : 'the code has not changed yet')
       : block && changed ? 'the code changed after you wrote this'
       : '';
     view.label = [
       thread.number !== undefined && state === 'sent' && `You asked #${thread.number}`,
       commentSubject(session, thread),
-      !block && thread.track.kind !== 'file' && 'rewritten, or not among the current changes',
+      !block && thread.track.kind !== 'file' && (lines ? session.whereabouts(thread)?.shown : 'rewritten, or not among the current changes'),
       news,
     ].filter(Boolean).join(' · ');
     // Once the code has changed, the actions on the block settle the request, or go on with it.
@@ -191,7 +210,7 @@ export class EditorComments {
 
   /** Opens the comment on a block, or a new one, in the active editor. */
   async write(block: Block): Promise<void> {
-    const draft = this.#session()?.threadsOf(block).find((thread) => thread.state === 'draft');
+    const draft = this.#session()?.draftOf(block);
     if (draft) {
       this.edit(draft);
       return;
@@ -200,7 +219,23 @@ export class EditorComments {
     else await this.#ready(block.path);
     const range = this.#editors.rangeOf(block);
     this.#editors.reach(block);
-    if (range) await this.#startNew({ range });
+    if (range) await this.#startNew(this.#editors.uriOf(block.path), range, { blockId: block.id });
+  }
+
+  /** Opens a comment on some rows of the active editor. */
+  async writeOnLines(document: vscode.TextDocument, first: number, last: number): Promise<void> {
+    const session = this.#session();
+    const file = this.#editors.fileOf(document.uri);
+    if (!session || !file) return;
+    const found = this.#editors.linesAt(document, first, last);
+    const draft = found && session.draftOn(found.block, found.lines);
+    if (draft) {
+      this.edit(draft);
+      return;
+    }
+    await this.#ready(file.path);
+    const target = found ? { first: found.first, last: found.first + found.lines.count - 1 } : { first, last };
+    await this.#startNew(document.uri, new vscode.Range(target.first, 0, target.last, 0), target);
   }
 
   /** VS Code opens a comment only where it knows that comments are allowed. */
@@ -213,14 +248,17 @@ export class EditorComments {
 
   /** Waits until VS Code has asked where the file can be commented on. */
   async #ready(file: string): Promise<void> {
-    if (this.#answered.has(this.#editors.uriOf(file).toString())) return;
-    await new Promise<void>((resolve) => {
-      this.#rangesAsked = resolve;
-      setTimeout(resolve, 1000);
-    });
-    this.#rangesAsked = null;
+    const uri = this.#editors.uriOf(file).toString();
+    if (!this.#answered.has(uri)) {
+      await new Promise<void>((resolve) => {
+        this.#rangesAsked = resolve;
+        setTimeout(resolve, 1000);
+      });
+      this.#rangesAsked = null;
+    }
     // The answer still has to reach the editor.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const left = (this.#answered.get(uri) ?? Date.now()) + SETTLING_MS - Date.now();
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
   }
 
   async writeOnFile(file: string): Promise<void> {
@@ -230,17 +268,22 @@ export class EditorComments {
       return;
     }
     await this.#ready(file);
-    await this.#startNew({ fileComment: true });
+    await vscode.commands.executeCommand('workbench.action.addComment', { fileComment: true });
   }
 
-  async #startNew(where: { range: vscode.Range } | { fileComment: true }): Promise<void> {
-    const at = 'range' in where && {
-      startLineNumber: where.range.start.line + 1,
-      startColumn: 1,
-      endLineNumber: where.range.end.line + 1,
-      endColumn: 1,
-    };
-    await vscode.commands.executeCommand('workbench.action.addComment', at ? { range: at } : where);
+  async #startNew(uri: vscode.Uri, { start, end }: vscode.Range, target: Target): Promise<void> {
+    // Where a comment ends already, VS Code would fold that one instead: the box then opens on a line nearby.
+    const taken = new Set([...this.#shown.values()].filter(({ view }) => view.uri.toString() === uri.toString()).map(({ view }) => view.range?.end.line));
+    const lines = vscode.workspace.textDocuments.find((open) => open.uri.toString() === uri.toString())?.lineCount ?? Infinity;
+    let row = end.line;
+    while (taken.has(row) && row < lines - 1) row++;
+    while (taken.has(row) && row > 0) row--;
+    await vscode.commands.executeCommand('workbench.action.addComment', {
+      range: {
+        startLineNumber: Math.min(start.line, row) + 1, startColumn: 1,
+        endLineNumber: row + 1, endColumn: TARGET_COLUMN + this.#targets.push(target),
+      },
+    });
   }
 
   edit(thread: Thread): void {
@@ -279,17 +322,34 @@ export class EditorComments {
       saved = session.saveFileDraft(file.path, [draft?.comment, text].filter(Boolean).join('\n\n'), draft?.id);
     } else if (file && view.range) {
       const document = vscode.workspace.textDocuments.find((open) => open.uri.toString() === view.uri.toString());
-      const block = document && this.#editors.blockAt(document, view.range.end.line);
-      const draft = block && session.threadsOf(block).find((thread) => thread.state === 'draft');
-      saved = block !== undefined && session.saveDraft(
-        block.id,
-        // One draft per block: a second comment joins the first.
-        { comment: [draft?.comment, text].filter(Boolean).join('\n\n'), code: draft?.code },
-        draft?.id,
-      );
+      saved = document !== undefined && (await this.#createOn(session, document, file.path, view.range, text));
     }
     if (saved) await this.#returnToEditor(view.uri, () => view.dispose());
     else void vscode.window.showWarningMessage('The code here has changed. Your text is kept; copy it to a comment on the new version.');
+  }
+
+  /** A second comment about the same thing joins the first. */
+  async #createOn(session: ReviewSession, document: vscode.TextDocument, file: string, { start, end }: vscode.Range, text: string): Promise<boolean> {
+    const target = this.#targets[end.character - TARGET_COLUMN];
+    const joined = (draft: Thread | undefined) => [draft?.comment, text].filter(Boolean).join('\n\n');
+    if (target && 'blockId' in target) {
+      const block = session.findBlock(target.blockId);
+      const draft = block && session.draftOf(block);
+      return session.saveDraft(target.blockId, { comment: joined(draft), code: draft?.code }, draft?.id);
+    }
+    const { first, last } = target ?? { first: start.line, last: end.line };
+    const found = this.#editors.linesAt(document, first, last);
+    if (!found) {
+      const code = Array.from({ length: last - first + 1 }, (_, index) => document.lineAt(first + index).text);
+      return session.commentUnchanged(file, first + 1, code, text);
+    }
+    const { block: owner, lines } = found;
+    const draft = session.draftOn(owner, lines);
+    const saved = session.saveLineDraft(owner.id, lines, joined(draft), draft?.id);
+    if (saved && lines.count <= last - first) {
+      void vscode.window.setStatusBarMessage(`$(info) Saved on ${chosenLines(lines)}, the ones that are in one block.`, 6000);
+    }
+    return saved;
   }
 
   /** Saves an edited comment. */

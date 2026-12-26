@@ -23,7 +23,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 - **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
 - **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
 - **Whole functions:** a change in a function of up to 64 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
-- **New files in one piece:** read from top to bottom and marked Ok once. You can still comment on each function. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
+- **New files in one piece:** read from top to bottom and marked Ok once. You can still comment on each line or function. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
 
 **See only what matters now**
 
@@ -34,7 +34,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 
 **Tell the agent exactly what you want**
 
-- **Comments** on a block of changes or on the whole file. [More](docs/GUIDE.md#commenting)
+- **Comments** on a line, on a block of changes or on the whole file. [More](docs/GUIDE.md#commenting)
 - **Your own code:** write the version you want, in the panel or in the editor with IntelliSense. Send it to the agent or save it to the file. [More](docs/GUIDE.md#proposing-code)
 - **Revert and undo:** put the old code back without asking the agent, and take back your decisions one by one. [More](docs/GUIDE.md#putting-the-old-code-back)
 - **A message you control:** add general instructions, keep comments for later and choose what to include. [More](docs/GUIDE.md#sending-the-message)
@@ -90,7 +90,7 @@ Click a block to open it. A block is a piece of the change that you read at once
 | Put the old code back in the file | **Revert change** | `Alt+X` |
 | Take back a decision | **Undo** | `Alt+U` |
 
-`Alt+J` and `Alt+K` go to the previous and next block. To comment on the whole file, press `Alt+W`.
+`Alt+J` and `Alt+K` go to the previous and next block. To comment on a line, press the **+** next to it. To comment on the whole file, press `Alt+W`.
 
 Comments and code are saved as drafts. The agent sees nothing until you send them.
 
@@ -118,7 +118,7 @@ The message is plain Markdown: your comments with the code they are about, then 
 ````markdown
 These are my review comments on the current changes. Handle each one by its number. If a comment only asks a question, answer it without changing code. Line numbers are from before you start editing.
 
-## 1. `src/validate.ts` · validateOrder() · lines 3-5
+## 1. `src/validate.ts` · validateOrder() · whole block, lines 3-5
 
 **Comment:** Also reject an order without items.
 
@@ -202,7 +202,7 @@ They work in the panel and in the editor, even while you type. On macOS, buttons
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
 | `Alt+A` | `Ctrl+Option+A` | Ok, then go to the next block |
-| `Alt+C` | `Ctrl+Option+C` | Comment on the block |
+| `Alt+C` | `Ctrl+Option+C` | Comment on the selected lines, or else on the block |
 | `Alt+W` | `Ctrl+Option+W` | Comment on the whole file |
 | `Alt+P` | `Ctrl+Option+P` | Propose code |
 | `Alt+X` | `Ctrl+Option+X` | Revert the change |

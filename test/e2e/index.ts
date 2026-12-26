@@ -463,16 +463,47 @@ const tests: Record<string, () => Promise<string | void>> = {
       vscode.commands.executeCommand('racoon.comment.create', {
         thread: { uri: vscode.Uri.file(order), range, dispose: () => closed++ }, text,
       });
-    const range = api.editors.rangeOf(session.findBlock(blockId('saveOrder()'))!)!;
-    await write(range, 'on the block');
+    const { start } = api.editors.rangeOf(session.findBlock(blockId('saveOrder()'))!)!;
+    // The + gives the line; a new line at the end of the file, for example, is in no block.
+    await write(new vscode.Range(start.line, 0, start.line, 0), 'on a line');
     await write(undefined, 'on the file');
     assert.equal(closed, 2, 'the boxes were replaced by saved drafts');
-    assert.deepEqual(session.drafts.map((draft) => [draft.track.kind, draft.comment]), [
-      ['code', 'on the block'], ['file', 'on the file'],
+    assert.deepEqual(session.drafts.map((draft) => [draft.track.kind, draft.lines?.start, draft.comment]), [
+      ['code', start.line + 1, 'on a line'], ['file', undefined, 'on the file'],
     ]);
-    // Between the blocks there is nothing to comment on; the text must stay.
-    await write(new vscode.Range(200, 0, 200, 0), 'nowhere');
-    assert.equal(closed, 2);
+    for (const draft of session.drafts) session.discard(draft.id);
+  },
+
+  'the box tells apart a comment on the block and one on its lines': async () => {
+    const session = api.session()!;
+    const block = session.findBlock(blockId('saveOrder()'))!;
+    await api.editors.open(block);
+    const editor = vscode.window.activeTextEditor!;
+    /** Writes in the box that has just been opened, the way a user does. */
+    const say = async (text: string) => {
+      const { length } = session.drafts;
+      await until(() => vscode.window.activeTextEditor?.document.uri.scheme === 'comment', `there is a box for "${text}"`);
+      await vscode.commands.executeCommand('type', { text });
+      await vscode.commands.executeCommand('editor.action.submitComment');
+      await until(() => session.drafts.length > length, `"${text}" is saved`);
+      await until(() => vscode.window.activeTextEditor === editor, 'the editor has the focus again');
+      // The cursor is put back right after that, and would take the place of the next selection.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    const { start, end } = api.editors.rangeOf(block)!;
+    await vscode.commands.executeCommand('racoon.block.comment', block.id);
+    await say('all of it');
+    // The same lines, chosen by hand.
+    editor.selection = new vscode.Selection(start.line, 0, end.line, 1);
+    await vscode.commands.executeCommand('racoon.block.comment');
+    await say('these lines');
+    assert.deepEqual(session.drafts.map((draft) => [draft.comment, draft.lines?.start]), [['all of it', undefined], ['these lines', start.line + 1]]);
+    // With a comment there already, an unchanged line gets one too.
+    editor.selection = new vscode.Selection(end.line + 3, 0, end.line + 5, 0);
+    await vscode.commands.executeCommand('racoon.block.comment');
+    await say('two more');
+    assert.equal(session.drafts[2]!.lines?.code.length, 2);
+    assert.equal(readFileSync(order, 'utf8'), editor.document.getText(), 'nothing was typed into the code');
     for (const draft of session.drafts) session.discard(draft.id);
   },
 

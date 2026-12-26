@@ -1,4 +1,5 @@
 import type { OutsideChange } from '../../core/edits/proposal.ts';
+import type { LineRange } from '../../core/types.ts';
 import type {
   BlockView, CodeVersion, FileView, LineView, PanelState, Status, ThreadView, ToExtension, ToPanel,
 } from '../../shared/protocol.ts';
@@ -8,6 +9,7 @@ import { CodeEditor } from './codeEditor.ts';
 import { bringIntoView, bringToTop, button, focusKey, h, swap, textarea } from '../common/dom.ts';
 import type { Hints, KeyAction } from '../../shared/shortcuts.ts';
 import { isHeld, reportFocus } from '../common/keys.ts';
+import { LineChooser, rangeText, rowOf } from './lines.ts';
 import { mediaPreview, receiveMedia } from './media.ts';
 import { cellParts } from './cell.ts';
 import { blockPreview } from './preview.ts';
@@ -35,6 +37,15 @@ interface Entry {
   opened?: CodeVersion;
 }
 
+/** A comment on some lines, by the name of its draft, which it has before it is saved. */
+interface LineEntry {
+  blockId: string;
+  /** Null when the lines are gone. */
+  lines: LineRange | null;
+  comment: string;
+  received?: string;
+}
+
 const STATUS: Record<Status, string> = {
   needs_review: 'To review', draft: 'Draft', sent: 'Sent', ok: 'Ok',
 };
@@ -48,6 +59,7 @@ const REVERTS: Record<string, string> = {
 const app = document.getElementById('app')!;
 let hints: Hints = {};
 const entries = new Map<string, Entry>();
+const lineEntries = new Map<string, LineEntry>();
 /** The comment being written about the whole file. */
 let fileEntry: { path: string; threadId: string | null; comment: string } | null = null;
 /** Versions dropped with Cancel, until something else is written. */
@@ -66,8 +78,9 @@ let rendered = '';
 
 // --- Keeping what is written in step with the list ---
 
+/** The draft about the whole block. */
 function draftOf(block: BlockView): ThreadView | undefined {
-  return block.threads.find((thread) => thread.state === 'draft');
+  return block.threads.find((thread) => thread.state === 'draft' && !thread.onLines);
 }
 
 function entryFor(block: BlockView): Entry | undefined {
@@ -188,7 +201,118 @@ function carryEntries(next: PanelState): void {
   for (const { thread } of drafts) knownThreads.add(thread.id);
 }
 
+/** The same for comments on lines, which their drafts name. */
+function carryLineEntries(next: PanelState): void {
+  const blocks = next.file?.blocks ?? [];
+  if (next.file?.path !== state?.file?.path) lineEntries.clear();
+  const drafts = new Map(blocks.flatMap((block) => block.threads.filter((thread) => thread.state === 'draft' && thread.onLines)
+    .map((thread) => [thread.id, { block, thread }] as const)));
+  for (const [id, entry] of [...lineEntries]) {
+    if (drafts.has(id)) continue;
+    // Sent or deleted meanwhile. One that was only emptied stays open.
+    const isGone = entry.received !== undefined && entry.comment.trim() !== '';
+    const isLost = entry.comment.trim() === '' && !blocks.some((block) => block.id === entry.blockId && block.status !== 'ok');
+    if (isGone || isLost) lineEntries.delete(id);
+    else delete entry.received;
+  }
+  for (const [id, { block, thread: { comment, lines } }] of drafts) {
+    const entry = lineEntries.get(id);
+    const typing = (document.activeElement as HTMLElement | null)?.dataset?.['key'] === `line:${id}`;
+    const isEdited = entry?.received !== undefined && entry.received !== comment && !typing;
+    lineEntries.set(id, { blockId: block.id, lines, comment: !entry || isEdited ? comment : entry.comment, received: comment });
+  }
+}
+
 // --- Comments ---
+
+function commentOnLines(block: BlockView, lines: LineRange): void {
+  if (block.status === 'ok') return;
+  const same = [...lineEntries].find(([, entry]) => entry.blockId === block.id && entry.lines !== null &&
+    entry.lines.side === lines.side && entry.lines.start === lines.start && entry.lines.count === lines.count);
+  const id = same?.[0] ?? `line-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  if (!same) lineEntries.set(id, { blockId: block.id, lines, comment: '' });
+  // From here on the comment says which lines it is about.
+  chooser.clear();
+  document.getSelection()?.removeAllRanges();
+  activeId = block.id;
+  announce();
+  render();
+  focusKey(`line:${id}`);
+}
+
+function closeLineComment(id: string): void {
+  const block = lineEntries.get(id)?.blockId;
+  lineEntries.delete(id);
+  if (state?.file?.blocks.some(({ threads }) => threads.some((thread) => thread.id === id))) post({ type: 'discard', threadId: id });
+  else render();
+  readCode(block);
+}
+
+/** Gives the focus back to the code, which stays where it is. */
+function readCode(id: string | null = activeId): void {
+  cardOf(id)?.querySelector<HTMLElement>('.diff, .prose')?.focus({ preventScroll: true });
+}
+
+function lineComposer(id: string, { blockId, lines, comment }: LineEntry, draft: ThreadView | undefined): HTMLElement {
+  const subject = draft?.subject ?? (lines ? rangeText(lines).replace(/^./, (letter) => letter.toUpperCase()) : '');
+  const field = textarea(`line:${id}`, `Comment on ${subject}, for the agent`, comment, (value) => {
+    const entry = lineEntries.get(id);
+    if (!entry) return;
+    entry.comment = value;
+    // Known by its name; the lines only matter for a new one.
+    if (entry.lines) post({ type: 'lineDraft', blockId: entry.blockId, threadId: id, lines: entry.lines, comment: value });
+    else if (value.trim() !== '') post({ type: 'comment', threadId: id, comment: value });
+  });
+  field.placeholder = lines?.count === 1 ? 'What should the agent change on this line?' : 'What should the agent change here?';
+  return h('section', { class: 'composer', attributes: { 'aria-label': 'Draft', 'data-of': blockId } },
+    h('div', { class: 'row label' }, 'Your comment', h('span', { class: 'quiet' }, subject)),
+    field,
+    h('div', { class: 'row quiet' }, draft ? 'Draft saved' : 'Saved as you type', h('span', { class: 'space' }),
+      button(draft ? 'Delete draft' : 'Close', () => closeLineComment(id), {
+        key: `discard-line:${id}`, class: 'link',
+        ...(draft && { title: `Deletes your comment.${hints.undo ? ` ${hints.undo} brings it back.` : ''}` }),
+      })));
+}
+
+/** The comments on lines of a block, each with where it belongs. */
+function lineNotes(block: BlockView): { readonly lines: LineRange | null; readonly element: HTMLElement }[] {
+  const note = (id: string, status: 'draft' | 'sent', ...children: (Node | false | undefined)[]) =>
+    h('div', { class: `line-note ${status}`, attributes: { 'data-thread': id } }, ...children);
+  const threads = block.threads.filter(({ onLines }) => onLines);
+  const drafts = [...lineEntries].filter(([, { blockId }]) => blockId === block.id).map(([id, entry]) => {
+    const draft = threads.find((thread) => thread.id === id);
+    if (inOld()) return { lines: null, element: note(id, 'draft', draft && shownDraft(draft)) };
+    return { lines: entry.lines, element: note(id, 'draft', draft?.changed && changedWarning(draft), lineComposer(id, entry, draft)) };
+  });
+  const sent = threads.filter(({ state: at }) => at === 'sent')
+    .map((thread) => ({ lines: inOld() ? null : thread.lines, element: note(thread.id, 'sent', history(thread, block)) }));
+  return [...sent, ...drafts].sort((a, b) => (a.lines?.start ?? 0) - (b.lines?.start ?? 0));
+}
+
+/** Puts the comments on lines right under them, and returns those whose lines are not in sight. */
+function placeNotes(block: BlockView, code: HTMLElement | false): HTMLElement[] {
+  const rest: HTMLElement[] = [];
+  const panes = code ? [...code.querySelectorAll('.lines')].map((pane) => ({ pane, rows: [...pane.children] })) : [];
+  const last = new Map<Element, Element>();
+  for (const { lines, element } of lineNotes(block)) {
+    const end = code && lines && block.commentable ? rowOf(code, lines.side, lines.start + lines.count - 1) : null;
+    if (!end || !lines) {
+      rest.push(element);
+      continue;
+    }
+    for (let number = lines.start; number < lines.start + lines.count; number++) rowOf(code as HTMLElement, lines.side, number)?.classList.add('commented');
+    const index = panes.map(({ rows }) => rows.indexOf(end)).find((at) => at >= 0)!;
+    for (const { rows } of panes) {
+      const row = rows[index]!;
+      // The other version, next to it, leaves the same room.
+      const added = rows.includes(end) ? element : h('div', { class: 'room', attributes: { 'aria-hidden': 'true' } });
+      (last.get(row) ?? row).after(added);
+      last.set(row, added);
+      if (added !== element) new ResizeObserver(() => (added.style.height = `${element.getBoundingClientRect().height}px`)).observe(element);
+    }
+  }
+  return rest;
+}
 
 function openFileComment(): void {
   const file = state?.file;
@@ -243,9 +367,9 @@ function fileCard(file: FileView): HTMLElement | null {
 function history(thread: ThreadView, block?: BlockView): HTMLElement {
   const answered = thread.changed && block !== undefined;
   const news = thread.own && !thread.changed ? 'about code you wrote'
-    : !thread.changed ? 'the code has not changed yet'
+    : !thread.changed ? (thread.blockChanged && block ? 'the block changed, but not here' : 'the code has not changed yet')
     : !block ? 'the file has changed since'
-    : draftOf(block) ? 'goes along with your new comment' : '';
+    : thread.continued ? 'goes along with your new comment' : '';
   return h(
     'section',
     { class: 'history', attributes: { 'aria-label': 'Sent comment' } },
@@ -662,12 +786,13 @@ function blockCard(block: BlockView, position: string): HTMLElement {
   }
 
   const draft = draftOf(block);
-  card.append(...block.threads.filter((thread) => thread.state === 'sent').map((thread) => history(thread, block)));
+  card.append(...block.threads.filter((thread) => thread.state === 'sent' && !thread.onLines).map((thread) => history(thread, block)));
   const news = newsRow(block);
   if (news) card.append(news);
   if (block.note) card.append(h('p', { class: 'note' }, block.note));
   if (state?.file?.whole && state.file.media) card.append(preview(state.file));
   const code = codeOf(block, state?.view ?? 'changes');
+  const notes = placeNotes(block, code);
   if (code) card.append(code);
   if (block.cell) card.append(...cellParts(block.id, block.cell, state!.view));
   if (block.edited && block.edited.before !== null) {
@@ -675,6 +800,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
       h('details', { key: `edited:${block.id}` }, h('summary', {}, 'The code before your edit'),
         block.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(block.edited.before))));
   }
+  card.append(...notes);
   if (inOld()) {
     if (draft) card.append(shownDraft(draft));
     return card;
@@ -770,26 +896,26 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
     }));
 }
 
-/** The row above the active block; once it is out of sight, it floats over the code and follows the reading. */
+/** The actions of the active block and of the one under the mouse stay in sight while a long one is read. */
 function placeTools(): void {
-  const tools = app.querySelector<HTMLElement>('.file-part.active > .part-tools');
-  if (!tools) return;
   const top = app.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-  const { top: start, height } = tools.parentElement!.getBoundingClientRect();
-  const down = Math.max(0, Math.min(top - start, height - tools.offsetHeight));
-  tools.classList.toggle('floating', down > 0);
-  (tools.firstElementChild as HTMLElement).style.transform = `translateY(${down}px)`;
+  for (const tools of app.querySelectorAll<HTMLElement>('.file-part:is(.active, :hover) > .part-tools')) {
+    const row = tools.firstElementChild as HTMLElement;
+    const { top: start, height } = tools.parentElement!.getBoundingClientRect();
+    row.style.transform = `translateY(${Math.max(0, Math.min(top - start, height - row.offsetHeight - 6))}px)`;
+  }
 }
 window.addEventListener('scroll', placeTools, { passive: true });
 window.addEventListener('scroll', () => leaveUnseen(), { passive: true });
 window.addEventListener('resize', placeTools);
 
 /** What belongs to one part and is not its code: what was asked, and what is being written. */
-function partNotes(part: BlockView): HTMLElement | null {
+function partNotes(part: BlockView, onLines: readonly HTMLElement[]): HTMLElement | null {
   const entry = entryFor(part);
   const draft = draftOf(part);
   const notes: (Node | false | null | undefined)[] = [
-    ...part.threads.filter((thread) => thread.state === 'sent').map((thread) => history(thread, part)),
+    ...onLines,
+    ...part.threads.filter((thread) => thread.state === 'sent' && !thread.onLines).map((thread) => history(thread, part)),
     part.edited && part.edited.before !== null && h('section', { class: 'history' },
       h('details', { key: `edited:${part.id}` }, h('summary', {}, 'The code before your edit'),
         part.edited.before === '' ? h('p', { class: 'note' }, 'There was no code here.') : plainCode(part.edited.before))),
@@ -806,13 +932,15 @@ function partNotes(part: BlockView): HTMLElement | null {
   return element;
 }
 
-function partCode(part: BlockView, isOnly: boolean): HTMLElement {
+function partCode(part: BlockView, isOnly: boolean): { element: HTMLElement; notes: HTMLElement | null } {
   // A new file has no old version to compare with, so it reads as code.
   const view = state?.file?.onePiece === 'rewritten' ? state.view : 'new';
   const { id } = part;
   const active = id === activeId;
-  const tools = !isOnly && h('div', { class: 'part-tools' }, h('div', { class: 'row' },
-    h('span', { class: 'quiet' }, part.title, part.status === 'ok' && ' · Ok'), ...partButtons(part)));
+  const actions = [part.status === 'ok' && h('span', { class: 'quiet' }, 'Ok'), ...partButtons(part)].filter((item) => item !== false);
+  const tools = !isOnly && actions.length > 0 && h('div', { class: 'part-tools' }, h('div', { class: 'row', title: part.title }, ...actions));
+  const code = codeOf(part, view);
+  const rest = placeNotes(part, code);
   const element = h('section', {
     class: `file-part ${part.status}${active ? ' active' : ''}${isOnly ? ' only' : ''}`,
     attributes: { 'data-block': id, 'aria-label': `${part.title}, ${STATUS[part.status]}` },
@@ -820,10 +948,11 @@ function partCode(part: BlockView, isOnly: boolean): HTMLElement {
   tools,
   newsRow(part),
   part.note && h('p', { class: 'note' }, part.note),
-  codeOf(part, view));
+  code);
   element.addEventListener('focusin', () => setActive(id));
   element.addEventListener('mousedown', () => setActive(id));
-  return element;
+  element.addEventListener('mouseenter', placeTools);
+  return { element, notes: partNotes(part, rest) };
 }
 
 /** A new or rewritten file, read from top to bottom, with the comments between its parts. */
@@ -880,9 +1009,9 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
     }
     // The code of neighbours scrolls sideways as one.
     if (!run) card.append(run = h('div', { class: 'run scroll', key: `run:${part.id}` }));
-    run.append(partCode(part, parts.length === 1));
+    const { element, notes } = partCode(part, parts.length === 1);
+    run.append(element);
     last = index;
-    const notes = partNotes(part);
     if (notes) {
       card.append(notes);
       // After the notes the code goes on in a box of its own, without a gap.
@@ -1143,6 +1272,7 @@ function render(): void {
   const card = cardOf(anchor);
   if (offset !== undefined && card) window.scrollBy(0, card.getBoundingClientRect().top - offset);
   placeTools();
+  chooser.paint(hints.comment);
 }
 
 /** Tells the extension which block is being read, for the list on the side. */
@@ -1154,12 +1284,10 @@ function announce(): void {
 
 function setActive(id: string): void {
   if (activeId === id) return;
+  chooser.keepIn(id);
   const before = cardOf(activeId);
   activeId = id;
   const card = cardOf(id);
-  // The row with the actions opens above a block and closes above another: the code must not move under the mouse.
-  const code = card?.classList.contains('file-part') ? card.querySelector(':scope > :not(.part-tools)') : null;
-  const place = code?.getBoundingClientRect().top ?? 0;
   before?.classList.remove('active');
   before?.removeAttribute('aria-current');
   before?.closest('.piece')?.classList.remove('active');
@@ -1168,10 +1296,7 @@ function setActive(id: string): void {
   const piece = card?.closest('.piece');
   piece?.classList.add('active');
   piece?.querySelector(':scope > .actions')?.replaceWith(pieceActions(partsOf(state?.file)));
-  if (code) {
-    window.scrollBy(0, code.getBoundingClientRect().top - place);
-    placeTools();
-  }
+  placeTools();
   announce();
 }
 
@@ -1203,14 +1328,11 @@ function leaveUnseen(): void {
     if (focused instanceof HTMLTextAreaElement || focused.closest('.cm-editor')) return;
     focused.blur();
   }
-  // The row with the actions of a block closes; the code must not move.
-  const [seen] = cardsInSight();
-  const place = seen?.getBoundingClientRect().top ?? 0;
   activeId = null;
   announcedId = null;
+  chooser.clear();
   card.classList.remove('active');
   card.removeAttribute('aria-current');
-  if (seen) window.scrollBy(0, seen.getBoundingClientRect().top - place);
 }
 
 function goTo(id: string): void {
@@ -1224,6 +1346,14 @@ function goTo(id: string): void {
   // The code gets the focus, so that the arrows scroll it.
   (card?.querySelector<HTMLElement>('.diff, .prose') ?? card?.querySelector<HTMLElement>('.head'))?.focus({ preventScroll: true });
 }
+
+const chooser = new LineChooser(app, {
+  // What is Ok, or only for reading, has no lines to choose.
+  blocks: () => (inOld() ? [] : state?.file?.blocks ?? []),
+  open: commentOnLines,
+  activate: setActive,
+  isPrimary: () => state?.file?.onePiece !== null,
+});
 
 /** Goes to a block the user asked for, with its code in sight. */
 function read(id: string): void {
@@ -1291,6 +1421,8 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   }
   if (data.type === 'focus') {
     read(data.blockId);
+    const note = data.threadId === undefined ? null : app.querySelector<HTMLElement>(`[data-thread="${CSS.escape(data.threadId)}"]`);
+    if (note) bringIntoView(note);
     return;
   }
   if (data.type === 'write') {
@@ -1312,9 +1444,10 @@ window.addEventListener('message', (event: MessageEvent<ToPanel>) => {
   }
   // A block that has just changed can still be found by what was written about it.
   flush();
-  const texts = () => JSON.stringify([fileEntry?.comment, ...[...entries.values()].map(({ comment }) => comment)]);
+  const texts = () => JSON.stringify([fileEntry?.comment, ...[...lineEntries].map(([id, { comment }]) => [id, comment]), ...[...entries.values()].map(({ comment }) => comment)]);
   const typed = texts();
   carryEntries(data.state);
+  carryLineEntries(data.state);
   carryFileEntry(data.state.file);
   const next = visible(data.state);
   const changedFile = data.state.file?.path !== state?.file?.path;
@@ -1369,7 +1502,8 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target instanceof HTMLTextAreaElement) {
     // It is saved already; this only goes back to reading.
     event.preventDefault();
-    if (activeId) goTo(activeId);
+    if (event.target.dataset['key']?.startsWith('line:')) readCode();
+    else if (activeId) goTo(activeId);
     return;
   }
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
@@ -1380,6 +1514,13 @@ document.addEventListener('keydown', (event) => {
       if (fileEntry?.comment === '') closeFileComment();
       if (activeId) goTo(activeId);
       else target.blur();
+      return;
+    }
+    const line = target.dataset['key']?.startsWith('line:') ? target.dataset['key'].slice('line:'.length) : null;
+    if (event.key === 'Escape' && line !== null) {
+      event.preventDefault();
+      if (lineEntries.get(line)?.comment === '') closeLineComment(line);
+      else readCode();
       return;
     }
     if (event.key === 'Escape' && activeId) {
@@ -1446,7 +1587,9 @@ function press(action: KeyAction): void {
       return;
     case 'deleteDraft': {
       // In the comment on the whole file, the key is about that one.
-      const whole = (document.activeElement as HTMLElement | null)?.dataset?.['key'] === 'comment-file';
+      const key = (document.activeElement as HTMLElement | null)?.dataset?.['key'];
+      if (key?.startsWith('line:')) return closeLineComment(key.slice('line:'.length));
+      const whole = key === 'comment-file';
       const about = whole && state?.file ? fileDraft(state.file) : undefined;
       if (about) post({ type: 'discard', threadId: about.id });
       else if (!whole && block && !entry?.editor && draftOf(block)) discardDraft(block);
@@ -1455,9 +1598,12 @@ function press(action: KeyAction): void {
     case 'ok':
       if (open) post({ type: 'approve', blockId: block.id });
       return;
-    case 'comment':
-      if (block) openComment(block);
+    case 'comment': {
+      const chosen = chooser.current();
+      if (chosen) commentOnLines(chosen.block, chosen.lines);
+      else if (block) openComment(block);
       return;
+    }
     case 'propose':
       if (block) openCode(block);
       return;

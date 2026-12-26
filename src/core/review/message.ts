@@ -1,6 +1,6 @@
 import { cellSource, isCell } from '../formats/notebook.ts';
 import { compareLines } from '../edits/proposal.ts';
-import { type Anchor, type Block, contextOf, type DiffLine, type FileChange, type Snapshot, type Thread } from '../types.ts';
+import { type Anchor, type Block, type CommentedLines, contextOf, type DiffLine, type FileChange, type LineRange, type Snapshot, type Thread } from '../types.ts';
 import { NOT_IN_REVIEW, type Whereabouts } from './whereabouts.ts';
 
 export interface OutgoingComment {
@@ -15,6 +15,8 @@ export interface OutgoingComment {
   earlier?: readonly string[];
   /** What is known about its code, when there is no block. */
   where?: Whereabouts | null;
+  /** The lines it is about, as they are now. Without a place, they are as they were: the code there is another. */
+  lines?: { readonly place: LineRange | null; readonly code: CommentedLines['code'] } | null;
 }
 
 /** What the message says besides the comments. */
@@ -31,10 +33,15 @@ export interface MessageForm {
 
 export const DEFAULT_FORM: MessageForm = { note: '', code: true, verified: true, reply: true };
 
-function lineRange(start: number, count: number): string {
+export function lineRange(start: number, count: number): string {
   if (start < 0) return '';
   if (count <= 0) return `after line ${start}`;
   return count === 1 ? `line ${start}` : `lines ${start}-${start + count - 1}`;
+}
+
+/** Lines someone chose, not those of a block. */
+export function chosenLines({ side, start, count }: LineRange): string {
+  return `${side === 'old' ? 'deleted ' : ''}${lineRange(start, count)}`;
 }
 
 /** Where a block is in the file, from its first changed line to the last: the lines around them do not count. */
@@ -172,7 +179,33 @@ function readable(anchor: Anchor, thread: Thread): Anchor {
   return { ...anchor, code: cellSource(anchor.code) ?? anchor.code, removed: cellSource(anchor.removed) ?? anchor.removed };
 }
 
-function entry({ thread, block, own, anchor: exact, where, earlier = [] }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
+/** The lines of a list next to those chosen, in one piece. */
+function near<T>(lines: readonly T[], isChosen: (line: T) => boolean): readonly T[] {
+  const first = lines.findIndex(isChosen);
+  return first === -1 ? [] : lines.slice(Math.max(0, first - EDGE), lines.findLastIndex(isChosen) + EDGE + 1);
+}
+
+/** The lines a comment is about, and then a little of what is around them. */
+function linesText({ place, code }: NonNullable<OutgoingComment['lines']>, path: string, block: Block | null, quoted: boolean): MessagePart[] {
+  const it = code.length === 1 ? 'line' : 'lines';
+  const quote = (title: string, role: CodeRole, text: readonly string[], diff = false): MessagePart => ({ kind: 'code', title, code: text.join('\n'), path, role, diff });
+  if (!place) return [quote(`The ${it} I commented on, which changed since`, 'deleted', code)];
+  // What is not in the file, or not among the changes, is always written.
+  if (!quoted && place.side === 'new' && block) return [];
+  const about = quote(`The ${it} I commented on`, place.side === 'old' ? 'deleted' : 'current', code);
+  if (!block || !quoted) return [about];
+  const isChosen = (line: DiffLine) => {
+    const at = place.side === 'old' ? line.kind === 'removed' && line.oldNo : line.newNo;
+    return typeof at === 'number' && at >= place.start && at < place.start + place.count;
+  };
+  const change = changeOf(block);
+  const around = near(change ?? block.lines.filter(({ kind }) => kind !== 'removed'), isChosen);
+  if (around.length <= code.length) return [about];
+  return [about, change ? quote('The change around it', 'change', around.map(({ kind, text }) => SIGN[kind] + text), true)
+    : quote('The code around it', 'current', around.map(({ text }) => text))];
+}
+
+function entry({ thread, block, own, anchor: exact, where, lines, earlier = [] }: OutgoingComment, number: number, quoted: boolean): MessagePart[] {
   const anchor = readable(exact, thread);
   const { path } = anchor;
   // First what is asked, then the code it is about.
@@ -183,11 +216,13 @@ function entry({ thread, block, own, anchor: exact, where, earlier = [] }: Outgo
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 
-  const parts = [heading([anchor.label ?? (anchor.kind === 'meta' && 'whole file'), changedLines(anchor)].filter(Boolean).join(' · ')), ...comment];
+  const parts = [heading([anchor.label ?? (anchor.kind === 'meta' && 'whole file'), lines?.place ? chosenLines(lines.place) : `${anchor.kind === 'code' ? 'whole block, ' : ''}${changedLines(anchor)}`].filter(Boolean).join(' · ')), ...comment];
   const code = (role: CodeRole, title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, role, diff });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
   else if (!block) parts.push({ kind: 'text', text: `${(where ?? NOT_IN_REVIEW).told} Below is what I commented on.` });
   if (block?.note) parts.push({ kind: 'text', text: `Change: ${block.note}` });
+  if (lines) parts.push(...linesText(lines, path, block, quoted));
+  if (lines && (lines.place || !block)) return parts;
 
   // Sometimes only the code around the block has to change.
   const around = thread.outside?.length && thread.code === thread.origin.code.join('\n').replaceAll('\r', '');

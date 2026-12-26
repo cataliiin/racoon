@@ -151,7 +151,7 @@ export class CodeEdits {
       void vscode.window.showWarningMessage('The block has changed in the meantime. Read the new version.');
       return;
     }
-    const draft = session.threadsOf(block).find((thread) => thread.state === 'draft');
+    const draft = session.draftOf(block);
     this.#edit = {
       block, document, threadId: draft?.id,
       original: document.getText(),

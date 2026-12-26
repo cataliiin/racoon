@@ -1,6 +1,6 @@
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type MediaKind, mediaType } from '../../core/formats/media.ts';
-import { changedLines } from '../../core/review/message.ts';
+import { changedLines, chosenLines } from '../../core/review/message.ts';
 import { type Anchor, type Block, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import { plural } from '../../core/util/plural.ts';
 import type { News, ReviewSession } from '../session.ts';
@@ -40,6 +40,13 @@ export function subjectOf(about: Block | Anchor): string {
 export function commentSubject(session: ReviewSession, thread: Thread): string {
   const { track } = thread;
   const block = session.blockOf(thread);
+  if (thread.lines) {
+    const place = session.linesOf(thread);
+    const { side, start, code: { length: count } } = thread.lines;
+    if (place && place.count > 0) return [sentence(chosenLines(place)), track.label].filter(Boolean).join(' · ');
+    const was = `was on ${chosenLines({ side, start, count })}`;
+    return block ? `${subjectOf(block)} · ${was}` : [sentence(was), track.label].filter(Boolean).join(' · ');
+  }
   // Without a block, its old line numbers would only mislead.
   return !block && track.kind === 'code' && !track.label ? 'Whole block' : subjectOf(block ?? track);
 }

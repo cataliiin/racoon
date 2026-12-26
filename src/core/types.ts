@@ -79,8 +79,11 @@ export type BlockStatus = 'needs_review' | 'draft' | 'sent' | 'ok';
 export interface Anchor {
   readonly path: string;
   readonly label: string | null;
-  /** `file`: the comment is about the whole file, not about one block. */
-  readonly kind: 'code' | 'meta' | 'file';
+  /**
+   * `file`: the comment is about the whole file, not about one block.
+   * `lines`: about lines that did not change, and so have no block; `code` is only them.
+   */
+  readonly kind: 'code' | 'meta' | 'file' | 'lines';
   readonly fingerprint: string;
   readonly oldBlob: string;
   readonly newBlob: string;
@@ -95,12 +98,30 @@ export interface Anchor {
   readonly context?: readonly [above: number, below: number];
   /** The lines of the old file that no other block had changed then, counted from 0. */
   readonly untouched?: readonly [from: number, to: number];
+  /** For `lines`: what is right above and below them, to tell them from others that are the same. */
+  readonly around?: readonly [above: string, below: string];
+}
+
+/** Lines of the file as it is now, or deleted ones, counted from 1. */
+export interface LineRange {
+  readonly side: 'new' | 'old';
+  readonly start: number;
+  readonly count: number;
+}
+
+/** The lines a comment is about, with their numbers in the version it was written about. */
+export interface CommentedLines {
+  readonly side: LineRange['side'];
+  readonly start: number;
+  readonly code: readonly string[];
 }
 
 export interface Thread {
   readonly id: string;
   state: 'draft' | 'sent';
   comment: string;
+  /** Missing: it is about the whole block, or the whole file. */
+  lines?: CommentedLines;
   code?: string;
   /** What the proposed code needs changed elsewhere in the file. */
   outside?: readonly OutsideChange[];
