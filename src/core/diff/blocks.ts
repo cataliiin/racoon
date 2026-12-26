@@ -5,7 +5,7 @@ import {
 import { alignAll } from './align.ts';
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
 import { functionPieces, type Piece, splitHunk } from './functionBlocks.ts';
-import { hunkNamer, listNames, splitFile } from './sections.ts';
+import { hunkNamer, listNames, splitFile } from './splitFile.ts';
 import type { Segment } from './symbols.ts';
 import { similarity } from '../review/tracking.ts';
 import type { Block, ChangeKind, DiffLine, FileChange, FileStatus } from '../types.ts';
@@ -257,13 +257,13 @@ export function isRewritten(raw: RawFile, text: string | null): boolean {
   return added > now * REWRITTEN && removed > old * REWRITTEN;
 }
 
-type SectionStep = readonly [old: readonly Segment[], now: Segment | null];
+type SegmentStep = readonly [old: readonly Segment[], now: Segment | null];
 
 /** Pairs the functions of two versions, by name and place, then by what is in them. */
-function pairSections(
+function pairSegments(
   old: readonly Segment[], now: readonly Segment[], oldText: readonly string[], text: readonly string[],
-): SectionStep[] {
-  const steps: SectionStep[] = [];
+): SegmentStep[] {
+  const steps: SegmentStep[] = [];
   let [removed, added]: [Segment[], Segment[]] = [[], []];
   const flush = () => {
     let next = 0;
@@ -311,7 +311,7 @@ function rewrittenBlocks(raw: RawFile, context: Context, oldText: string | null)
   const blocks: Block[] = [];
   const seen = new Map<string, number>();
   let [oldLine, newLine] = [0, 0];
-  for (const [from, to] of pairSections(splitFile(path, before), splitFile(path, after), before, after)) {
+  for (const [from, to] of pairSegments(splitFile(path, before), splitFile(path, after), before, after)) {
     const [oldCount, newCount] = [from.reduce((sum, { start, end }) => sum + end - start, 0), to ? to.end - to.start : 0];
     const lines = partLines(versions.old.slice(oldLine, oldLine + oldCount), versions.now.slice(newLine, newLine + newCount));
     const place = {
@@ -344,8 +344,8 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   const note = metaNote(raw, disk.isLarge ?? false);
   const blocks: Block[] = note ? [metaBlock(raw, context, note)] : [];
   const cells = isNotebook(path) ? notebookBlocks(raw, context, oldText) : null;
-  const sections = isRewritten(raw, disk.text) ? rewrittenBlocks(raw, context, oldText) : null;
-  if (cells ?? sections) blocks.push(...(cells ?? sections)!);
+  const rewritten = isRewritten(raw, disk.text) ? rewrittenBlocks(raw, context, oldText) : null;
+  if (cells ?? rewritten) blocks.push(...(cells ?? rewritten)!);
   else if (raw.added) blocks.push(...raw.hunks.flatMap((hunk) => newFileBlocks(hunk, context)));
   else if (raw.hunks.length > 0) {
     const nameOf = hunkNamer(path, raw.deleted ? null : disk.text?.split('\n') ?? null);
@@ -357,7 +357,7 @@ export function buildFile(raw: RawFile, disk: FileOnDisk, oldText: string | null
   return {
     path, status, blocks,
     ...(raw.renamed && { oldPath: raw.oldPath }),
-    ...(sections && { rewritten: true as const }),
+    ...(rewritten && { rewritten: true as const }),
     oldBlob: raw.oldBlob, newBlob: raw.newBlob,
     generated: GENERATED.test(path),
     readable: disk.text !== null && !raw.deleted,

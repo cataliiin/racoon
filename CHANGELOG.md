@@ -9,9 +9,11 @@
 
 **Changed**
 
-- Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks and sections that start or end somewhere else now have to be marked Ok again, once.
+- Functions are recognized by real parsers in JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, so names are right more often and new files are split where functions really start and end. Blocks that start or end somewhere else now have to be marked Ok again, once.
 - A block names every function it changes, not only the first of those next to each other.
 - The lines around a change stop at the start and end of its function, class or type, so a block no longer shows the end of the function above under the name of another. The comment right above a function comes along whole.
+- The parts of a new or rewritten file are called blocks too, not sections. One Ok still covers the whole file.
+- Every comment says what it is about, **Whole block** with its name or **Whole file**, and the button is now **Comment on block**.
 - Changes share a block only with at most four unchanged lines between them, not six. Blocks taken apart by this have to be marked Ok again, once.
 - The line numbers of a block are those of its changes, without the unchanged lines around them: `line 4`, not `lines 1-7`. The message for the agent has the same numbers, and deleted code says which line it comes after.
 - In the editor, only the changed lines are highlighted, and the actions are right above the first one.

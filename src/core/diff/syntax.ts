@@ -19,7 +19,7 @@ export interface SyntaxNode {
   childForFieldName(name: string): SyntaxNode | null;
 }
 
-export type Kind = 'function' | 'class' | 'namespace' | 'type' | 'suite' | 'section';
+export type Kind = 'function' | 'class' | 'namespace' | 'type' | 'suite' | 'part';
 
 /** Rows are counted from 0, the last one included. */
 export interface Declaration {
@@ -163,7 +163,7 @@ function describe(node: SyntaxNode, capture: string): { name: string; kind: Kind
     if (!called) return null;
     const title = (node.childForFieldName('arguments')?.namedChildren[0]?.text ?? '').slice(1, -1).replaceAll('`', "'").replace(/\s+/g, ' ');
     const name = `${called[1]}('${title.length > 60 ? `${title.slice(0, 59)}…` : title}')`;
-    return { name, kind: /^(?:it|test)$/.test(called[1]!) ? 'section' : 'suite' };
+    return { name, kind: /^(?:it|test)$/.test(called[1]!) ? 'part' : 'suite' };
   }
   const kind = capture === 'wrapped' ? 'function' : capture as Kind;
   // `type` is what a Rust `impl` is for.

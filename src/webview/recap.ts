@@ -122,7 +122,7 @@ function snippet(part: PartView & { kind: 'code' }, key: string): HTMLElement {
 
 function commentBox(item: RecapItem): HTMLElement {
   const key = `comment:${item.id}`;
-  const comment = textarea(key, `Comment on ${item.title}`, typed(key, item.comment), (value) => {
+  const comment = textarea(key, `Comment: ${item.subject}`, typed(key, item.comment), (value) => {
     // Emptying it on the way to other words must not delete the draft.
     if (value.trim() !== '' || item.hasCode) post({ type: 'comment', threadId: item.id, comment: value });
   });
@@ -147,8 +147,8 @@ function ownCode(item: RecapItem, content: HTMLElement): HTMLElement {
 /** One comment, as the agent gets it, with everything that can be done to it. */
 function entry(item: RecapItem, number: number | null, parts: readonly PartView[]): HTMLElement {
   const act = (type: 'discard' | 'acknowledge' | 'open') => () => post({ type, threadId: item.id });
-  const place = item.kind === 'file' ? 'whole file' : [item.title, item.place].filter(Boolean).join(' · ');
-  const section = h('section', { class: 'entry', attributes: { 'aria-label': `Comment on ${item.title}` } },
+  const place = [item.subject, item.place].filter(Boolean).join(' · ');
+  const section = h('section', { class: 'entry', attributes: { 'aria-label': `Comment: ${item.subject}` } },
     h('div', { class: 'entry-head' },
       number !== null && h('span', { class: 'badge' }, String(number)),
       h('code', { class: 'path' }, item.path),

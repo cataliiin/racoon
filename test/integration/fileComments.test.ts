@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ReviewSession } from '../../src/session/session.ts';
 import { listedPaths } from '../../src/session/view/files.ts';
+import { Highlighter } from '../../src/session/view/highlighter.ts';
+import { panelState } from '../../src/session/view/panelState.ts';
+import { recapState } from '../../src/session/view/recapState.ts';
+import { commentSubject } from '../../src/session/view/words.ts';
 import { block, blocks, fn, Project, statuses } from './project.ts';
 
 async function send(session: ReviewSession, ignored?: 'resend' | 'drop') {
@@ -87,4 +91,32 @@ test('sending a file comment again joins the draft being written', async (t) => 
   session.saveFileDraft('a.ts', 'second');
   session.resend(session.fileThreads('a.ts').find((thread) => thread.state === 'sent')!.id);
   assert.deepEqual(session.fileThreads('a.ts').map((thread) => thread.comment), ['first\n\nsecond']);
+});
+
+test('a comment says what it is about in the same words everywhere', async (t) => {
+  const project = new Project(t);
+  const rows = Array.from({ length: 30 }, (_, index) => `row ${index}\n`).join('');
+  project.write('a.ts', fn('one'));
+  project.write('b.txt', rows);
+  project.write('c.bin', Buffer.from([0, 1, 2]));
+  project.commit('start');
+  project.edit('a.ts', 'step3', 'x');
+  project.edit('b.txt', 'row 9\n', 'x\n');
+  project.write('c.bin', Buffer.from([0, 1, 3]));
+  const session = await project.open();
+  for (const { id } of blocks(session)) session.saveComment(id, 'why?');
+  session.saveFileDraft('a.ts', 'split this file');
+
+  const subjects = () => session.drafts.map((thread) => `${thread.track.path} ${commentSubject(session, thread)}`).sort();
+  const expected = ['a.ts Whole block · one()', 'a.ts Whole file', 'b.txt Whole block · line 10', 'c.bin Whole file'];
+  assert.deepEqual(subjects(), expected);
+  assert.deepEqual(recapState(session).items.map(({ path, subject }) => `${path} ${subject}`).sort(), expected);
+  const { file } = await panelState(session, new Highlighter(), 'a.ts');
+  assert.deepEqual([...file!.comments, ...file!.blocks[0]!.threads].map(({ subject }) => subject), ['Whole file', 'Whole block · one()']);
+  assert.match(session.preview(), /`c\.bin` · whole file\n/);
+
+  // Once the block is gone, its line numbers are those of an earlier version.
+  project.commit('agent');
+  await session.refresh();
+  assert.ok(subjects().includes('b.txt Whole block'), subjects().join());
 });

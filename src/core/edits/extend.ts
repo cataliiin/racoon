@@ -1,4 +1,4 @@
-/** A function or a section of a file, with lines counted from 1. */
+/** A function or another block of a file, with lines counted from 1. */
 export interface FilePart {
   readonly from: number;
   /** The last line that has something on it. */

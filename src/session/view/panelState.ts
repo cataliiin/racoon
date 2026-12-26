@@ -5,7 +5,6 @@ import { highlightLines } from '../../core/formats/highlight.ts';
 import { documentChange, isMarkdown, readMarkdown } from '../../core/formats/markdown.ts';
 import { mediaType } from '../../core/formats/media.ts';
 import { type CellChange, cellChange, isNotebook } from '../../core/formats/notebook.ts';
-import { changedLines } from '../../core/review/message.ts';
 import { linesSince } from '../../core/review/since.ts';
 import { type Block, currentCode, type DiffLine, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import { readBlob } from '../../git/snapshot.ts';
@@ -14,7 +13,7 @@ import { fileNextTo, filterView, listedPaths } from './files.ts';
 import type { Highlighter } from './highlighter.ts';
 import { linesOf, proposalLines, readableCode, shorten, withoutCarriageReturns } from './lines.ts';
 import { versionsOf } from './media.ts';
-import { changeOf, finishedText, newsText, partOf, pieceWords, placeOf, revertWords, sentence, titleOf } from './words.ts';
+import { changeOf, commentSubject, finishedText, newsText, partOf, pieceWords, placeOf, revertWords, sentence, subjectOf, titleOf } from './words.ts';
 import type { CodeView } from '../../shared/codeView.ts';
 import type { BlockView, FileView, PanelState, ThreadView } from '../../shared/protocol.ts';
 
@@ -44,8 +43,7 @@ function threadView(session: ReviewSession, thread: Thread): ThreadView {
     number: thread.state === 'sent' ? thread.number ?? null : null,
     earlier: thread.earlier ?? [],
     oldCode: withoutCarriageReturns(readableCode(origin)),
-    // Lines of an earlier version would only mislead.
-    place: where ? (origin.label ?? '') : [origin.label, changedLines(origin)].filter(Boolean).join(' · '),
+    subject: commentSubject(session, thread),
     where: where && { text: where.shown, canOpen: where.present },
   };
 }
@@ -56,7 +54,7 @@ function revertedView({ id, block, kind, own }: RevertedBlock): BlockView {
   const cell = cellChange(block);
   const lines = cell?.lines ?? block.lines;
   return {
-    id, news: null, title: titleOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
+    id, news: null, title: titleOf(block), subject: subjectOf(block), place: '', change: changeOf(block), status: 'ok', note: null, edited: null,
     added: lines.filter((line) => line.kind === 'added').length,
     removed: lines.filter((line) => line.kind === 'removed').length,
     lines: linesOf(lines, null, null), preview: null, cell, code: '', oldCode: null, firstLine: 0, version: '',
@@ -102,7 +100,7 @@ async function fileView(
       return { lines: [...lines, { kind: 'gap', oldNo: null, newNo: null, spans: [[text, '', false]] }], preview: null };
     }
     room -= block.lines.length;
-    // A section is shown whole, so that the file can be read from top to bottom.
+    // In a rewritten file each block is shown whole, so that the file can be read from top to bottom.
     const { above, lines, below } = file.rewritten ? { above: [], lines: block.lines, below: [] }
       : contextAround(block, file.blocks, oldLines, context);
     return {
@@ -129,6 +127,7 @@ async function fileView(
     id: block.id,
     news: newsView(block),
     title: titleOf(block),
+    subject: subjectOf(block),
     place: block.label ? [partOf(block), placeOf(block)].filter(Boolean).join(' · ') : '',
     change: changeOf(block),
     status: session.status(block),

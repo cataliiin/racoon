@@ -459,7 +459,7 @@ export class ReviewSession {
     return (['needs_review', 'draft', 'sent'] as const).find((status) => found.has(status)) ?? 'ok';
   }
 
-  /** Where Next and Previous stop in a file: at its blocks, or at the sections of a new one. */
+  /** Where Next and Previous stop in a file: at its blocks, those of a new one too. */
   stopsIn(file: FileChange, withOk: boolean): readonly Block[] {
     return withOk ? file.blocks : file.blocks.filter((block) => this.status(block) !== 'ok');
   }

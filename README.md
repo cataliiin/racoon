@@ -23,7 +23,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 - **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
 - **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
 - **Whole functions:** a change in a function of up to 64 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
-- **New files in one piece:** read from top to bottom, with a section for each function to comment on. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
+- **New files in one piece:** read from top to bottom and marked Ok once. You can still comment on each function. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
 
 **See only what matters now**
 
@@ -34,7 +34,7 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 
 **Tell the agent exactly what you want**
 
-- **Comments** on a block, on a section or on the whole file. [More](docs/GUIDE.md#commenting)
+- **Comments** on a block of changes or on the whole file. [More](docs/GUIDE.md#commenting)
 - **Your own code:** write the version you want, in the panel or in the editor with IntelliSense. Send it to the agent or save it to the file. [More](docs/GUIDE.md#proposing-code)
 - **Revert and undo:** put the old code back without asking the agent, and take back your decisions one by one. [More](docs/GUIDE.md#putting-the-old-code-back)
 - **A message you control:** add general instructions, keep comments for later and choose what to include. [More](docs/GUIDE.md#sending-the-message)
@@ -76,7 +76,7 @@ The list has up to three sections:
 
 When you refresh, choose where the review starts or open the list for the first time, a raccoon takes its place for a few seconds and shows what was read and what it found. The work itself is faster, so click to skip the rest, or choose **Hide the Raccoon** from the `…` menu to never see it. When nothing is left to review, the raccoon sleeps there until new changes come.
 
-Click a block to open it. A block is a whole function when the change is inside a short one, and otherwise a group of neighbouring changed lines. A new file is a single row, whose functions are its sections.
+Click a block to open it. A block is a piece of the change that you read at once: a function, or a few changed lines next to each other. A new file has blocks too, but one Ok covers them all.
 
 ### 2. Decide on each block
 
@@ -85,7 +85,7 @@ Click a block to open it. A block is a whole function when the change is inside 
 | If you want to | Choose | Shortcut |
 | --- | --- | --- |
 | Accept it and go to the next one | **Ok** | `Alt+A` |
-| Tell the agent what to change | **Comment** | `Alt+C` |
+| Tell the agent what to change | **Comment on block** | `Alt+C` |
 | Write the code yourself | **Propose code** | `Alt+P` |
 | Put the old code back in the file | **Revert change** | `Alt+X` |
 | Take back a decision | **Undo** | `Alt+U` |
@@ -189,7 +189,7 @@ They work in the panel and in the editor, even while you type. On macOS, buttons
 
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
-| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok, or section of a new or rewritten file. Next goes first to blocks that changed after a comment |
+| `Alt+J` / `Alt+K` | `Ctrl+Option+J` / `K` | Previous / next block that is not Ok. Next goes first to blocks that changed after a comment |
 | `Alt+Shift+J` / `Alt+Shift+K` | `Ctrl+Option+Shift+J` / `K` | Previous / next file with something to review |
 | `Alt+O` | `Ctrl+Option+O` | In the panel, open the file. In the editor, compare with the old version |
 | `Alt+L` | `Ctrl+Option+L` | In the panel, show the code another way |
@@ -202,7 +202,7 @@ They work in the panel and in the editor, even while you type. On macOS, buttons
 | Windows, Linux | macOS | Action |
 | --- | --- | --- |
 | `Alt+A` | `Ctrl+Option+A` | Ok, then go to the next block |
-| `Alt+C` | `Ctrl+Option+C` | Comment on the block or section |
+| `Alt+C` | `Ctrl+Option+C` | Comment on the block |
 | `Alt+W` | `Ctrl+Option+W` | Comment on the whole file |
 | `Alt+P` | `Ctrl+Option+P` | Propose code |
 | `Alt+X` | `Ctrl+Option+X` | Revert the change |

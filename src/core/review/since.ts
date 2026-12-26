@@ -49,7 +49,7 @@ export function linesSince(from: Anchor, block: Block, file: FileChange, old: re
   let after: readonly string[];
   let start = first;
   if (block.inNewFile) {
-    // Without an old version, only the name tells that it is the same section.
+    // Without an old version, only the name tells that it is the same block.
     const named = file.blocks.filter(({ label }) => label !== null && label === from.label);
     if (named.length !== 1 || named[0]!.id !== block.id) return null;
     [before, after] = [from.code, now];

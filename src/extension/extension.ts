@@ -418,7 +418,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     });
     const pick = vscode.window.createQuickPick<vscode.QuickPickItem & { block?: Block }>();
     pick.items = items;
-    pick.placeholder = 'Go to a block, or to a section of a new file';
+    pick.placeholder = 'Go to a block';
     pick.activeItems = pick.items.filter((item) => item.block && item.block.id === here);
     pick.onDidAccept(() => {
       const block = pick.selectedItems[0]?.block;
@@ -688,11 +688,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
         decisions.push({ path: block.path, id: block.id, parts: { ids: approved.map(({ id }) => id), undo } });
         const waiting = piece.filter((part) => current!.status(part) !== 'ok').length;
         if (waiting > 0) {
-          void vscode.window.setStatusBarMessage(`$(check) The rest is Ok. ${waiting === 1 ? 'The section with your comment stays' : `The ${waiting} sections with your comments stay`} open.`, 5000);
+          void vscode.window.setStatusBarMessage(`$(check) The rest is Ok. ${waiting === 1 ? 'The block with your comment stays' : `The ${waiting} blocks with your comments stay`} open.`, 5000);
         }
       } else if (block && piece.length > 1) {
         // Only drafts are left, and Ok would delete them.
-        void vscode.window.showInformationMessage('The sections still open have your unsent comments. Send them, or delete them first.');
+        void vscode.window.showInformationMessage('The blocks still open have your unsent comments. Send them, or delete them first.');
         return;
       } else {
         if (!await approveOne(block, blockId)) return;
@@ -932,7 +932,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     return async (argument?: unknown) => {
       const block = editors.target(argument);
       if (block && current) await run(block, current);
-      else void vscode.window.setStatusBarMessage('Put the cursor in a highlighted block or section first.', 4000);
+      else void vscode.window.setStatusBarMessage('Put the cursor in a block first.', 4000);
     };
   }
 

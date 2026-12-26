@@ -190,13 +190,13 @@
       },
       {
         "command": "racoon.nextBlock",
-        "title": "Go to Next Block or Section",
+        "title": "Go to Next Block",
         "category": "Racoon",
         "icon": "$(arrow-down)"
       },
       {
         "command": "racoon.previousBlock",
-        "title": "Go to Previous Block or Section",
+        "title": "Go to Previous Block",
         "category": "Racoon",
         "icon": "$(arrow-up)"
       },
@@ -213,13 +213,13 @@
       },
       {
         "command": "racoon.block.comment",
-        "title": "Comment on Block or Section",
+        "title": "Comment on Block",
         "category": "Racoon",
         "icon": "$(comment)"
       },
       {
         "command": "racoon.block.propose",
-        "title": "Propose Code for Block or Section",
+        "title": "Propose Code for Block",
         "category": "Racoon"
       },
       {
@@ -302,7 +302,7 @@
       },
       {
         "command": "racoon.goToBlock",
-        "title": "Go to Block or Section…",
+        "title": "Go to Block…",
         "category": "Racoon"
       },
       {

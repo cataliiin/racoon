@@ -5,7 +5,7 @@ import { changedLines, type MessagePart } from '../../core/review/message.ts';
 import { allBlocks, type DiffLine, type Thread } from '../../core/types.ts';
 import type { ReviewSession } from '../session.ts';
 import { proposalLines, spansOf } from './lines.ts';
-import { amountOf, titleOf } from './words.ts';
+import { amountOf, commentSubject, subjectOf } from './words.ts';
 import type { LineView, PartView, RecapState, Span } from '../../shared/protocol.ts';
 
 /** One side of the user's change, whole, with the lines that differ marked. */
@@ -67,29 +67,24 @@ export function recapState(session: ReviewSession): RecapState {
     code: form.code,
     verified: form.verified,
     reply: form.reply,
-    items: session.outgoing().map(({ thread, block, own, anchor }) => {
-      const kind = anchor.kind === 'file' ? 'file' : block ? 'block' : 'loose';
-      const place = changedLines(anchor);
-      return {
-        id: thread.id,
-        kind,
-        path: anchor.path,
-        title: kind === 'file' ? 'Whole file' : block ? titleOf(block) : (anchor.label ?? place),
-        place: kind === 'file' || !anchor.label ? '' : place,
-        blockId: block?.id ?? null,
-        comment: thread.comment,
-        hasCode: thread.code !== undefined,
-        outside: thread.outside?.length ?? 0,
-        own,
-        changed: kind === 'block' && session.changedSince(thread),
-        held: thread.held ?? false,
-        canPropose: block?.kind === 'code' && !isCell(block) && (session.findFile(block.path)?.editable ?? false),
-        canOpen: kind !== 'loose' || (session.whereabouts(thread)?.present ?? false),
-      };
-    }),
+    items: session.outgoing().map(({ thread, block, own, anchor }) => ({
+      id: thread.id,
+      path: anchor.path,
+      subject: subjectOf(block ?? anchor),
+      place: anchor.label ? changedLines(anchor) : '',
+      blockId: block?.id ?? null,
+      comment: thread.comment,
+      hasCode: thread.code !== undefined,
+      outside: thread.outside?.length ?? 0,
+      own,
+      changed: block !== null && session.changedSince(thread),
+      held: thread.held ?? false,
+      canPropose: block?.kind === 'code' && !isCell(block) && (session.findFile(block.path)?.editable ?? false),
+      canOpen: session.whereabouts(thread)?.present ?? true,
+    })),
     unanswered: [...session.unanswered, ...session.unsettled].map((thread) => ({
       id: thread.id,
-      place: [thread.track.path, thread.track.label].filter(Boolean).join(' · '),
+      place: `${thread.track.path} · ${commentSubject(session, thread)}`,
       comment: thread.comment.trim() || 'Your proposed code',
       news: session.whereabouts(thread)?.shown ?? 'still unchanged',
     })),

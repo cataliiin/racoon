@@ -28,7 +28,7 @@ test('a new file counts once and is Ok as a whole', async (t) => {
   const { session } = await withNewFile(t);
   assert.equal(parts(session).length, 5);
   assert.deepEqual(session.progress(), { done: 0, total: 2 });
-  assert.equal(session.stopsIn(session.findFile('a.ts')!, false).length, 5, 'the keys go through its sections');
+  assert.equal(session.stopsIn(session.findFile('a.ts')!, false).length, 5, 'the keys go through its blocks');
   assert.equal(amountOf(session, allBlocks(session.snapshot)), '1 block and 1 file');
   assert.equal(fileChangeOf(session.findFile('a.ts')!), 'new file');
   assert.equal(fileChangeOf(session.findFile('z.ts')!), '');

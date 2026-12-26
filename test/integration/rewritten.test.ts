@@ -37,7 +37,7 @@ test('a file edited over 75% is one piece, with each function next to its old ve
   assert.deepEqual([view?.onePiece, view?.note, view?.blocks[0]?.revert], ['rewritten', 'rewritten file', 'Revert file']);
 });
 
-test('the sections of a rewritten file hold every change, at the right lines', async (t) => {
+test('the blocks of a rewritten file hold every change, at the right lines', async (t) => {
   for (const [old, now] of [
     [OLD, REWRITTEN], [OLD, REWRITTEN.trimEnd()], [OLD.replaceAll('\n', '\r\n'), REWRITTEN.replaceAll('\n', '\r\n')],
     // The same function twice in one place.
@@ -57,7 +57,7 @@ test('the sections of a rewritten file hold every change, at the right lines', a
         if (line.kind === 'added') fresh.add(line.newNo!);
       }
     }
-    // What the sections do not mention is the same in both versions.
+    // What the blocks do not mention is the same in both versions.
     const rest = (lines: readonly string[], skipped: ReadonlySet<number>) => lines.filter((_, index) => !skipped.has(index + 1)).join('\n').trimEnd();
     assert.equal(rest(before, gone), rest(after, fresh));
   }

@@ -73,8 +73,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     );
     const titles = lenses.map((lens) => lens.command!.title);
     assert.deepEqual(titles, [
-      '$(arrow-up)', '$(arrow-down)', '1/2', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
-      '$(arrow-up)', '$(arrow-down)', '2/2 · Changed after Ok', 'Ok', 'Comment', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '1/2', 'Ok', 'Comment on Block', 'Propose Code', 'Revert Change',
+      '$(arrow-up)', '$(arrow-down)', '2/2 · Changed after Ok', 'Ok', 'Comment on Block', 'Propose Code', 'Revert Change',
     ]);
     // The arrows start from their block, not from the cursor.
     active()!.selection = new vscode.Selection(5, 0, 5, 0);
@@ -345,7 +345,7 @@ const tests: Record<string, () => Promise<string | void>> = {
       const titles = async () => (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri))
         .map((lens) => lens.command!.title);
       assert.deepEqual(await titles(), [
-        '$(arrow-up)', '$(arrow-down)', 'New file · 2 sections', 'Ok File', 'Delete File',
+        '$(arrow-up)', '$(arrow-down)', 'New file · 2 blocks', 'Ok File', 'Delete File',
         'Comment on first()', 'Propose Code', 'Comment on second()', 'Propose Code',
       ]);
       await vscode.commands.executeCommand('racoon.block.ok', blockId('second()'));
@@ -377,7 +377,7 @@ const tests: Record<string, () => Promise<string | void>> = {
       await until(() => document.getText() === now, 'the editor shows the new code');
       const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', document.uri);
       const titles = lenses.map((lens) => lens.command!.title);
-      for (const title of [`Rewritten file · ${file()!.blocks.length} sections`, 'Ok File', 'Revert File']) assert.ok(titles.includes(title), titles.join(' | '));
+      for (const title of [`Rewritten file · ${file()!.blocks.length} blocks`, 'Ok File', 'Revert File']) assert.ok(titles.includes(title), titles.join(' | '));
       await vscode.commands.executeCommand('racoon.block.revert', file()!.blocks[0]!.id);
       assert.equal(file(), undefined, 'nothing is left to review in it');
       assert.notEqual(readFileSync(order, 'utf8'), now);

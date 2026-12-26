@@ -118,14 +118,14 @@ export class EditorReview {
       return created;
     };
     this.#bar = {
-      previous: item('previous', 'Previous Block or Section', 104, 'racoon.previousBlock', '$(arrow-up)'),
+      previous: item('previous', 'Previous Block', 104, 'racoon.previousBlock', '$(arrow-up)'),
       position: item('position', 'Position in Review', 103, 'racoon.goToBlock'),
-      next: item('next', 'Next Block or Section', 102, 'racoon.nextBlock', '$(arrow-down)'),
+      next: item('next', 'Next Block', 102, 'racoon.nextBlock', '$(arrow-down)'),
       send: item('send', 'Review and Send', 101, 'racoon.recap'),
     };
     const showKeys = () => {
-      this.#bar.previous.tooltip = shortcuts.tip('Previous block or section', 'previous');
-      this.#bar.next.tooltip = shortcuts.tip('Next block or section', 'next');
+      this.#bar.previous.tooltip = shortcuts.tip('Previous block', 'previous');
+      this.#bar.next.tooltip = shortcuts.tip('Next block', 'next');
     };
     showKeys();
     const readSetting = () => {
@@ -483,12 +483,12 @@ export class EditorReview {
     const piece = isOnePiece(file);
     const partsOk = file.blocks.filter((part) => session.status(part) === 'ok').length;
     const place = !piece ? (block ? `Block ${this.#position(file, block)}` : plural(total, 'block'))
-      : block && file.blocks.length > 1 ? `${pieceWords(file).name}, section ${this.#position(file, block)}` : pieceWords(file).name;
+      : block && file.blocks.length > 1 ? `${pieceWords(file).name}, block ${this.#position(file, block)}` : pieceWords(file).name;
     const index = files.indexOf(file.path);
     position.text = `${filter ? '$(filter-filled) ' : ''}${place} · ${index < 0 ? 'Hidden by the filter' : `File ${index + 1}/${files.length}`}`;
     position.tooltip = [
       block && `${[titleOf(block), partOf(block)].filter(Boolean).join(', ')}: ${STATUS[session.status(block)].text}${session.isOwn(block) ? ', edited by you' : ''}`,
-      piece ? `${partsOk} of ${plural(file.blocks.length, 'section')} Ok` : `${done} of ${plural(total, 'block')} Ok in this file`,
+      piece ? `${partsOk} of ${plural(file.blocks.length, 'block')} Ok` : `${done} of ${plural(total, 'block')} Ok in this file`,
       filter && `Only these files: ${filter.label}, ${restHidden(filter.hidden)}`,
       'Click to go to another one',
     ].filter(Boolean).join('\n');
@@ -550,7 +550,7 @@ export class EditorReview {
     editor.setDecorations(this.#addedStyle, added);
   }
 
-  /** A new or rewritten file is Ok as a whole, at its start and again at its end; each section can be commented on. */
+  /** A new or rewritten file is Ok as a whole, at its start and again at its end; each block can be commented on. */
   #pieceLenses(
     document: vscode.TextDocument, file: FileChange,
     lens: (range: vscode.Range, title: string, command?: string, ...args: unknown[]) => vscode.CodeLens,
@@ -569,9 +569,9 @@ export class EditorReview {
     const status = session.pieceStatus(first.block);
     const state = [
       pieceWords(file).name,
-      several && (left.length > 0 && left.length < file.blocks.length ? `${left.length} of ${plural(file.blocks.length, 'section')} left` : plural(file.blocks.length, 'section')),
+      several && (left.length > 0 && left.length < file.blocks.length ? `${left.length} of ${plural(file.blocks.length, 'block')} left` : plural(file.blocks.length, 'block')),
       file.blocks.some((block) => session.isOwn(block)) && 'Edited by you',
-      // Each section says for itself why it is back.
+      // Each block says for itself why it is back.
       status !== 'needs_review' ? STATUS[status].text : !several && sentence(newsAbout(session, file.blocks)),
     ].filter(Boolean).join(' · ');
     const lenses = [...arrows(top, id), lens(top, state)];
@@ -584,12 +584,12 @@ export class EditorReview {
     if (file.blocks.some((block) => session.canRevert(block))) lenses.push(lens(top, titleCase(pieceWords(file).action), 'racoon.block.revert', id));
     for (const { block, start } of open) {
       const drafts = session.threadsOf(block).filter((thread) => thread.state === 'draft');
-      const what = several ? ` on ${titleOf(block)}` : '';
+      const commented = drafts.some((thread) => thread.comment.trim() !== '');
       const own = session.status(block);
       const state = own !== 'needs_review' ? STATUS[own].text : sentence(newsText(session.newsOf(block)));
       lenses.push(
         ...(several && state !== '' ? [lens(at(start), state)] : []),
-        lens(at(start), `${drafts.some((thread) => thread.comment.trim() !== '') ? 'Edit Comment' : 'Comment'}${what}`, 'racoon.block.comment', block.id),
+        lens(at(start), several ? `${commented ? 'Edit Comment' : 'Comment'} on ${titleOf(block)}` : commented ? 'Edit Comment' : 'Comment on Block', 'racoon.block.comment', block.id),
         ...(file.editable && block.kind === 'code'
           ? [lens(at(start), drafts.some((thread) => thread.code !== undefined) ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
         ...(session.ownOf(block)?.edit ? [lens(at(start), 'Undo Edit', 'racoon.block.undo', block.id)] : []),
@@ -617,8 +617,8 @@ export class EditorReview {
     }
     if (!file) return lenses;
     const arrows = (range: vscode.Range, id: string) => [
-      new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block or section', command: 'racoon.previousBlock', arguments: [id] }),
-      new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block or section', command: 'racoon.nextBlock', arguments: [id] }),
+      new vscode.CodeLens(range, { title: '$(arrow-up)', tooltip: 'Previous block', command: 'racoon.previousBlock', arguments: [id] }),
+      new vscode.CodeLens(range, { title: '$(arrow-down)', tooltip: 'Next block', command: 'racoon.nextBlock', arguments: [id] }),
     ];
     if (isOnePiece(file)) return [...lenses, ...this.#pieceLenses(document, file, lens, arrows)];
     // Next to the change, not to the lines around it.
@@ -652,7 +652,7 @@ export class EditorReview {
       // Short, and always in the same place: the row starts at the indentation of the code.
       lenses.push(
         lens(start, 'Ok', 'racoon.block.ok', block.id),
-        lens(start, commented ? 'Edit Comment' : 'Comment', 'racoon.block.comment', block.id),
+        lens(start, commented ? 'Edit Comment' : 'Comment on Block', 'racoon.block.comment', block.id),
         ...(file.editable ? [lens(start, proposed ? 'Edit Code' : 'Propose Code', 'racoon.block.propose', block.id)] : []),
         ...(session.canRevert(block)
           ? [lens(start, titleCase(revertWords(own !== undefined).action), 'racoon.block.revert', block.id)] : []),

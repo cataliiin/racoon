@@ -50,19 +50,19 @@ Renames, binary files and permission changes concern the file as a whole: the fi
 
 A new file is read from top to bottom, so it is one row in the list and one card in the panel, and it counts once. One **Ok file** covers all of it.
 
-Inside it, each function is a **section**. A class of more than 60 lines has a section for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single section. Racoon recognizes functions in most popular languages; where it does not, the section is only longer or has no name.
+Inside it, each function is a block of its own. A class of more than 60 lines has a block for each method. In tests it is each `describe` or `it`, and in Markdown each chapter. Other files, such as CSS, SQL or JSON, are a single block. Racoon recognizes functions in most popular languages; where it does not, the block is only longer or has no name.
 
-Click a section to select it: a row with its name, **Comment** and **Propose code** opens above it, and follows you when you scroll through a long one. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next section, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each section. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
+Click a block to select it: a row with its name, **Comment on block** and **Propose code** opens above it, and follows you when you scroll through a long one. From the keyboard, `Alt+J` and `Alt+K` go to the previous and next block, and `Alt+C` and `Alt+P` are about the highlighted one. In the editor, the same actions are above each block. You can comment on as many as you like. The agent gets only the code of each, and the comments show up under the file in the list.
 
-- With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the sections with a comment stay open until the agent has changed them.
-- When the agent changes a file that was Ok, only the sections that changed come back. The others stay folded in a single row, and **Show** opens them.
+- With comments in the file, the button says **Ok the rest**: what you did not comment on is Ok, and the blocks with a comment stay open until the agent has changed them.
+- When the agent changes a file that was Ok, only the blocks that changed come back. The others stay folded in a single row, and **Show** opens them.
 - **Delete file** (`Alt+X`) takes the whole file out of the project, and Undo brings it back with your comments.
 
 **An edited file works the same way when it was almost completely rewritten**: more than 75% of its old lines are gone, and more than 75% of its current lines are new. The list and the card then say **rewritten file**. What is different from a new file:
 
-- Each section shows a function next to its old version, in the view you chose. Deleted functions have a section too. Functions that did not change are left out, and the card says how many lines they have.
+- Each block shows a function next to its old version, in the view you chose. Deleted functions have a block too. Functions that did not change are left out, and the card says how many lines they have.
 - **Revert file** (`Alt+X`) puts the whole old version back. Undo brings the change back, with your comments.
-- If later edits take the file under 75%, it goes back to blocks, and what was Ok may have to be read again.
+- If later edits take the file under 75%, each block is marked Ok on its own again, and what was Ok may have to be read again.
 
 Notebooks keep a card for each cell.
 
@@ -191,7 +191,7 @@ With two versions, **Changes** lists only the files that were added, deleted or 
 
 ## Commenting
 
-Press `Alt+C` to comment on a block, or `Alt+W` to comment on the whole file. Say what should change, in your own words.
+Press `Alt+C` to comment on a block, or `Alt+W` to comment on the whole file. Say what should change, in your own words. Every comment says what it is about, for example **Whole block · validateOrder()** or **Whole file**.
 
 In the panel, comments are saved as you type. In the editor, choose **Save Draft**, because VS Code does not tell extensions about text still in a comment box.
 
@@ -288,7 +288,7 @@ When a block changes after you commented on it or marked it Ok, it comes back to
 Sometimes Racoon cannot be sure what is new, and then it shows the whole change:
 
 - the block was joined with another one or split
-- a section of a new file got another name, or never had one
+- a block of a new file got another name, or never had one
 - you made a commit in between, or chose another starting point
 - it is a notebook cell, an image or another file that is not text
 - the block was very long, or you marked thousands of lines Ok after it
@@ -298,7 +298,7 @@ Sometimes Racoon cannot be sure what is new, and then it shows the whole change:
 On such a block there is no **Ask again** and no **Done**, because the usual actions do the same:
 
 - **Ok** closes the request. `Alt+U` takes the Ok back and opens the request again.
-- **Comment** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment. On the block, the older ones are under **earlier requests**, below the last one.
+- **Comment on block** goes on with it. The message says "I asked before", with your earlier requests about this code, and then your new comment. On the block, the older ones are under **earlier requests**, below the last one.
 
 A request about a whole file closes with **Done**, or with your next message.
 

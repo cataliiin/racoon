@@ -180,7 +180,7 @@ test('a block that got smaller is compared over the lines it had', async (t) => 
   assert.deepEqual(lines(file!.blocks[0]!), ['-:twelve', '+12:line 12']);
 });
 
-test('sections of a new file are compared by their name', async (t) => {
+test('blocks of a new file are compared by their name', async (t) => {
   const project = new Project(t);
   project.write('z.ts', 'const z = 1;\n');
   project.commit('start');

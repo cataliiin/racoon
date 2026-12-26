@@ -3,7 +3,7 @@ import type { Block, Thread } from '../../core/types.ts';
 import type { ReviewSession } from '../../session/session.ts';
 import type { LineView } from '../../shared/protocol.ts';
 import { proposalLines } from '../../session/view/lines.ts';
-import { titleOf } from '../../session/view/words.ts';
+import { commentSubject } from '../../session/view/words.ts';
 import { appendChanges } from './codeMarkdown.ts';
 import { type EditorReview, fitsEditor } from './editorReview.ts';
 
@@ -134,16 +134,17 @@ export class EditorComments {
     shown.drawn = drawn;
 
     if (!view.range !== !range || (range && !view.range?.isEqual(range))) view.range = range;
-    const subject =
-      `${thread.number !== undefined && state === 'sent' ? `You asked #${thread.number} · ` : ''}${thread.track.kind === 'file' ? 'Whole file'
-      : block ? titleOf(block)
-      : `${thread.track.label ?? 'Code'} · rewritten, or not among the current changes`}`;
     const news =
       own && !changed ? 'about code you wrote'
       : state === 'sent' ? (changed ? (block ? 'changed after your comment' : thread.track.kind === 'file' ? 'the file has changed since' : '') : 'the code has not changed yet')
       : block && changed ? 'the code changed after you wrote this'
       : '';
-    view.label = [subject, news].filter(Boolean).join(' · ');
+    view.label = [
+      thread.number !== undefined && state === 'sent' && `You asked #${thread.number}`,
+      commentSubject(session, thread),
+      !block && thread.track.kind !== 'file' && 'rewritten, or not among the current changes',
+      news,
+    ].filter(Boolean).join(' · ');
     // Once the code has changed, the actions on the block settle the request, or go on with it.
     view.contextValue = state === 'sent' && changed ? (block ? 'answered' : thread.track.kind === 'file' ? 'sentFile' : 'sent') : state;
     const comments: ShownComment[] = [];

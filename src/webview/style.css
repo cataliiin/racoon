@@ -176,7 +176,7 @@ kbd {
 /* Every line is new. */
 .piece.new .diff:not(.news-lines) .sign { display: none; }
 .file-part:has(> .split) { width: 100%; }
-/* Only the section the shortcuts are about has a bar: here every line is new anyway. */
+/* Only the block the shortcuts are about has a bar: here every line is new anyway. */
 .file-part { position: relative; }
 .file-part .single .line.added, .piece.new .prose .added { box-shadow: none; }
 .piece.active .file-part.active:not(.only) { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 var(--accent); }

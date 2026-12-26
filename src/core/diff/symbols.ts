@@ -8,7 +8,7 @@ import type { Kind } from './syntax.ts';
 
 interface Declaration {
   name: string;
-  /** `suite` and `section` are known by a text, not by a name: a group of tests, a single test, a part of a Vue file. */
+  /** `suite` and `part` are known by a text, not by a name: a group of tests, a single test, a part of a Vue file. */
   kind: Kind;
 }
 
@@ -60,10 +60,10 @@ function declaration(line: string, next = ''): Declaration | null {
   if (test) {
     const title = test[3]!.replaceAll('`', "'");
     const name = `${test[1]}('${title.length > 60 ? `${title.slice(0, 59)}…` : title}')`;
-    return { name, kind: /^(?:it|test)$/.test(test[1]!) ? 'section' : 'suite' };
+    return { name, kind: /^(?:it|test)$/.test(test[1]!) ? 'part' : 'suite' };
   }
   const tag = TAG.exec(line);
-  if (tag) return { name: `<${tag[1]}>`, kind: 'section' };
+  if (tag) return { name: `<${tag[1]}>`, kind: 'part' };
   const typeLike = TYPE_LIKE.exec(text);
   if (typeLike) {
     // Without a body it is about the whole file.
@@ -191,7 +191,7 @@ function split(lines: readonly string[], start: number, end: number, { rest, pre
     if (!own && previous && (!previous.own || previous.label?.startsWith('<'))) continue;
     segments.push({
       start: first, end, own,
-      label: own ? display(declared, declared.kind === 'suite' || declared.kind === 'section' ? null : prefix) : rest,
+      label: own ? display(declared, declared.kind === 'suite' || declared.kind === 'part' ? null : prefix) : rest,
     });
   }
   if (segments.length === 0) return [{ start, end, label: rest }];
@@ -224,7 +224,7 @@ function refine(lines: readonly string[], segment: Segment): Segment[] {
 
 const MARKDOWN = /\.(?:md|mdx|markdown)$/i;
 
-/** One section for each heading of the first two levels; long ones are split at the next levels too. */
+/** One block for each heading of the first two levels; long ones are split at the next levels too. */
 function splitMarkdown(lines: readonly string[]): Segment[] {
   const headings: { line: number; level: number; label: string | null }[] = [];
   let fence: string | null = null;

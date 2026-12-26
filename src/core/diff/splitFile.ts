@@ -32,7 +32,7 @@ function split(
     const { name, kind } = declaration;
     parts.push({
       start: from, end, declaration,
-      label: display({ name, kind }, kind === 'suite' || kind === 'section' ? null : prefix),
+      label: display({ name, kind }, kind === 'suite' || kind === 'part' ? null : prefix),
     });
     next = Math.min(declaration.end + 1, end);
   }
@@ -45,8 +45,8 @@ function split(
   return parts;
 }
 
-/** What gets a section of its own. Types are read together with the code around them. */
-function sectionsIn(declarations: readonly Declaration[]): Declaration[] {
+/** What gets a block of its own. Types are read together with the code around them. */
+function blocksIn(declarations: readonly Declaration[]): Declaration[] {
   return declarations.filter(({ direct, kind }) => direct && kind !== 'type');
 }
 
@@ -58,7 +58,7 @@ function refine(lines: readonly string[], outline: Outline, part: Part): Segment
   const isNamespace = declaration.kind === 'namespace';
   const first = declaration.start + 1;
   if (first >= end || (end - start <= LONG_CONTAINER && !isNamespace)) return whole;
-  const members = split(lines, outline, sectionsIn(declaration.children), first, end, {
+  const members = split(lines, outline, blocksIn(declaration.children), first, end, {
     rest: isNamespace ? null : label, prefix: declaration.kind === 'class' ? declaration.name : null,
   });
   if (members.length < 2 && !isNamespace) return whole;
@@ -72,7 +72,7 @@ function refine(lines: readonly string[], outline: Outline, part: Part): Segment
 export function splitFile(path: string, lines: readonly string[]): Segment[] {
   const outline = lines.every((line) => line.trim() === '') ? null : outlineOf(path, lines);
   if (!outline) return splitByText(path, lines);
-  return split(lines, outline, sectionsIn(outline.declarations), 0, lines.length, { rest: null, prefix: null })
+  return split(lines, outline, blocksIn(outline.declarations), 0, lines.length, { rest: null, prefix: null })
     .flatMap((part) => refine(lines, outline, part));
 }
 
@@ -131,7 +131,7 @@ export const LONGEST_FUNCTION = 64;
 /** Rows of a file; the last one is not included. */
 export interface Rows { readonly start: number; readonly end: number }
 
-const isFunction = ({ kind }: Pick<Declaration, 'kind'>) => kind === 'function' || kind === 'section';
+const isFunction = ({ kind }: Pick<Declaration, 'kind'>) => kind === 'function' || kind === 'part';
 
 /** Whether the function that has this row starts before it. */
 export function isInsideFunction(outline: Outline, row: number): boolean {

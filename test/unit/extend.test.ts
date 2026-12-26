@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileParts } from '../../src/core/diff/sections.ts';
+import { fileParts } from '../../src/core/diff/splitFile.ts';
 import { extendChoices } from '../../src/core/edits/extend.ts';
 
 const fn = (name: string, body: number) =>

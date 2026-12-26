@@ -25,7 +25,7 @@ test('a held draft stays out of the message and is still there after sending', a
   const held = session.drafts[1]!;
   session.hold(held.id, true);
   assert.equal(recapState(session).message, session.preview());
-  assert.deepEqual(recapState(session).items.map((item) => [item.title, item.held]), [['one()', false], ['two()', true]]);
+  assert.deepEqual(recapState(session).items.map((item) => [item.subject, item.held]), [['Whole block · one()', false], ['Whole block · two()', true]]);
 
   const { text, result } = await send(session);
   assert.equal(result.kind === 'sent' && result.count, 1);
@@ -95,7 +95,7 @@ test('any draft can be edited from the recap, whatever it is about', async (t) =
   project.write('a.ts', fn('one') + fn('two') + fn('three'));
   await session.refresh();
   const { items } = recapState(session);
-  assert.deepEqual(items.map((item) => item.kind).sort(), ['file', 'loose']);
+  assert.deepEqual(items.map((item) => [item.subject, item.blockId]).sort(), [['Whole block · one()', null], ['Whole file', null]]);
   for (const item of items) session.editDraft(item.id, `${item.comment}, edited`);
   assert.deepEqual(session.drafts.map((draft) => draft.comment).sort(), ['a block, edited', 'a file, edited']);
 });

@@ -183,7 +183,7 @@ function entry({ thread, block, own, anchor: exact, where, earlier = [] }: Outgo
   const heading = (title: string): MessagePart => ({ kind: 'heading', number, path, title, threadId: thread.id });
   if (anchor.kind === 'file') return [heading('whole file'), ...comment];
 
-  const parts = [heading([anchor.label, changedLines(anchor)].filter(Boolean).join(' · ')), ...comment];
+  const parts = [heading([anchor.label ?? (anchor.kind === 'meta' && 'whole file'), changedLines(anchor)].filter(Boolean).join(' · ')), ...comment];
   const code = (role: CodeRole, title: string, text: string, diff = false) => parts.push({ kind: 'code', title, code: text, path, role, diff });
   if (own) parts.push({ kind: 'text', text: 'I changed this code myself; it is already in the file. Keep it unless my comment asks otherwise.' });
   else if (!block) parts.push({ kind: 'text', text: `${(where ?? NOT_IN_REVIEW).told} Below is what I commented on.` });

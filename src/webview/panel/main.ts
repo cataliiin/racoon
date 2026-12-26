@@ -239,7 +239,7 @@ function fileCard(file: FileView): HTMLElement | null {
   return card;
 }
 
-/** What was asked. Once the code of a block has changed, Ok and Comment say everything there is to say. */
+/** What was asked. Once the code of a block has changed, Ok and a new comment say everything there is to say. */
 function history(thread: ThreadView, block?: BlockView): HTMLElement {
   const answered = thread.changed && block !== undefined;
   const news = thread.own && !thread.changed ? 'about code you wrote'
@@ -253,7 +253,8 @@ function history(thread: ThreadView, block?: BlockView): HTMLElement {
       'div',
       { class: 'history-head' },
       asked(thread),
-      h('span', { class: 'quiet' }, news),
+      // The card of a comment on the file already says so.
+      h('span', { class: 'quiet' }, [block && thread.subject, news].filter(Boolean).join(' · ')),
       h('span', { class: 'space' }),
       !thread.changed && !inOld() && button('Ask again', () => post({ type: 'resend', threadId: thread.id }), {
         key: `resend:${thread.id}`, class: 'link', title: 'Turns it back into a draft, with the current code',
@@ -270,9 +271,9 @@ function history(thread: ThreadView, block?: BlockView): HTMLElement {
 }
 
 /** A draft where it can only be read. */
-function shownDraft({ id, comment, code }: ThreadView): HTMLElement {
+function shownDraft({ id, subject, comment, code }: ThreadView): HTMLElement {
   return h('section', { class: 'history', attributes: { 'aria-label': 'Draft' } },
-    h('strong', {}, 'Your draft'),
+    h('div', { class: 'history-head' }, h('strong', {}, 'Your draft'), h('span', { class: 'quiet' }, subject)),
     comment && h('p', { class: 'comment' }, comment),
     code !== null && h('details', { key: `drafted:${id}` }, h('summary', {}, 'Your code'), proposedCode(code)));
 }
@@ -302,9 +303,9 @@ function loose(thread: ThreadView): HTMLElement {
   const active = id === activeId;
   const card = h('article', {
     class: `block ${thread.state}${active ? ' active' : ''}`,
-    attributes: { 'data-block': id, 'aria-label': `Comment on ${thread.place || 'code'}, ${where?.text ?? ''}`, ...(active && { 'aria-current': 'true' }) },
+    attributes: { 'data-block': id, 'aria-label': `Comment: ${thread.subject}, ${where?.text ?? ''}`, ...(active && { 'aria-current': 'true' }) },
   }, h('div', { class: 'head row', attributes: { tabindex: '-1' } },
-    h('span', { class: 'title' }, thread.place || 'Comment'), h('span', { class: 'quiet' }, where?.text ?? '')));
+    h('span', { class: 'title' }, thread.subject), h('span', { class: 'quiet' }, where?.text ?? '')));
   card.addEventListener('focusin', () => setActive(id));
   card.addEventListener('mousedown', () => setActive(id));
 
@@ -378,7 +379,7 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
   });
 
   // The comment stays below the code, whether it is being edited or not.
-  const parts: (Node | false)[] = [comment];
+  const parts: (Node | false)[] = [h('div', { class: 'row label' }, 'Your comment', h('span', { class: 'quiet' }, block.subject)), comment];
   if (editor) {
     parts.unshift(
       h('div', { class: 'row label' }, 'Your version', h('span', { class: 'quiet' }, 'The agent gets it with your next message'),
@@ -430,6 +431,11 @@ function composer(block: BlockView, entry: Entry): HTMLElement {
 }
 
 // --- Blocks ---
+
+/** An image, or a file that was only renamed, is commented on as a file. */
+function commentOn({ subject }: BlockView): string {
+  return subject === 'Whole file' ? 'Comment on file' : 'Comment on block';
+}
 
 function openComment(block: BlockView): void {
   // What is OK is settled; taking the OK back comes first.
@@ -690,7 +696,7 @@ function blockCard(block: BlockView, position: string): HTMLElement {
         : button('Ok', () => post({ type: 'approve', blockId: block.id }), {
             key: `ok:${block.id}`, shortcut: hints.ok, class: 'primary', title: 'I read it and it is fine; go to the next one',
           }),
-      block.status !== 'ok' && !entry && button('Comment', () => openComment(block), { key: `write:${block.id}`, shortcut: hints.comment }),
+      block.status !== 'ok' && !entry && button(commentOn(block), () => openComment(block), { key: `write:${block.id}`, shortcut: hints.comment }),
       block.status !== 'ok' && block.canPropose && !draft?.code && !entry?.editor &&
         button('Propose code', () => openCode(block), {
           key: `propose:${block.id}`, shortcut: hints.propose, title: PROPOSE,
@@ -723,13 +729,13 @@ function pieceStatus(parts: readonly BlockView[]): Status {
   return (['needs_review', 'draft', 'sent'] as const).find((status) => parts.some((part) => part.status === status)) ?? 'ok';
 }
 
-/** What can be written about a section. Its shortcuts are shown only on the active one. */
+/** What can be written about a block of the file. Its shortcuts are shown only on the active one. */
 function partButtons(part: BlockView): HTMLElement[] {
   const { id } = part;
   const entry = entries.get(id);
   if (part.status === 'ok' || inOld()) return [];
   return [
-    !entry && button('Comment', () => openComment(part), { key: `write:${id}`, shortcut: hints.comment }),
+    !entry && button(commentOn(part), () => openComment(part), { key: `write:${id}`, shortcut: hints.comment }),
     part.canPropose && !draftOf(part)?.code && !entry?.editor && button('Propose code', () => openCode(part), {
       key: `propose:${id}`, shortcut: hints.propose, title: PROPOSE,
     }),
@@ -738,7 +744,7 @@ function partButtons(part: BlockView): HTMLElement[] {
   ].filter((item) => item instanceof HTMLElement);
 }
 
-/** One row for the whole file. What is about a section is on the section itself. */
+/** One row for the whole file. What is about a block is on the block itself. */
 function pieceActions(parts: readonly BlockView[]): HTMLElement {
   const part = currentPart(parts);
   const { id } = part;
@@ -752,7 +758,7 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
       ? button('Undo Ok', () => post({ type: 'withdraw', blockId: id }), { key: 'withdraw:file' })
       : !onlyDrafts && button(rest ? 'Ok the rest' : 'Ok file', () => post({ type: 'approve', blockId: id }), {
         key: 'ok:file', shortcut: hints.ok, class: 'primary',
-        title: rest ? 'The sections without a comment are fine; those with one stay open' : 'I read the file and it is fine; go to the next one',
+        title: rest ? 'The blocks without a comment are fine; those with one stay open' : 'I read the file and it is fine; go to the next one',
       }),
     ...(parts.length === 1 ? partButtons(part) : []),
     h('span', { class: 'space' }),
@@ -765,7 +771,7 @@ function pieceActions(parts: readonly BlockView[]): HTMLElement {
     }));
 }
 
-/** The row above the active section; once it is out of sight, it floats over the code and follows the reading. */
+/** The row above the active block; once it is out of sight, it floats over the code and follows the reading. */
 function placeTools(): void {
   const tools = app.querySelector<HTMLElement>('.file-part.active > .part-tools');
   if (!tools) return;
@@ -840,7 +846,7 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
     !isNew && removed > 0 && h('span', { class: 'minus' }, `−${removed}`),
     h('span', { class: 'quiet' }, [
       isNew && `${added} ${added === 1 ? 'line' : 'lines'}`,
-      partial ? `${parts.length - settled.length} of ${parts.length} sections left` : parts.length > 1 && `${parts.length} sections`,
+      partial ? `${parts.length - settled.length} of ${parts.length} blocks left` : parts.length > 1 && `${parts.length} blocks`,
     ].filter(Boolean).join(' · ')),
     h('span', { class: 'space' }),
     status !== 'needs_review' && h('span', { class: 'quiet' }, STATUS[status]),
@@ -855,7 +861,7 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
   if (partial) {
     const open = settled.some((part) => !isFolded(part));
     card.append(h('button', { class: 'settled', key: 'settled', attributes: { type: 'button', 'aria-expanded': String(open) }, onClick: toggle },
-      `✓ ${settled.length} ${settled.length === 1 ? 'section' : 'sections'} Ok`, h('span', { class: 'quiet' }, open ? 'Hide' : 'Show')));
+      `✓ ${settled.length} ${settled.length === 1 ? 'block' : 'blocks'} Ok`, h('span', { class: 'quiet' }, open ? 'Hide' : 'Show')));
   }
 
   let run: HTMLElement | null = null;
@@ -866,7 +872,7 @@ function pieceCard(parts: readonly BlockView[]): HTMLElement {
   for (const part of shown) {
     const index = parts.indexOf(part);
     if (!run || index !== last + 1) {
-      if (run) card.append(h('div', { class: 'skipped', attributes: { role: 'separator', 'aria-label': 'Sections that are Ok' } }, '⋯'));
+      if (run) card.append(h('div', { class: 'skipped', attributes: { role: 'separator', 'aria-label': 'Blocks that are Ok' } }, '⋯'));
       run = null;
     } else if (!isNew && part.firstLine > endOf(parts[last]!) && parts[last]!.lines.length > 0) {
       const count = part.firstLine - endOf(parts[last]!);
@@ -1049,7 +1055,7 @@ function footer(current: PanelState): HTMLElement {
     h('span', { class: 'count', title: 'Blocks that are Ok. A new or rewritten file counts as one.' }, `${current.done} of ${current.total} Ok`),
     h('span', { class: 'quiet keys' },
       hints.previous && h('kbd', {}, hints.previous), hints.next && h('kbd', {}, hints.next),
-      (hints.previous || hints.next) && partsOf(current.file).length > 1 ? ' previous and next section' : ' previous and next block'),
+      ' previous and next block'),
     button('Undo', () => press('undo'), {
       key: 'undo', class: 'link', shortcut: hints.undo, title: 'Takes back your last decision, wherever it was', disabled: inOld(),
     }),
@@ -1152,7 +1158,7 @@ function setActive(id: string): void {
   const before = cardOf(activeId);
   activeId = id;
   const card = cardOf(id);
-  // The row with the actions opens above a section and closes above another: the code must not move under the mouse.
+  // The row with the actions opens above a block and closes above another: the code must not move under the mouse.
   const code = card?.classList.contains('file-part') ? card.querySelector(':scope > :not(.part-tools)') : null;
   const place = code?.getBoundingClientRect().top ?? 0;
   before?.classList.remove('active');
@@ -1198,7 +1204,7 @@ function leaveUnseen(): void {
     if (focused instanceof HTMLTextAreaElement || focused.closest('.cm-editor')) return;
     focused.blur();
   }
-  // The row with the actions of a section closes; the code must not move.
+  // The row with the actions of a block closes; the code must not move.
   const [seen] = cardsInSight();
   const place = seen?.getBoundingClientRect().top ?? 0;
   activeId = null;
@@ -1213,7 +1219,7 @@ function goTo(id: string): void {
   const card = cardOf(id);
   // A new file starts with its name, not with its first line.
   if (card && partsOf(state?.file)[0]?.id === id) bringToTop(card.closest<HTMLElement>('.piece')!);
-  // From one section to the next, the page moves only as much as it takes.
+  // From one block of a new file to the next, the page moves only as much as it takes.
   else if (card?.classList.contains('file-part')) bringIntoView(card);
   else if (card) bringToTop(card);
   // The code gets the focus, so that the arrows scroll it.
@@ -1413,7 +1419,7 @@ function press(action: KeyAction): void {
   // Something is being written further away: show it before it is closed.
   if (activeId && card && !isInSight(card) && CLOSING.has(action) && !inOld()) return goTo(activeId);
   const parts = partsOf(state?.file);
-  // Ok and Revert are about all of a new file, whichever section is active.
+  // Ok and Revert are about all of a new file, whichever block is active.
   const block = activeBlock() ?? (activeId === null && parts.length > 0 && CLOSING.has(action) ? currentPart(parts) : undefined);
   const entry = block && entries.get(block.id);
   const open = block !== undefined && block.status !== 'ok';

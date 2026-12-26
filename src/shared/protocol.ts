@@ -44,7 +44,8 @@ export interface ThreadView {
   /** What was asked about the same code before, from the first request on. */
   readonly earlier: readonly string[];
   readonly oldCode: string;
-  readonly place: string;
+  /** What it is about: the whole file, or a whole block with its name. */
+  readonly subject: string;
   /** Without a block: what became of the code, and whether there is something to open. */
   readonly where: { readonly text: string; readonly canOpen: boolean } | null;
 }
@@ -65,7 +66,7 @@ export interface Around {
   /** Where the block starts, and how many lines the file has. */
   readonly first: number;
   readonly total: number;
-  /** The functions and sections of the file, to offer places to stop at. */
+  /** The functions and other blocks of the file, to offer places to stop at. */
   readonly parts: readonly FilePart[];
   readonly version: string;
 }
@@ -75,6 +76,8 @@ export interface BlockView {
   /** It changed after the user decided about it. Without lines it is not certain what is new, so all of it is to be read. */
   readonly news: { readonly text: string; readonly lines: readonly LineView[] | null } | null;
   readonly title: string;
+  /** What a comment on it is about. */
+  readonly subject: string;
   readonly place: string;
   readonly change: string;
   readonly status: Status;
@@ -292,10 +295,10 @@ export type FromCategories =
 /** One draft in the page where the message is put together. */
 export interface RecapItem {
   readonly id: string;
-  /** `loose`: its block could not be found again. */
-  readonly kind: 'block' | 'file' | 'loose';
   readonly path: string;
-  readonly title: string;
+  /** What it is about: the whole file, or a whole block with its name. */
+  readonly subject: string;
+  /** The lines, when the subject does not have them. */
   readonly place: string;
   readonly blockId: string | null;
   readonly comment: string;

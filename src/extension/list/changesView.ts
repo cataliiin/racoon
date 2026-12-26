@@ -5,7 +5,7 @@ import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { RevertedBlock, ReviewSession } from '../../session/session.ts';
 import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
-import { changeOf, fileChangeOf, newsAbout, newsText, partOf, placeOf, plural, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
+import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, plural, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -317,7 +317,7 @@ export class ChangesProvider {
       !isOk && change && (whole || piece) ? newsAbout(session, change.blocks) : '',
       change ? fileChangeOf(change) : 'no changes now',
       status === 'draft' || status === 'sent' ? STATUS[status].text : '',
-      piece && !isOk && partsLeft.length < piece.length ? `${plural(partsLeft.length, 'section')} left` : '',
+      piece && !isOk && partsLeft.length < piece.length ? `${plural(partsLeft.length, 'block')} left` : '',
       whole || piece || change?.status === 'deleted' ? '' : isOk ? partly
       : count === 0 ? '' : count < change!.blocks.length ? `${count} of ${plural(change!.blocks.length, 'block')} left` : plural(count, 'block'),
       drafted ? 'comment on file not sent' : comments.some((thread) => thread.state === 'sent') ? 'comment on file sent' : '',
@@ -358,13 +358,17 @@ export class ChangesProvider {
     const { text, icon: name, color } = STATUS[thread.state];
     const comment = thread.comment.trim() || 'Your proposed code';
     const block = this.#session!.blockOf(thread);
-    const shown = block ? [titleOf(block), thread.state === 'sent' && this.#session!.changedSince(thread) && 'changed after your comment'].filter(Boolean).join(' · ') : this.#session!.whereabouts(thread)?.shown ?? '';
+    const subject = commentSubject(this.#session!, thread);
+    const news = !block ? this.#session!.whereabouts(thread)?.shown ?? ''
+      : thread.state === 'sent' && this.#session!.changedSince(thread) ? 'changed after your comment' : '';
+    const about = [subject, news].filter(Boolean).join(' · ');
     const [first = ''] = comment.split('\n');
     const item = new vscode.TreeItem(first.length > 28 ? `${first.slice(0, 28).trimEnd()}…` : first);
     item.id = `comment:${thread.id}`;
-    item.description = shown;
-    item.tooltip = [comment, '', [!block && thread.origin.label, shown].filter(Boolean).join(' · '), text].join('\n');
-    item.accessibilityInformation = { label: `Comment, ${text}: ${first}, ${shown}` };
+    // There is little room, and without a block what became of the code matters more.
+    item.description = block ? about : news;
+    item.tooltip = [comment, '', about, text].join('\n');
+    item.accessibilityInformation = { label: `Comment, ${text}: ${first}, ${about}` };
     item.iconPath = new vscode.ThemeIcon(name, new vscode.ThemeColor(color));
     item.contextValue = `comment.${thread.state}`;
     item.command = this.#open(file, block?.id ?? thread.id);

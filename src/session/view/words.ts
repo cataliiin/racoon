@@ -1,7 +1,7 @@
 import { isOnePiece } from '../../core/diff/onePiece.ts';
 import { type MediaKind, mediaType } from '../../core/formats/media.ts';
 import { changedLines } from '../../core/review/message.ts';
-import { type Block, type FileChange, wholeBlock } from '../../core/types.ts';
+import { type Anchor, type Block, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { News, ReviewSession } from '../session.ts';
 
 const CHANGE = { added: 'new code', modified: 'modified', removed: 'deleted code' } as const;
@@ -26,6 +26,21 @@ export function titleOf(block: Block): string {
   if (block.label) return block.label;
   const place = placeOf(block);
   return place.charAt(0).toUpperCase() + place.slice(1);
+}
+
+/** What a comment is about, in the same words wherever the comment is shown. */
+export function subjectOf(about: Block | Anchor): string {
+  // An image, or a file that was only renamed, has nothing smaller to talk about.
+  if (about.kind === 'file' || (about.kind === 'meta' && !about.label)) return 'Whole file';
+  return `Whole block · ${about.label ?? changedLines(about)}`;
+}
+
+/** The same for a comment: about its block as it is now, or as it was when last seen. */
+export function commentSubject(session: ReviewSession, thread: Thread): string {
+  const { track } = thread;
+  const block = session.blockOf(thread);
+  // Without a block, its old line numbers would only mislead.
+  return !block && track.kind === 'code' && !track.label ? 'Whole block' : subjectOf(block ?? track);
 }
 
 export function changeOf(block: Block): string {

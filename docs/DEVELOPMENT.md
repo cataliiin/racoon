@@ -50,7 +50,7 @@ Before committing, run `npm run typecheck`, `npm test` and `npm run test:e2e`.
 ```
 src/
   core/         no vscode, no disk access
-    diff/       from Git's text to blocks, sections and lines
+    diff/       from Git's text to blocks and lines
     review/     Ok, following comments, what is new, the message
     edits/      proposed code, writing it, putting old code back
     formats/    Markdown, CSV, notebooks, images, fonts, archives, syntax colors
@@ -81,7 +81,7 @@ test/
 
 | To change | Start with |
 | --- | --- |
-| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/sections.ts` |
+| How changes become blocks | `src/core/diff/blocks.ts`, `src/core/diff/splitFile.ts` |
 | When a block is a whole function | `src/core/diff/functionBlocks.ts` |
 | How functions are recognized | `src/core/diff/syntax.ts`, and `src/core/diff/symbols.ts` where there is no parser |
 | When Ok still holds | `src/core/review/approvals.ts` |
@@ -122,17 +122,17 @@ Changes without lines, such as renames, get a block too, and so do files that ca
 
 If not, it stays the hunk it was. A file without a parser has only hunks, taken apart by the same rule.
 
-**Context lines stop where the title does.** `frameOf` in `src/core/diff/sections.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
+**Context lines stop where the title does.** `frameOf` in `src/core/diff/splitFile.ts` finds the rows of the declarations that give a hunk its name, and `functionPieces` cuts its context there, or adds the rest of the comment above the declaration. This is a part of the block itself, so the panel, the editor, the message and proposed code all agree. `Block.part` tells which change of the declaration it is, and `Block.frame` keeps how much of the declaration is left on each side, which is as far as `racoon.contextLines` can go. A side without a name is not cut, and neither is a deletion that is not made of whole declarations. A whole one has no current lines, so its place is the line that follows it.
 
 **The place of a block is that of its changes.** `newStart` and `newCount` cover the whole block, context included, because that is how it is found and put back. What the user and the agent read goes through `changedLines` in `src/core/review/message.ts`, and what the editor draws goes through `changedPart` in `src/core/edits/placeBlocks.ts`. Both leave out the lines around.
 
-**New files** are split at function level (`src/core/diff/sections.ts`), Markdown at its headings, and every line belongs to exactly one block.
+**New files** are split at function level (`src/core/diff/splitFile.ts`), Markdown at its headings, and every line belongs to exactly one block.
 
 **Functions** are recognized in two ways. For JavaScript, TypeScript, Python, Go, Java, C#, Rust, PHP and Ruby, [tree-sitter](https://tree-sitter.github.io) reads the whole file and `src/core/diff/syntax.ts` finds the declarations in its tree. The parsers are `.wasm` files in `dist/parsers`, and `src/parsers/parsers.ts` loads each one when the first file of its language changes. Everything else is read as text (`src/core/diff/symbols.ts`): a declaration is a line at the base indentation that looks like one, and it lasts until the next. The same goes for minified files, for those over a million characters and for a parser that does not load. After a syntax error the rest of the tree is still used, except in Python and Ruby, where the indentation tells more. Names are only a display aid: a wrong one never affects what counts as reviewed.
 
-To add a language, add its parser and query to `LANGUAGES` in `src/core/diff/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/sections.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
+To add a language, add its parser and query to `LANGUAGES` in `src/core/diff/syntax.ts`, its license to `src/parsers/licenses.txt` and an example to `test/unit/splitFile.test.ts`. The build copies the parser from `@vscode/tree-sitter-wasm`.
 
-To the user such a file is one piece (`src/core/diff/onePiece.ts`): one row, one card, one Ok. The blocks inside are its sections, which carry their own comments and come back one by one when they change.
+To the user such a file is one piece (`src/core/diff/onePiece.ts`): one row, one card, one Ok. The blocks inside carry their own comments and come back one by one when they change.
 
 **Rewritten files** are treated the same (`isRewritten` in `src/core/diff/blocks.ts`): over 75% of the lines changed, counted in both versions, so that a file that only grew stays a list of hunks. Each function is paired with its old version, by name and then by content, and the two are compared again. Together the blocks still cover every change.
 
@@ -158,7 +158,7 @@ A comment remembers its block as it was, and is matched again after every change
 
 `src/core/review/since.ts` compares a block with how it was when the user last decided about it: `Thread.origin` for a comment, `ReviewState.seen` for an Ok. `ReviewSession.newsOf` picks the one that counts. The code is saved with the decision, so it does not depend on the messages.
 
-The two versions must cover the same lines. In an existing file, the old line range of both blocks is compared, against the same old version. Where one is longer, the old lines fill the gap in the other, but only if no other block had changed them (`Anchor.untouched`). Sections of a new file have no old lines, so their name has to match. In any doubt `linesSince` returns null and the whole change is shown: a wrong difference would hide code from the user.
+The two versions must cover the same lines. In an existing file, the old line range of both blocks is compared, against the same old version. Where one is longer, the old lines fill the gap in the other, but only if no other block had changed them (`Anchor.untouched`). Blocks of a new file have no old lines, so their name has to match. In any doubt `linesSince` returns null and the whole change is shown: a wrong difference would hide code from the user.
 
 `limitSeen` keeps the saved data small: for the oldest Oks and for very long blocks only the place is kept, which is enough for the label.
 

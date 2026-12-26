@@ -1,5 +1,5 @@
 import { decodeBytes, type RawFile, type RawHunk, type RawLine } from './parseDiff.ts';
-import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './sections.ts';
+import { frameOf, functionsOf, isInsideFunction, isOnlyCloser, LONGEST_FUNCTION, type Rows, spanAround } from './splitFile.ts';
 import { TRIVIA } from './symbols.ts';
 import { type Declaration, type Outline, outlineOf } from './syntax.ts';
 import type { Block, DiffLine } from '../types.ts';
