@@ -11,7 +11,7 @@ import type { ShownComment } from './editor/editorComments.ts';
 import { fitsEditor } from './editor/editorReview.ts';
 import { pickFilter } from './list/categoryPicker.ts';
 import type { Layout, Node } from './list/changesView.ts';
-import { setRaccoon } from './pages/raccoonView.ts';
+import { turn } from './settings.ts';
 
 interface Startup {
   setLayout(next: Layout): Promise<void>;
@@ -248,10 +248,12 @@ export function registerCommands(
       const file = app.current?.ignored.find((each) => each.path === node.path);
       if (file) await app.editors.showChanges(file);
     }),
-    command('racoon.showRaccoon', () => setRaccoon(true)),
-    command('racoon.hideRaccoon', () => setRaccoon(false)),
+    command('racoon.showRaccoon', () => turn('showRaccoon', true)),
+    command('racoon.hideRaccoon', () => turn('showRaccoon', false)),
     command('racoon.viewAsTree', () => startup.setLayout('tree')),
     command('racoon.viewAsList', () => startup.setLayout('list')),
+    command('racoon.showBlocksInList', () => turn('blocksInList', true)),
+    command('racoon.hideBlocksInList', () => turn('blocksInList', false)),
     command('racoon.send', () => (app.recap.focused ? app.recap.press('send') : message.send())),
     command('racoon.settings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${app.context.extension.id}`)),
     command('racoon.shortcuts', () => vscode.commands.executeCommand('workbench.action.openGlobalKeybindings', `@ext:${app.context.extension.id}`)),

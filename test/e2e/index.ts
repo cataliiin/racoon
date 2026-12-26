@@ -131,6 +131,65 @@ const tests: Record<string, () => Promise<string | void>> = {
     await vscode.commands.executeCommand('racoon.nextBlock');
   },
 
+  'the list can show only files, which speak for their blocks': async () => {
+    const session = api.session()!;
+    const settings = () => vscode.workspace.getConfiguration('racoon');
+    const list = (part: 'open' | 'ok') => api.provider.list(part);
+    const rowOf = (blockId: string) => {
+      const node = api.provider.find({ path: 'order.ts', blockId })!;
+      return { node, item: list(node.part as 'open' | 'ok').getTreeItem(node) as vscode.TreeItem };
+    };
+    const childrenOf = (blockId: string) => {
+      const { node } = rowOf(blockId);
+      return (list(node.part as 'open' | 'ok').getChildren(node) as { kind: string }[]).map(({ kind }) => kind);
+    };
+    const before = statuses();
+    assert.equal(settings().get('blocksInList'), true, 'the blocks are listed until the user hides them');
+    assert.equal(rowOf(blockId('saveOrder()')).node.kind, 'block');
+
+    await vscode.commands.executeCommand('racoon.hideBlocksInList');
+    try {
+      assert.equal(settings().get('blocksInList'), false);
+      const { node, item } = rowOf(blockId('saveOrder()'));
+      assert.deepEqual([node.kind, node.part], ['file', 'open']);
+      assert.match(String(item.description), /^1 of 2 blocks left/);
+      assert.equal(item.collapsibleState, vscode.TreeItemCollapsibleState.None);
+      assert.equal((item.iconPath as vscode.ThemeIcon).id, 'diff-modified');
+      assert.deepEqual(childrenOf(blockId('saveOrder()')), []);
+      const ok = rowOf(blockId('calcTotal()'));
+      assert.deepEqual([ok.node.kind, ok.node.part, (ok.item.iconPath as vscode.ThemeIcon).id], ['file', 'ok', 'pass']);
+
+      // A click goes to the first block that is not Ok, and the list stays at its file.
+      await vscode.commands.executeCommand('racoon.changes.focus');
+      await vscode.commands.executeCommand(item.command!.command, ...item.command!.arguments!);
+      assert.equal(api.editors.target(undefined)?.label, 'saveOrder()');
+      const selected = () => api.changesView.selection[0];
+      await until(() => selected()?.kind === 'file' && selected()?.path === 'order.ts', 'the file is selected');
+      await vscode.commands.executeCommand('racoon.nextBlock');
+      await until(() => selected()?.path === 'validate.ts', 'the next block selects its own file');
+
+      session.saveComment(blockId('saveOrder()'), 'why?');
+      const drafted = rowOf(blockId('saveOrder()')).item;
+      assert.match(String(drafted.description), /1 draft/);
+      assert.equal((drafted.iconPath as vscode.ThemeIcon).id, 'edit');
+      session.discard(session.drafts[0]!.id);
+
+      // What was taken out of the file can still be brought back.
+      const code = readFileSync(order, 'utf8');
+      const reverted = blockId('saveOrder()');
+      await session.revert(reverted);
+      assert.deepEqual(childrenOf(blockId('calcTotal()')), ['reverted']);
+      await session.undoRevert(session.reverted('order.ts')[0]!.id);
+      assert.equal(readFileSync(order, 'utf8'), code);
+    } finally {
+      await vscode.commands.executeCommand('racoon.showBlocksInList');
+    }
+    assert.equal(rowOf(blockId('saveOrder()')).node.kind, 'block', 'the blocks are back');
+    assert.deepEqual(statuses(), before);
+    await vscode.window.showTextDocument(vscode.Uri.file(order));
+    await vscode.commands.executeCommand('racoon.nextBlock');
+  },
+
   'a file opens over the panel, or beside it when the user prefers so': async () => {
     const settings = vscode.workspace.getConfiguration('racoon');
     const openFromPanel = async () => {

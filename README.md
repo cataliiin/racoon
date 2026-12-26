@@ -230,6 +230,7 @@ Choose **Settings** from the `…` menu of the list.
 | --- | --- | --- |
 | `racoon.openInEditor` | Opens files from the panel over it (`fullWidth`) or next to it (`beside`) | `fullWidth` |
 | `racoon.blocksInEditors` | Shows blocks only in files opened from Racoon (`fromRacoon`) or in every changed file (`always`) | `fromRacoon` |
+| `racoon.blocksInList` | Shows the blocks of each file in the list. When off, the list has [only files](docs/GUIDE.md#only-files) | `true` |
 | `racoon.navigateOkBlocks` | Previous and next also stop at Ok blocks and files | `false` |
 | `racoon.contextLines` | Unchanged lines shown around a change in the panel, from 0 to 50. Affects only what you see; short functions are always shown whole, and the lines never go past the function or class of the change | `3` |
 | `racoon.codeView` | How the panel shows code: `changes`, `sideBySide` or `new` | `changes` |

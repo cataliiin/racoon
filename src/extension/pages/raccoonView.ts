@@ -26,13 +26,6 @@ function showsRaccoon(): boolean {
   return vscode.workspace.getConfiguration('racoon').get('showRaccoon') !== false;
 }
 
-/** Where the setting is already changed for this project, it is changed there. */
-export async function setRaccoon(on: boolean): Promise<void> {
-  const settings = vscode.workspace.getConfiguration('racoon');
-  const { Global, Workspace } = vscode.ConfigurationTarget;
-  await settings.update('showRaccoon', on, settings.inspect('showRaccoon')?.workspaceValue === undefined ? Global : Workspace);
-}
-
 /**
  * The raccoon in the place of the list: it sleeps there while the list is empty, and shows the
  * work when the user asks for it. The work itself takes a moment, and showing it takes longer on

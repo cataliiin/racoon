@@ -97,6 +97,22 @@ export function newsAbout(session: ReviewSession, blocks: readonly Block[]): str
   return newsText(found.find(({ after }) => after === 'comment') ?? found[0] ?? null);
 }
 
+/** What the rows of some blocks would say, for a list without them. */
+export function sumUp(session: ReviewSession, blocks: readonly Block[]): string {
+  const news = blocks.map((block) => session.newsOf(block)).filter((each) => each !== null);
+  const threads = blocks.flatMap((block) => session.threadsOf(block));
+  const drafts = threads.filter((thread) => thread.state === 'draft').length;
+  const waiting = threads.filter((thread) => thread.state === 'sent' && !session.changedSince(thread)).length;
+  return [
+    ...(['comment', 'ok'] as const).map((after) => {
+      const same = news.filter((each) => each.after === after);
+      return same.length > 0 && `${same.length} ${newsText(same[0]!)}`;
+    }),
+    drafts > 0 && plural(drafts, 'draft'),
+    waiting > 0 && `${waiting} sent`,
+  ].filter(Boolean).join(' · ');
+}
+
 /** The open requests of the last messages, in a few words; null when there are none. */
 export function requestsText(session: ReviewSession): string | null {
   const { changed, total } = session.requests;

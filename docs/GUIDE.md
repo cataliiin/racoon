@@ -81,6 +81,18 @@ Blocks to review have a yellow square: `+` for new code, `−` for deleted, `•
 
 The buttons on the **Changes** row open Review and Send (when you have drafts), choose where the review starts, [filter by kind of file](#filtering-by-kind-of-file), switch between panel and editor, switch between folders and a flat list, and refresh.
 
+### Only files
+
+With many changes, the blocks make the list long. Choose **Show Only Files** from the `…` menu, or turn off `racoon.blocksInList`, to have one row for each file. **Show Blocks Under Files** brings the blocks back.
+
+- A click on a file opens its first block that is not Ok, in the panel or in the editor, whichever you use. In the **Ok** section, it opens the first one that is Ok.
+- The row says what the blocks would, for example **3 of 5 blocks left · 1 changed after your comment · 1 draft**. Hold the mouse over it when there is no room for all of it.
+- The icon is that of a block: a yellow square while there is code to read, then blue for drafts to send and purple for sent requests.
+- When you go to the next block, its file is selected in the list.
+- [Comments without a block](#comments-without-a-block) and reverted changes keep their rows under the file.
+
+The double check mark on a file marks all its blocks Ok, also those you have not opened. When there are several, a notification says how many, and its **Undo** takes them back.
+
 ### Marking many blocks Ok
 
 When you trust a whole change, use the double check mark on a file or folder. You can also select several rows with `Ctrl` or `Shift` and press `Alt+A`.

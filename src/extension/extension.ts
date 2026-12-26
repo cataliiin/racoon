@@ -29,6 +29,7 @@ import { Shortcuts } from './shortcuts.ts';
 import { keyOf, watch } from './watch.ts';
 
 export interface RacoonApi {
+  readonly provider: ChangesProvider;
   readonly changesView: vscode.TreeView<Node>;
   readonly okView: vscode.TreeView<Node>;
   readonly ignoredView: vscode.TreeView<Node>;
@@ -254,6 +255,11 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (['racoon.contextLines', 'racoon.navigateOkBlocks'].some((name) => event.affectsConfiguration(name))) void panel.update();
       if (event.affectsConfiguration('racoon.showRaccoon')) render();
+      if (event.affectsConfiguration('racoon.blocksInList')) {
+        provider.show(current);
+        follower.forget();
+        follower.follow();
+      }
       if (['racoon.codeView', 'racoon.previewMarkdown'].some((name) => event.affectsConfiguration(name))) void panel.followView();
     }),
     view,
@@ -299,7 +305,7 @@ export function activate(context: vscode.ExtensionContext): RacoonApi {
 
   void vscode.commands.executeCommand('setContext', 'racoon.surface', app.surface);
   void vscode.commands.executeCommand('setContext', 'racoon.layout', layout);
-  return { changesView: view, okView, ignoredView, panel, recap, raccoon, categories: categoriesPage, editors, edits, started: start(), session: () => current };
+  return { provider, changesView: view, okView, ignoredView, panel, recap, raccoon, categories: categoriesPage, editors, edits, started: start(), session: () => current };
 }
 
 export async function deactivate(): Promise<void> {

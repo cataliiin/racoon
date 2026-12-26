@@ -342,6 +342,16 @@
         "icon": "$(list-flat)"
       },
       {
+        "command": "racoon.hideBlocksInList",
+        "title": "Show Only Files",
+        "category": "Racoon"
+      },
+      {
+        "command": "racoon.showBlocksInList",
+        "title": "Show Blocks Under Files",
+        "category": "Racoon"
+      },
+      {
         "command": "racoon.block.revert",
         "title": "Revert Change (Put the Old Code Back)",
         "category": "Racoon",
@@ -537,6 +547,16 @@
           "command": "racoon.recap",
           "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready",
           "group": "1_message"
+        },
+        {
+          "command": "racoon.hideBlocksInList",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && config.racoon.blocksInList",
+          "group": "2_list"
+        },
+        {
+          "command": "racoon.showBlocksInList",
+          "when": "view =~ /^racoon\\.(changes|raccoon)$/ && racoon.state == ready && !config.racoon.blocksInList",
+          "group": "2_list"
         },
         {
           "command": "racoon.settings",
@@ -842,6 +862,14 @@
         {
           "command": "racoon.viewAsList",
           "when": "racoon.layout == tree"
+        },
+        {
+          "command": "racoon.hideBlocksInList",
+          "when": "racoon.state == ready && config.racoon.blocksInList"
+        },
+        {
+          "command": "racoon.showBlocksInList",
+          "when": "racoon.state == ready && !config.racoon.blocksInList"
         },
         {
           "command": "racoon.hideRaccoon",
@@ -1302,14 +1330,20 @@
           "markdownDescription": "Where to show the blocks in editors. Choose **Toggle Blocks in Editors** from the `…` menu of the Racoon list, or use its shortcut, to switch quickly.",
           "order": 2
         },
+        "racoon.blocksInList": {
+          "order": 3,
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the blocks of each file in the Racoon list. When off, the list has only files: a click opens the first block that is not Ok, and the row says how much is left. **Show Only Files** and **Show Blocks Under Files** in the `…` menu of the list change it too."
+        },
         "racoon.navigateOkBlocks": {
           "type": "boolean",
           "default": false,
           "description": "Previous and next also stop at blocks and files that are Ok.",
-          "order": 3
+          "order": 4
         },
         "racoon.contextLines": {
-          "order": 4,
+          "order": 5,
           "type": "integer",
           "default": 3,
           "minimum": 0,
@@ -1317,7 +1351,7 @@
           "description": "How many unchanged lines the Racoon panel shows above and below a change. Short functions are always shown whole, and the lines never go past the function or class of the change. Only affects what you see: what is Ok stays Ok, and the message for the agent is the same."
         },
         "racoon.codeView": {
-          "order": 5,
+          "order": 6,
           "type": "string",
           "enum": [
             "changes",
@@ -1338,25 +1372,25 @@
           "description": "How the Racoon panel shows the code of a block. The buttons at the top of the panel change it too."
         },
         "racoon.previewMarkdown": {
-          "order": 6,
+          "order": 7,
           "type": "boolean",
           "default": true,
           "description": "Show Markdown files as formatted text and CSV files as tables in the Racoon panel, whichever way the changes are shown. The Preview box at the top of the panel changes it too."
         },
         "racoon.showRaccoon": {
-          "order": 7,
+          "order": 8,
           "type": "boolean",
           "default": true,
           "description": "Show the raccoon and its animations in the place of the list. Turn off to always see the list at once."
         },
         "racoon.shortcuts.showHints": {
-          "order": 8,
+          "order": 9,
           "type": "boolean",
           "default": true,
           "description": "Show the shortcuts on buttons and in tooltips."
         },
         "racoon.shortcuts.enabled": {
-          "order": 9,
+          "order": 10,
           "type": "boolean",
           "default": true,
           "markdownDescription": "Use the Racoon shortcuts. When off, all of them are free for other uses. To change or remove a single one, choose **Keyboard Shortcuts** from the `…` menu of the Racoon list."

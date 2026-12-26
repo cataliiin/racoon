@@ -1,3 +1,4 @@
+import type { BlockStatus } from '../../core/types.ts';
 import type { ReviewSession } from '../session.ts';
 import { amountOf } from './words.ts';
 import type { FilterView } from '../../shared/protocol.ts';
@@ -31,6 +32,15 @@ export function isOpen(session: ReviewSession, path: string): boolean {
     (blocks.length === 0 && session.reverted(path).length === 0) ||
     session.looseThreads(path).length > 0 ||
     session.fileThreads(path).some((thread) => thread.state === 'draft');
+}
+
+/** What an open file waits for, in one word: code to read counts more than comments to send, and those more than sent ones. */
+export function fileStatus(session: ReviewSession, path: string): BlockStatus {
+  const found = new Set<BlockStatus>([
+    ...(session.findFile(path)?.blocks ?? []).map((block) => session.status(block)),
+    ...[...session.looseThreads(path), ...session.fileThreads(path)].map((thread) => thread.state),
+  ]);
+  return (['needs_review', 'draft', 'sent'] as const).find((status) => found.has(status)) ?? 'needs_review';
 }
 
 /** The files shown that come before or after one, the nearest first. */

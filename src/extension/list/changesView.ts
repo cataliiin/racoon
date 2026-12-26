@@ -6,8 +6,8 @@ import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { RevertedBlock } from '../../session/reverts.ts';
 import type { ReviewSession } from '../../session/session.ts';
-import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
-import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, restHidden, revertWords, titleOf } from '../../session/view/words.ts';
+import { fileStatus, filterView, isOpen, listedPaths } from '../../session/view/files.ts';
+import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, restHidden, revertWords, sumUp, titleOf } from '../../session/view/words.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
 export const OK_VIEW_ID = 'racoon.ok';
@@ -39,6 +39,8 @@ const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }>
   sent: { text: 'sent', icon: 'comment', color: 'charts.purple' },
   ok: { text: 'Ok', icon: 'pass', color: 'charts.green' },
 };
+
+const FILE_CHANGE = { added: 'new code', modified: 'modified', deleted: 'deleted code' } as const;
 
 /** A square means still to read, and tells the kind of change; a check means done. */
 function icon(status: BlockStatus, change: string): vscode.ThemeIcon {
@@ -76,6 +78,8 @@ export class ChangesProvider {
   readonly #changed = new vscode.EventEmitter<void>();
   #session: ReviewSession | null = null;
   #layout: Layout;
+  /** The blocks have rows of their own; otherwise the row of a file speaks for them. */
+  #withBlocks = true;
   readonly #lists: Record<Part, List> = {
     open: { paths: new Set(), roots: [] }, ok: { paths: new Set(), roots: [] }, ignored: { paths: new Set(), roots: [] },
   };
@@ -115,6 +119,7 @@ export class ChangesProvider {
 
   show(session: ReviewSession | null): void {
     this.#session = session;
+    this.#withBlocks = vscode.workspace.getConfiguration('racoon').get('blocksInList', true);
     this.#parents.clear();
     for (const part of ['open', 'ok', 'ignored'] as const) {
       const paths = !session ? []
@@ -148,6 +153,7 @@ export class ChangesProvider {
     const block = session.findBlock(blockId);
     if (block) {
       const part = session.pieceStatus(block) === 'ok' ? 'ok' : 'open';
+      if (!this.#withBlocks) return { kind: 'file', part, path: file };
       if (this.#pieceOf(block.path)) {
         const [thread] = session.threadsOf(block);
         return thread && part === 'open' ? { kind: 'comment', part, path: file, thread } : { kind: 'file', part, path: file };
@@ -182,7 +188,7 @@ export class ChangesProvider {
     if (this.#wholeOf(file)) return comments;
     return [
       ...comments,
-      ...(this.#pieceOf(file) ? [] : this.blocksOf(node)).map((block): Node => ({ kind: 'block', part, path: file, block })),
+      ...(this.#pieceOf(file) || !this.#withBlocks ? [] : this.blocksOf(node)).map((block): Node => ({ kind: 'block', part, path: file, block })),
       ...(part === 'ok' ? session.reverted(file) : []).map((item): Node => ({ kind: 'reverted', part, path: file, item })),
     ];
   }
@@ -205,10 +211,11 @@ export class ChangesProvider {
     return change && isOnePiece(change) ? change : null;
   }
 
-  /** The comments with a row of their own. */
+  /** The comments with a row of their own: always those without a block, which would not be seen anywhere else. */
   #commentsOf(file: string): readonly Thread[] {
     const session = this.#session!;
-    return [...session.looseThreads(file), ...(this.#pieceOf(file)?.blocks ?? []).flatMap((block) => session.threadsOf(block))];
+    const parts = this.#withBlocks ? this.#pieceOf(file)?.blocks : undefined;
+    return [...session.looseThreads(file), ...(parts ?? []).flatMap((block) => session.threadsOf(block))];
   }
 
   /** The blocks under a row, only those of its list. */
@@ -290,7 +297,9 @@ export class ChangesProvider {
     const session = this.#session!;
     const isOk = part === 'ok';
     const change = session.findFile(file);
-    const count = this.blocksOf(node).length;
+    const bare = !this.#withBlocks;
+    const listed = this.blocksOf(node);
+    const count = listed.length;
     const reverted = isOk ? session.reverted(file).length : 0;
     const partly = isOk ? this.#partly([file]) : '';
     const loose = isOk ? 0 : this.#commentsOf(file).length;
@@ -301,7 +310,7 @@ export class ChangesProvider {
     const status = whole && session.status(whole);
     const piece = this.#pieceOf(file)?.blocks;
     const partsLeft = piece?.filter((block) => session.status(block) !== 'ok') ?? [];
-    const rows = loose + (whole ? 0 : piece ? reverted : count + reverted);
+    const rows = loose + (whole ? 0 : piece || bare ? reverted : count + reverted);
     const item = new vscode.TreeItem(
       path.posix.basename(file),
       rows === 0 ? vscode.TreeItemCollapsibleState.None
@@ -310,22 +319,32 @@ export class ChangesProvider {
     );
     item.id = `${part}:file:${rows > 0}:${file}`;
     const folder = path.posix.dirname(file);
-    item.description = [
-      !isOk && change && (whole || piece) ? newsAbout(session, change.blocks) : '',
+    const about = [
+      !isOk && change && (whole || (piece && !bare)) ? newsAbout(session, change.blocks) : '',
       change ? fileChangeOf(change) : 'no changes now',
       status === 'draft' || status === 'sent' ? STATUS[status].text : '',
       piece && !isOk && partsLeft.length < piece.length ? `${plural(partsLeft.length, 'block')} left` : '',
       whole || piece || change?.status === 'deleted' ? '' : isOk ? partly
       : count === 0 ? '' : count < change!.blocks.length ? `${count} of ${plural(change!.blocks.length, 'block')} left` : plural(count, 'block'),
+      bare && !isOk && !whole ? sumUp(session, listed) : '',
       drafted ? 'comment on file not sent' : comments.some((thread) => thread.state === 'sent') ? 'comment on file sent' : '',
       change?.generated ? 'generated' : '',
       !isOk && session.isKeptForComments(file) ? 'not ignored yet, has comments' : '',
-      folder === '.' || this.#layout === 'tree' ? '' : folder,
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean);
+    item.description = [...about, folder === '.' || this.#layout === 'tree' ? '' : folder].filter(Boolean).join(' · ');
     item.tooltip = whole ? [file, whole.note, STATUS[status!].text].filter(Boolean).join('\n') : file;
     item.iconPath = vscode.ThemeIcon.File;
+    if (bare) {
+      const waits = isOk ? 'ok' : fileStatus(session, file);
+      const { text } = STATUS[waits];
+      item.iconPath = icon(waits, FILE_CHANGE[change?.status ?? 'modified']);
+      // The row may be too narrow for all of it.
+      if (!whole) item.tooltip = [file, text, ...about].join('\n');
+      item.accessibilityInformation = { label: [path.posix.basename(file), text, ...about].join(', ') };
+    }
     item.resourceUri = rowUri(file, isOk && partly === '');
-    if (rows === 0 || whole || piece) item.command = this.#open(file, (whole ?? partsLeft[0] ?? piece?.[0])?.id);
+    const first = whole ?? partsLeft[0] ?? piece?.[0] ?? (bare ? listed[0] ?? (isOk ? session.reverted(file)[0] : undefined) : undefined);
+    if (rows === 0 || whole || piece || bare) item.command = this.#open(file, first?.id);
     item.contextValue = isOk ? (count > 0 ? 'file.ok' : session.reverted(file).some(({ kind }) => kind === 'deleted') ? 'file.gone' : 'file.reverted')
       : !change ? 'file.unlisted' : session.isFileOk(file) ? 'file.done' : 'file';
     return item;
