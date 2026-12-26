@@ -54,7 +54,7 @@ export function noMore(what: 'block' | 'file', by: 1 | -1): string {
 export class EditorReview {
   readonly #session: () => ReviewSession | null;
   readonly #lensesChanged = new vscode.EventEmitter<void>();
-  /** The line on the left, along the whole block. */
+  /** The line on the left, along the whole block. VS Code has no room for it before the text, so it is thin enough to stay clear of the first letter. */
   readonly #barStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
   /** Only for the lines that changed. */
   readonly #blockStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
@@ -87,7 +87,7 @@ export class EditorReview {
     this.#session = session;
     this.#reading = reading;
     const bar = (status: BlockStatus) => vscode.window.createTextEditorDecorationType({
-      isWholeLine: true, borderStyle: 'solid', borderWidth: '0 0 0 3px', borderColor: new vscode.ThemeColor(STATUS[status].color),
+      isWholeLine: true, borderStyle: 'solid', borderWidth: '0 0 0 2px', borderColor: new vscode.ThemeColor(STATUS[status].color),
     });
     this.#barStyles = { needs_review: bar('needs_review'), draft: bar('draft'), sent: bar('sent'), ok: bar('ok') };
     const block = (status: BlockStatus) => vscode.window.createTextEditorDecorationType({

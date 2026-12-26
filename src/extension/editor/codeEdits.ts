@@ -64,7 +64,7 @@ export class CodeEdits {
     const style = () => vscode.window.createTextEditorDecorationType({
       isWholeLine: true,
       borderStyle: 'solid',
-      borderWidth: '0 0 0 3px',
+      borderWidth: '0 0 0 2px',
       borderColor: new vscode.ThemeColor('charts.orange'),
       backgroundColor: new vscode.ThemeColor('racoon.editBackground'),
       overviewRulerColor: new vscode.ThemeColor('charts.orange'),
