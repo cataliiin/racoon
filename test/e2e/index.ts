@@ -154,10 +154,10 @@ const tests: Record<string, () => Promise<string | void>> = {
       assert.deepEqual([node.kind, node.part], ['file', 'open']);
       assert.match(String(item.description), /^1 of 2 blocks left/);
       assert.equal(item.collapsibleState, vscode.TreeItemCollapsibleState.None);
-      assert.equal((item.iconPath as vscode.ThemeIcon).id, 'diff-modified');
+      assert.equal(item.iconPath, vscode.ThemeIcon.File, 'it keeps the icon of its kind of file');
       assert.deepEqual(childrenOf(blockId('saveOrder()')), []);
       const ok = rowOf(blockId('calcTotal()'));
-      assert.deepEqual([ok.node.kind, ok.node.part, (ok.item.iconPath as vscode.ThemeIcon).id], ['file', 'ok', 'pass']);
+      assert.deepEqual([ok.node.kind, ok.node.part], ['file', 'ok']);
 
       // A click goes to the first block that is not Ok, and the list stays at its file.
       await vscode.commands.executeCommand('racoon.changes.focus');
@@ -169,9 +169,7 @@ const tests: Record<string, () => Promise<string | void>> = {
       await until(() => selected()?.path === 'validate.ts', 'the next block selects its own file');
 
       session.saveComment(blockId('saveOrder()'), 'why?');
-      const drafted = rowOf(blockId('saveOrder()')).item;
-      assert.match(String(drafted.description), /1 draft/);
-      assert.equal((drafted.iconPath as vscode.ThemeIcon).id, 'edit');
+      assert.match(String(rowOf(blockId('saveOrder()')).item.description), /1 draft/);
       session.discard(session.drafts[0]!.id);
 
       // What was taken out of the file can still be brought back.

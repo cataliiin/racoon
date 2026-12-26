@@ -6,7 +6,7 @@ import { isOnePiece } from '../../core/blocks/onePiece.ts';
 import { type Block, type BlockStatus, type FileChange, type Thread, wholeBlock } from '../../core/types.ts';
 import type { RevertedBlock } from '../../session/reverts.ts';
 import type { ReviewSession } from '../../session/session.ts';
-import { fileStatus, filterView, isOpen, listedPaths } from '../../session/view/files.ts';
+import { filterView, isOpen, listedPaths } from '../../session/view/files.ts';
 import { changeOf, commentSubject, fileChangeOf, newsAbout, newsText, partOf, placeOf, restHidden, revertWords, sumUp, titleOf } from '../../session/view/words.ts';
 
 export const CHANGES_VIEW_ID = 'racoon.changes';
@@ -39,8 +39,6 @@ const STATUS: Record<BlockStatus, { text: string; icon: string; color: string }>
   sent: { text: 'sent', icon: 'comment', color: 'charts.purple' },
   ok: { text: 'Ok', icon: 'pass', color: 'charts.green' },
 };
-
-const FILE_CHANGE = { added: 'new code', modified: 'modified', deleted: 'deleted code' } as const;
 
 /** A square means still to read, and tells the kind of change; a check means done. */
 function icon(status: BlockStatus, change: string): vscode.ThemeIcon {
@@ -332,16 +330,9 @@ export class ChangesProvider {
       !isOk && session.isKeptForComments(file) ? 'not ignored yet, has comments' : '',
     ].filter(Boolean);
     item.description = [...about, folder === '.' || this.#layout === 'tree' ? '' : folder].filter(Boolean).join(' · ');
-    item.tooltip = whole ? [file, whole.note, STATUS[status!].text].filter(Boolean).join('\n') : file;
+    // Without the blocks the row says more, and may be too narrow for all of it.
+    item.tooltip = whole ? [file, whole.note, STATUS[status!].text].filter(Boolean).join('\n') : bare ? [file, ...about].join('\n') : file;
     item.iconPath = vscode.ThemeIcon.File;
-    if (bare) {
-      const waits = isOk ? 'ok' : fileStatus(session, file);
-      const { text } = STATUS[waits];
-      item.iconPath = icon(waits, FILE_CHANGE[change?.status ?? 'modified']);
-      // The row may be too narrow for all of it.
-      if (!whole) item.tooltip = [file, text, ...about].join('\n');
-      item.accessibilityInformation = { label: [path.posix.basename(file), text, ...about].join(', ') };
-    }
     item.resourceUri = rowUri(file, isOk && partly === '');
     const first = whole ?? partsLeft[0] ?? piece?.[0] ?? (bare ? listed[0] ?? (isOk ? session.reverted(file)[0] : undefined) : undefined);
     if (rows === 0 || whole || piece || bare) item.command = this.#open(file, first?.id);

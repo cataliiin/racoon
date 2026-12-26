@@ -87,7 +87,6 @@ With many changes, the blocks make the list long. Choose **Show Only Files** fro
 
 - A click on a file opens its first block that is not Ok, in the panel or in the editor, whichever you use. In the **Ok** section, it opens the first one that is Ok.
 - The row says what the blocks would, for example **3 of 5 blocks left · 1 changed after your comment · 1 draft**. Hold the mouse over it when there is no room for all of it.
-- The icon is that of a block: a yellow square while there is code to read, then blue for drafts to send and purple for sent requests.
 - When you go to the next block, its file is selected in the list.
 - [Comments without a block](#comments-without-a-block) and reverted changes keep their rows under the file.
 
