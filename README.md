@@ -17,28 +17,43 @@ It works with Claude Code, Codex, Copilot or any other agent you can paste a mes
 
 ## Features
 
-**Read changes the way that suits you**
+### See which functions changed
+
+Racoon has real parsers, built with [tree-sitter](https://tree-sitter.github.io), that find the functions where lines changed. Their purpose is to give you better context in both places where you review:
+
+- **In the list of changes,** you see the names of the changed functions under each file, so you know what the agent touched before you open anything. A new file is a single row.
+- **In the Racoon panel,** you see the whole function, with the changed lines marked, so you understand the change without looking for the code around it. In a function of more than 64 lines, you see only the parts that changed, and where in the function they are.
+
+Functions next to each other get separate blocks wherever Racoon can tell them apart, so you can accept one and comment on the other.
+
+There are parsers for JavaScript, TypeScript, Python, Go, Java, C, C++, C#, Rust, PHP and Ruby. In other languages you see the changed lines with a few around them. The parsers come with the extension and run on your computer. [More](docs/GUIDE.md#blocks-and-ok)
+
+### Read only what is new
+
+- **Ok is remembered:** a block you accepted comes back only if its code or its place changes, or if Racoon cannot be sure it is the same. [More](docs/GUIDE.md#blocks-and-ok)
+- **Only the latest edits:** when the agent changes a block you already decided on, you see what is new since then, not the whole change again. [More](docs/GUIDE.md#the-next-round)
+- **Requests you can follow:** see which of your comments led to changes, and ask again about the rest. [More](docs/GUIDE.md#the-next-round)
+
+### Tell the agent exactly what you want
+
+- **Comments** on a line, on a block or on the whole file. [More](docs/GUIDE.md#commenting)
+- **One message for everything:** all your comments, each with its code, ready to paste. You can edit it, add general instructions or keep some comments for later. [More](docs/GUIDE.md#sending-the-message)
+- **Your own code:** write the version you want, then send it to the agent or save it to the file. [More](docs/GUIDE.md#proposing-code)
+- **Revert and undo:** put the old code back without asking the agent, and take back your decisions one by one. [More](docs/GUIDE.md#putting-the-old-code-back)
+
+### Choose what to review
+
+- **Any starting point:** uncommitted changes, everything not pushed yet, or everything since a commit. [More](docs/GUIDE.md#choosing-what-to-review)
+- **Filters:** show only **Code**, **Docs**, **Data & Config** or **Media**, or make categories of your own. [More](docs/GUIDE.md#filtering-by-kind-of-file)
+- **Ignore rules:** leave out files or folders with a right-click, or with patterns as in `.gitignore`. [More](docs/GUIDE.md#ignoring-files)
+- **Ok in bulk:** accept a whole file or folder when you trust it. [More](docs/GUIDE.md#marking-many-blocks-ok)
+
+### Read every file comfortably
 
 - **Four views:** **Changes**, **Side by side**, **New** or **Old**. Switch with `Alt+L`. [More](docs/GUIDE.md#the-panel)
-- **Preview for Markdown and CSV:** formatted text and real tables, with the changes marked. Turn it off with `Alt+I` to see the source. [More](docs/GUIDE.md#markdown)
-- **More than text:** notebooks cell by cell with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
-- **Whole functions:** a change in a function of up to 64 lines shows all of it, as one block. [More](docs/GUIDE.md#blocks-and-ok)
-- **New files in one piece:** read from top to bottom and marked Ok once. You can still comment on each line or function. Files that were almost completely rewritten work the same way. [More](docs/GUIDE.md#new-and-rewritten-files)
-
-**See only what matters now**
-
-- **Filters by category:** show only **Code**, **Docs**, **Data & Config** or **Media**. Edit their rules, or add categories of your own. [More](docs/GUIDE.md#filtering-by-kind-of-file)
-- **Any starting point:** review uncommitted changes, everything not pushed yet, or everything since a commit. [More](docs/GUIDE.md#choosing-what-to-review)
-- **Ignore rules:** leave out files or folders with a right-click, or with patterns as in `.gitignore`. [More](docs/GUIDE.md#ignoring-files)
-- **Ok in bulk:** mark a whole file or folder Ok when you trust it. [More](docs/GUIDE.md#marking-many-blocks-ok)
-
-**Tell the agent exactly what you want**
-
-- **Comments** on a line, on a block of changes or on the whole file. [More](docs/GUIDE.md#commenting)
-- **Your own code:** write the version you want, in the panel or in the editor with IntelliSense. Send it to the agent or save it to the file. [More](docs/GUIDE.md#proposing-code)
-- **Revert and undo:** put the old code back without asking the agent, and take back your decisions one by one. [More](docs/GUIDE.md#putting-the-old-code-back)
-- **A message you control:** add general instructions, keep comments for later and choose what to include. [More](docs/GUIDE.md#sending-the-message)
-- **Requests you can follow:** see which ones led to changes, and ask again about the rest. [More](docs/GUIDE.md#the-next-round)
+- **New files in one piece:** read them from top to bottom and press Ok once. You can still comment on each line or function. [More](docs/GUIDE.md#new-and-rewritten-files)
+- **Markdown and CSV** as formatted text and real tables, with the changes marked. [More](docs/GUIDE.md#markdown)
+- **More than text:** notebooks with their output, images with the changed parts marked, and sound, video, fonts and archives. [More](docs/GUIDE.md#kinds-of-files)
 
 Everything works from the keyboard, and you can [change the shortcuts](#shortcuts).
 
