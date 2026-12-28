@@ -82,7 +82,7 @@ const c = (structs: Kind) => `
 `;
 
 /** `class SHOP_API Cart {`: with the macro in it, this would be read as a function. */
-const CLASS_MACROS = /\b(class|struct|union)((?:\s+[A-Z_][A-Z\d_]*(?:\([^()\n]*\))?)+)(?=\s+(?!final\b)\w+\s*(?:<[^;{}()]*>\s*)?(?:final\s*)?(?:\{|:[^:]))/g;
+const CLASS_MACROS = /\b(class|struct|union)((?:\s+[A-Z_][A-Z\d_]*(?:\([^()\n]*\))?)+)(?=\s+(?!final\b)\w+\s*(?:<[^;{}()]{0,300}>\s*)?(?:final\s*)?(?:\{|:[^:]))/g;
 /** `void save() SHOP_NOEXCEPT {`: this would be taken for the name. At the start of a line it is something else. */
 const LAST_MACRO = /(\)\s*(?:const\s+)?)(?<!\n)([A-Z_][A-Z\d_]*(?:\([^()\n]*\))?)(?=\s*\{)/g;
 const withoutMacros = (text: string) => [CLASS_MACROS, LAST_MACRO].reduce((cleaned, macros) =>
@@ -222,14 +222,15 @@ function describeInC(node: SyntaxNode, declarator: SyntaxNode, kind: Kind): { na
   const wrapped = MACRO.test(inner.text) && inner.parent?.parent?.type === 'function_declarator' && /^\(\s*(\w+)\s*\)$/.exec(inner.parent.childForFieldName('parameters')?.text ?? '');
   if (wrapped) return { name: wrapped[1]!, kind };
   // `operator bool() const` has what follows the name in it too.
-  const text = inner.text.replace(/\s+/g, ' ').replace(/(\boperator [^(]+)\(.*$/, '$1');
+  const text = inner.text.replace(/\s+/g, ' ').replace(/(\boperator ?(?:\(\)|[^(]+))\(.*$/, '$1');
   const own = text.search(/\boperator\b/);
   let scope = own < 0 ? text : text.slice(0, own);
   while (/<[^<>]*>/.test(scope)) scope = scope.replace(/<[^<>]*>/g, '');
   // After a macro, more than the name may be in it: `const Cart *find(int id)`, or `size_t length`.
   const last = scope.replace(/ ?(::|~) ?/g, '$1').replace(/ ?\(.*$/, '').trim().split(/[ *&]+/).at(-1)!;
   const isDestructor = own < 0 && node.text[inner.startIndex - node.startIndex - 1] === '~';
-  const name = (isDestructor ? '~' : '') + last + (own < 0 ? '' : text.slice(own).trim());
+  // Before `operator`, only `Cart::` is of the name; the rest is what it returns.
+  const name = own < 0 ? (isDestructor ? '~' : '') + last : (last.endsWith('::') ? last : '') + text.slice(own).trim();
   return STATEMENT.test(name) || (own < 0 && !/^[\p{L}\p{N}_:~$]+$/u.test(name)) ? null : { name, kind };
 }
 

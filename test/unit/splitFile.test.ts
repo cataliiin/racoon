@@ -117,6 +117,8 @@ test('macros in C and C++', () => {
     ['static SHOP_INLINE unsigned\nsize(int a)', 'size()'],
     ['static SHOP_INLINE size_t\nsize(int a)', 'size()'],
     ['int Cart :: find(int a)', 'Cart::find()'],
+    ['SHOP_API constexpr T operator()(const T &a) const noexcept(FAST<T>)', 'operator()()'],
+    ['SHOP_API Cart Cart::operator+(const Cart &a)', 'Cart::operator+()'],
     ['static int SHOP_NOINLINE(save)(int a)', 'save()'],
     ['TEST(Cart, Adds)', 'TEST(Cart, Adds)'],
     ['TEST_CASE("adds", "[cart]")', 'TEST_CASE("adds", "[cart]")'],
