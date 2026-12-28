@@ -1,6 +1,6 @@
 # Developing Racoon
 
-How to build and test Racoon, how the code is organized, and why it works the way it does. For using it, see the [README](../README.md#how-to-use-it) and the [user guide](GUIDE.md).
+How to build and test Racoon, how the code is organized, and why it works the way it does. For using it, see [Getting started](GETTING_STARTED.md) and the [user guide](GUIDE.md).
 
 - [Getting started](#getting-started)
 - [Architecture](#architecture)
@@ -242,11 +242,13 @@ Please keep these when you change something.
 
 Each fact has one home, so that it changes in one place:
 
-- **`README.md`:** installing, how to use Racoon, shortcuts, settings, data and troubleshooting. A user should need nothing else.
+- **`README.md`:** the page of the extension in the Marketplace. It shows what Racoon does and why to install it, and stays short: details go in the pages below, with a link.
+- **`docs/GETTING_STARTED.md`:** installing, and a first review from start to end.
+- **`docs/SHORTCUTS.md`, `docs/SETTINGS.md`, `docs/TROUBLESHOOTING.md`:** all shortcuts, all settings and where data is kept, and what to do when something does not work.
 - **`docs/GUIDE.md`:** how each feature behaves in detail.
 - **This file:** how and why it is built so.
 
-A new shortcut or setting goes in the README's tables. When the interface changes, take the images in `docs/images/` again.
+A new shortcut goes in the tables of `docs/SHORTCUTS.md`, and a new setting in `docs/SETTINGS.md`. When the interface changes, take the images in `docs/images/` again.
 
 ## VS Code limits
 
