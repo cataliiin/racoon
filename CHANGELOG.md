@@ -12,6 +12,7 @@
 - Blocks in C and C++ files that start or end somewhere else now have to be marked Ok again, once. Requests you already sent about short functions there may say **Changed after your comment** once, even if the agent changed nothing.
 - In a new or rewritten file, there is some space above each block for its buttons, so they no longer cover the code. While you scroll through a long block, its name stays in sight too. The line numbers of the chosen block light up, so it is easier to see which one it is.
 - In a new or rewritten file, a click on a line or on its number chooses the block and no longer colors the line. Only the lines you comment on with the **+** are colored.
+- In the editor, the lines of a new or rewritten file are no longer highlighted, since that was almost all of them. Only the colored line on the left stays.
 - In new C, C++ and C# files, an `#if` is in the same block as the function after it, and an `#endif` as the one before it.
 
 ## 0.1.2

@@ -56,7 +56,7 @@ export class EditorReview {
   readonly #lensesChanged = new vscode.EventEmitter<void>();
   /** The line on the left, along the whole block. VS Code has no room for it before the text, so it is thin enough to stay clear of the first letter. */
   readonly #barStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
-  /** Only for the lines that changed. */
+  /** Only for the lines that changed, and not in new and rewritten files. */
   readonly #blockStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
   readonly #addedStyle: vscode.TextEditorDecorationType;
   readonly #removedStyles: Record<BlockStatus, vscode.TextEditorDecorationType>;
@@ -579,13 +579,15 @@ export class EditorReview {
     const bars: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const blocks: Record<BlockStatus, vscode.Range[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     const added: vscode.Range[] = [];
+    // Where almost every line is new, coloring them all would point at nothing: the line on the left is enough.
+    const colorsLines = !isOnePiece(this.fileOf(editor.document.uri));
     const removed: Record<BlockStatus, vscode.DecorationOptions[]> = { needs_review: [], draft: [], sent: [], ok: [] };
     for (const item of this.isMarked(editor.document.uri) ? this.placed(editor.document) : []) {
       const { block, start, count } = item;
       if (this.isWriting(block)) continue;
       const status = session!.status(block);
       if (count > 0) bars[status].push(new vscode.Range(start, 0, start + count - 1, 0));
-      const current = block.lines.filter((line) => line.kind !== 'removed');
+      const current = colorsLines ? block.lines.filter((line) => line.kind !== 'removed') : [];
       for (let index = 0, first = 0; index < current.length; index++) {
         if (current[index]!.kind !== 'added') first = index + 1;
         else if (current[index + 1]?.kind !== 'added') {

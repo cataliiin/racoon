@@ -134,7 +134,7 @@ While a file still has something to review, its Ok blocks are folded; click one 
 
 ![A block highlighted in the editor, with its actions above](images/editor.png)
 
-Only the changed lines are highlighted, and the actions are right above the first one. The rest of the block still counts: with the cursor anywhere in it, the shortcuts are about that block. Deleted code leaves a mark at the end of a line; point at it to read the old lines.
+Only the changed lines are highlighted, and the actions are right above the first one. In [new and rewritten files](#new-and-rewritten-files), where that would be almost every line, there is only the colored line on the left. The rest of the block still counts: with the cursor anywhere in it, the shortcuts are about that block. Deleted code leaves a mark at the end of a line; point at it to read the old lines.
 
 The arrows above a block and the status bar move between blocks, and clicking the position in the status bar lists them all. Comparing with the old version and commenting on the whole file are at the top right.
 
